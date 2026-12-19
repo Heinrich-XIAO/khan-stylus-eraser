@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Khan Academy Stylus Eraser",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Hold the stylus side button (right click) or flip to the eraser end to erase on the Khan Academy scratchpad.",
   "content_scripts": [
     {
@@ -20,5 +20,12 @@
     "32": "icons/icon32.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Khan Academy Stylus Eraser",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
   }
 }

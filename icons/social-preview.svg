@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <rect width="1280" height="640" fill="#0f172a"/>
+  <g transform="translate(120 160) scale(2.5)">
+  <rect width="128" height="128" rx="28" fill="#0f172a"/>
+  <path d="M20 103.2 h4 M32 103.2 h6 M46 103.2 h8" stroke="#64748b" stroke-width="6" stroke-linecap="round"/>
+  <g transform="translate(4 -2) rotate(-40 64 64)">
+    <rect x="22" y="44" width="84" height="40" rx="10" fill="#f8fafc"/>
+    <path d="M32 44 H60 V84 H32 a10 10 0 0 1 -10 -10 V54 a10 10 0 0 1 10 -10 Z" fill="#38bdf8"/>
+  </g>
+  </g>
+  <text x="530" y="300" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="64" font-weight="700" fill="#f8fafc">Khan Academy</text>
+  <text x="530" y="380" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="64" font-weight="700" fill="#38bdf8">Stylus Eraser</text>
+  <text x="530" y="450" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="30" fill="#94a3b8">Right-click with your pen to erase.</text>
+</svg>
