@@ -1,0 +1,132 @@
+// Right click / barrel button / eraser end of a stylus on the Khan Academy
+// scratchpad: switch to the eraser tool, replay the stroke as a normal left
+// button stroke, then switch back to the previous tool when the pen lifts.
+(() => {
+  const RIGHT = 2, ERASER_END = 5;
+  const BUTTONS_RIGHT = 2, BUTTONS_ERASER_END = 32;
+  const debug = () => localStorage.getItem("kaStylusEraserDebug") === "1";
+  const log = (...a) => debug() && console.log("[ka-stylus-eraser]", ...a);
+
+  const synthetic = new WeakSet();
+  let session = null; // { pointerId, prevTool, ready, queue }
+  let lastEnd = 0;
+
+  const label = (el) =>
+    [el.getAttribute("aria-label"), el.getAttribute("title"),
+     el.getAttribute("data-testid"), el.textContent].join(" ");
+  const visible = (el) => el.getClientRects().length > 0;
+  const toolEls = () =>
+    [...document.querySelectorAll('button, [role="button"], [role="radio"], [role="tab"]')].filter(visible);
+
+  const findEraser = () => toolEls().find((el) => /eras/i.test(label(el)) && !/clear|all/i.test(label(el)));
+
+  const isActive = (el) =>
+    ["aria-pressed", "aria-checked", "aria-selected"].some((a) => el.getAttribute(a) === "true") ||
+    /\b(active|selected|isSelected|pressed)\b/i.test(el.className?.baseVal ?? el.className ?? "");
+
+  const toolbarOf = (eraser) =>
+    eraser.closest('[role="toolbar"], [role="radiogroup"], [role="tablist"]') ||
+    eraser.parentElement?.parentElement?.parentElement || document;
+
+  function currentTool(eraser) {
+    const tools = [...toolbarOf(eraser).querySelectorAll('button, [role="button"], [role="radio"], [role="tab"]')];
+    return tools.find((el) => el !== eraser && isActive(el)) ||
+      tools.find((el) => /\b(pen|pencil|draw|marker)\b/i.test(label(el)));
+  }
+
+  const isEraseDown = (e) =>
+    e.button === RIGHT || e.button === ERASER_END ||
+    (e.buttons & (BUTTONS_RIGHT | BUTTONS_ERASER_END)) !== 0;
+
+  const onDrawingSurface = (el) => el instanceof Element && !!el.closest("canvas, svg");
+
+  // Clone an event as a plain left-button event.
+  function asLeftButton(e) {
+    const down = e.type.endsWith("down"), up = e.type.endsWith("up") || e.type.endsWith("cancel");
+    const init = {
+      bubbles: e.bubbles, cancelable: e.cancelable, composed: e.composed, view: e.view,
+      screenX: e.screenX, screenY: e.screenY, clientX: e.clientX, clientY: e.clientY,
+      movementX: e.movementX, movementY: e.movementY, relatedTarget: e.relatedTarget,
+      ctrlKey: false, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
+      button: down || up ? 0 : -1, buttons: up ? 0 : 1, detail: e.detail,
+    };
+    if (e instanceof PointerEvent) {
+      Object.assign(init, {
+        pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary,
+        width: e.width, height: e.height, tiltX: e.tiltX, tiltY: e.tiltY, twist: e.twist,
+        tangentialPressure: e.tangentialPressure,
+        pressure: up ? 0 : e.pressure > 0 ? e.pressure : 0.5,
+      });
+    } else if (init.button === -1) {
+      init.button = 0;
+    }
+    const clone = new (e instanceof PointerEvent ? PointerEvent : MouseEvent)(e.type, init);
+    synthetic.add(clone);
+    return clone;
+  }
+
+  const replay = (e) => e.target.dispatchEvent(asLeftButton(e));
+  const swallow = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+  function forward(e) {
+    swallow(e);
+    if (session.ready) replay(e); else session.queue.push(e);
+  }
+
+  function start(e) {
+    const eraser = findEraser();
+    if (!eraser) return log("no eraser button found");
+    swallow(e);
+    const alreadyErasing = isActive(eraser);
+    session = { pointerId: e.pointerId, prevTool: alreadyErasing ? null : currentTool(eraser), ready: false, queue: [e], ended: false };
+    log("start", { alreadyErasing, prevTool: session.prevTool });
+    const s = session;
+    if (!alreadyErasing) eraser.click();
+    // Let the app re-render with the eraser selected before replaying the stroke.
+    (alreadyErasing ? Promise.resolve() : nextFrame()).then(() => {
+      s.ready = true;
+      s.queue.splice(0).forEach(replay);
+      if (s.ended) finish(s);
+    });
+  }
+
+  function finish(s) {
+    lastEnd = performance.now();
+    if (session === s) session = null;
+    if (s.prevTool) setTimeout(() => s.prevTool.click(), 0);
+    log("end, restored", s.prevTool);
+  }
+
+  function onPointer(e) {
+    if (synthetic.has(e)) return;
+    if (e.type === "pointerdown") {
+      if (!session && isEraseDown(e) && onDrawingSurface(e.target)) start(e);
+      return;
+    }
+    if (!session || e.pointerId !== session.pointerId) return;
+    forward(e);
+    if (e.type === "pointerup" || e.type === "pointercancel") {
+      session.ended = true;
+      if (session.ready) finish(session);
+    }
+  }
+
+  // Compatibility mouse events that follow the pointer events.
+  function onMouse(e) {
+    if (synthetic.has(e)) return;
+    const recent = performance.now() - lastEnd < 400;
+    if (session) forward(e);
+    else if (recent && e.type === "mouseup") { swallow(e); replay(e); }
+  }
+
+  function onMenu(e) {
+    if (session || performance.now() - lastEnd < 400 ||
+        (e.type === "contextmenu" && onDrawingSurface(e.target) && findEraser())) swallow(e);
+  }
+
+  const opts = { capture: true, passive: false };
+  for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(t, onPointer, opts);
+  for (const t of ["mousedown", "mousemove", "mouseup"]) window.addEventListener(t, onMouse, opts);
+  for (const t of ["contextmenu", "auxclick"]) window.addEventListener(t, onMenu, opts);
+})();

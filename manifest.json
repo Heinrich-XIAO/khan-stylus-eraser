@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Khan Academy Stylus Eraser",
+  "version": "1.0.0",
+  "description": "Hold the stylus side button (right click) or flip to the eraser end to erase on the Khan Academy scratchpad.",
+  "content_scripts": [
+    {
+      "matches": ["*://*.khanacademy.org/*"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ]
+}
