@@ -131,8 +131,9 @@
   for (const t of ["contextmenu", "auxclick"]) window.addEventListener(t, onMenu, opts);
 })();
 
-// The tablet's bottom button (relayed by background.js) presses the exercise's
-// confirm button: Check, Next question, Try again, and so on.
+// Tablet express keys (relayed by background.js): the bottom one presses the
+// exercise's confirm button (Check, Next question, Try again, ...), the top one
+// clears the scratchpad.
 (() => {
   if (!chrome.runtime?.onMessage) return;
   const TEST_IDS = /check-answer|next-question|try-again|show-summary|submit/i;
@@ -146,10 +147,19 @@
       buttons.findLast((el) => LABELS.test(el.textContent.trim()));
   }
 
+  const label = (el) =>
+    [el.getAttribute("aria-label"), el.getAttribute("title"), el.getAttribute("data-testid"), el.textContent].join(" ");
+
+  const findClear = () =>
+    [...document.querySelectorAll('button, [role="button"]')].filter(usable).find((el) => /\bclear\b/i.test(label(el)));
+
+  const actions = { bottom: findConfirm, top: findClear };
+
   chrome.runtime.onMessage.addListener((msg) => {
-    if (msg.tabletButton !== "bottom") return;
-    const button = findConfirm();
-    if (localStorage.getItem("kaStylusEraserDebug") === "1") console.log("[ka-stylus-eraser] confirm", button);
+    const find = actions[msg.tabletButton];
+    if (!find) return;
+    const button = find();
+    if (localStorage.getItem("kaStylusEraserDebug") === "1") console.log("[ka-stylus-eraser]", msg.tabletButton, button);
     button?.click();
   });
 })();
