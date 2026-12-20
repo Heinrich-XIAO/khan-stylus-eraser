@@ -1,8 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Khan Academy Stylus Eraser",
-  "version": "1.0.1",
-  "description": "Hold the stylus side button (right click) or flip to the eraser end to erase on the Khan Academy scratchpad.",
+  "version": "1.1.0",
+  "description": "Stylus side button or eraser end erases on the Khan Academy scratchpad; the tablet's bottom button presses Check / Next.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4jJpZ0S/UXIseNNPNhchFCR4qRGUlboCKN9bcygucXWMFIHZtEOuWsoXPfJ9iqdBa1ie5YGDrbaxLclzYUlkym8I9vNFYPl4pbHasuRmWNqgeffCSHUsLiESoosjoLBVTY1dgbdbSQI8ifUbUs+L6h+BHlU4yYiXdLfgjy2mNQ4inPveVzyZlZ2wB31GwYIc9JJvL4pMacIoUC0QSmV9XJj/PHXFjhVZMvcxTpLQgfR0Zuv0Lkp7AF7a/li7hBVQeAdVCQEb7gPmKal0G5ZORvQ6o/FGe6BEgdNAchy0zMSEhK9KK8VAbjF+Q7lrU44CSdfcmEZb1fvoRjgtBVSYtwIDAQAB",
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
       "matches": [

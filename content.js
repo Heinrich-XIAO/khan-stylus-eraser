@@ -130,3 +130,26 @@
   for (const t of ["mousedown", "mousemove", "mouseup"]) window.addEventListener(t, onMouse, opts);
   for (const t of ["contextmenu", "auxclick"]) window.addEventListener(t, onMenu, opts);
 })();
+
+// The tablet's bottom button (relayed by background.js) presses the exercise's
+// confirm button: Check, Next question, Try again, and so on.
+(() => {
+  if (!chrome.runtime?.onMessage) return;
+  const TEST_IDS = /check-answer|next-question|try-again|show-summary|submit/i;
+  const LABELS = /^(check|check answer|next question|next|try again|show summary|submit|continue|let['’]s go|start|done|confirm|got it)$/i;
+
+  const usable = (el) => el.getClientRects().length > 0 && !el.disabled && el.getAttribute("aria-disabled") !== "true";
+
+  function findConfirm() {
+    const buttons = [...document.querySelectorAll('button, [role="button"]')].filter(usable);
+    return buttons.findLast((el) => TEST_IDS.test(el.getAttribute("data-testid") || el.getAttribute("data-test-id") || "")) ||
+      buttons.findLast((el) => LABELS.test(el.textContent.trim()));
+  }
+
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg.tabletButton !== "bottom") return;
+    const button = findConfirm();
+    if (localStorage.getItem("kaStylusEraserDebug") === "1") console.log("[ka-stylus-eraser] confirm", button);
+    button?.click();
+  });
+})();

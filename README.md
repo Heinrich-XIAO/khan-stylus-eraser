@@ -4,10 +4,13 @@
 
 Chromium extension: hold the stylus side button (right click), or use the pen's eraser end, to erase on the Khan Academy scratchpad. The previous tool comes back when the pen lifts.
 
+The tablet's **bottom express key** presses the exercise's confirm button (Check, Next question, Try again, ...). macOS ignores the tablet's four express keys, so a small native helper (`native/tablet_buttons.swift`) reads them over HID and passes each press to the extension through native messaging.
+
 ## Install
 
 1. Open `chrome://extensions` (or `helium://extensions`) and turn on Developer mode.
 2. Click **Load unpacked** and pick this folder.
+3. For the tablet buttons, run `native/install.sh`. It builds the helper and registers it with Chrome and Helium. Then reload the extension.
 
 ## Debug
 
