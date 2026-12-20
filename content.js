@@ -267,44 +267,100 @@
   }).observe(document, { childList: true, subtree: true });
 })();
 
-// Pressing "Let's go" on a practice page enters focus mode: the browser goes
-// fullscreen, the left content list closes and the top bars hide. Leaving
-// fullscreen undoes all three.
+// Focus mode while answering practice questions: the browser goes fullscreen,
+// the left content list closes and the top bars hide. It ends on the summary
+// page (or anywhere without a question). Fullscreen needs a user gesture, so
+// it starts on the first tap, click or key press once a question shows (or on
+// "Let's go"). Leaving fullscreen with Esc ends focus mode until the next
+// practice.
 (() => {
   if (window !== window.top) return;
   const FOCUS = "ka-stylus-focus";
+  const html = document.documentElement;
   const style = document.createElement("style");
   style.textContent = `html.${FOCUS} #top-header-container,
 html.${FOCUS} div:has(> [role="status"][aria-label="Notification Banner"]) { display: none !important; }`;
 
-  let closedSidebar = false;
   const visible = (el) => el && el.getClientRects().length > 0;
+  const QUESTION_BUTTONS = '[data-testid="exercise-check-answer"], [data-testid="exercise-next-question"]';
+  const inQuestion = () => [...document.querySelectorAll(QUESTION_BUTTONS)].some(visible);
+  const isLetsGo = (el) => {
+    const button = el instanceof Element && el.closest('button, a, [role="button"]');
+    return !!button && /^let['’]s go!?$/i.test(button.textContent.trim());
+  };
 
-  // The content list can render after the click, so look for it for a while.
+  let active = false;      // focus mode on
+  let optedOut = false;    // the user left fullscreen during this practice
+  let closedSidebar = false;
+  let ourFullscreen = false;
+
+  // The content list can render late, so look for it for a while.
   async function closeSidebar() {
-    for (let i = 0; i < 20 && document.documentElement.classList.contains(FOCUS); i++) {
+    for (let i = 0; i < 20 && active; i++) {
       const close = document.querySelector('[data-testid="sidebar-close"]');
       if (visible(close)) { close.click(); closedSidebar = true; return; }
       await new Promise((r) => setTimeout(r, 100));
     }
   }
 
-  window.addEventListener("click", (e) => {
-    const button = e.target instanceof Element && e.target.closest('button, a, [role="button"]');
-    if (!button || !/^let['’]s go!?$/i.test(button.textContent.trim())) return;
-    // Must run inside the click: fullscreen needs the user's gesture.
-    document.documentElement.requestFullscreen?.().catch(() => {});
-    if (!style.isConnected) document.head.append(style);
-    document.documentElement.classList.add(FOCUS);
+  function enter() {
+    if (active || optedOut) return;
+    active = true;
+    if (!style.isConnected) (document.head || html).append(style);
+    html.classList.add(FOCUS);
     closeSidebar();
-  }, true);
+  }
 
-  document.addEventListener("fullscreenchange", () => {
-    if (document.fullscreenElement || !document.documentElement.classList.contains(FOCUS)) return;
-    document.documentElement.classList.remove(FOCUS);
+  function exit() {
+    if (!active) return;
+    active = false;
+    html.classList.remove(FOCUS);
     if (closedSidebar) document.querySelector('[data-testid="sidebar-open"]')?.click();
     closedSidebar = false;
+    if (ourFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    ourFullscreen = false;
+  }
+
+  function goFullscreen() {
+    if (!active || document.fullscreenElement) return;
+    html.requestFullscreen?.().then(() => { ourFullscreen = true; }, () => {});
+  }
+
+  // Each of these can carry the user activation fullscreen needs (a pen or
+  // touch grants it on pointerup, a mouse on pointerdown).
+  const onGesture = (e) => {
+    if (e.type === "keydown" && e.key === "Escape") return;
+    if (!active && isLetsGo(e.target)) { optedOut = false; enter(); }
+    goFullscreen();
+  };
+  for (const t of ["pointerdown", "pointerup", "click", "keydown"]) window.addEventListener(t, onGesture, true);
+
+  document.addEventListener("fullscreenchange", () => {
+    if (document.fullscreenElement || !ourFullscreen) return;
+    ourFullscreen = false;
+    if (active) { exit(); optedOut = true; }
   });
+
+  // The question buttons vanish briefly between questions, and right after
+  // "Let's go" the first question hasn't rendered yet: only end focus mode
+  // once no question has shown for a while.
+  const GRACE_MS = 2000;
+  let lastQuestionAt = 0, queued = false, recheck = 0;
+  window.addEventListener("click", (e) => { if (isLetsGo(e.target)) lastQuestionAt = Date.now() + 3000; }, true);
+
+  function update() {
+    queued = false;
+    clearTimeout(recheck);
+    if (inQuestion()) { lastQuestionAt = Math.max(lastQuestionAt, Date.now()); enter(); return; }
+    const left = lastQuestionAt + GRACE_MS - Date.now();
+    if (left > 0) { recheck = setTimeout(update, left + 50); return; }
+    exit();
+    optedOut = false;
+  }
+
+  new MutationObserver(() => {
+    if (!queued) { queued = true; requestAnimationFrame(update); }
+  }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-testid", "style", "class", "hidden"] });
 })();
 
 // Lift-off hooks: as the pen leaves the tablet, the last few samples drift
