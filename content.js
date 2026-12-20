@@ -266,3 +266,43 @@
     if (!queued) { queued = true; requestAnimationFrame(hideBanner); }
   }).observe(document, { childList: true, subtree: true });
 })();
+
+// Pressing "Let's go" on a practice page enters focus mode: the browser goes
+// fullscreen, the left content list closes and the top bars hide. Leaving
+// fullscreen undoes all three.
+(() => {
+  if (window !== window.top) return;
+  const FOCUS = "ka-stylus-focus";
+  const style = document.createElement("style");
+  style.textContent = `html.${FOCUS} #top-header-container,
+html.${FOCUS} div:has(> [role="status"][aria-label="Notification Banner"]) { display: none !important; }`;
+
+  let closedSidebar = false;
+  const visible = (el) => el && el.getClientRects().length > 0;
+
+  // The content list can render after the click, so look for it for a while.
+  async function closeSidebar() {
+    for (let i = 0; i < 20 && document.documentElement.classList.contains(FOCUS); i++) {
+      const close = document.querySelector('[data-testid="sidebar-close"]');
+      if (visible(close)) { close.click(); closedSidebar = true; return; }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+
+  window.addEventListener("click", (e) => {
+    const button = e.target instanceof Element && e.target.closest('button, a, [role="button"]');
+    if (!button || !/^let['’]s go!?$/i.test(button.textContent.trim())) return;
+    // Must run inside the click: fullscreen needs the user's gesture.
+    document.documentElement.requestFullscreen?.().catch(() => {});
+    if (!style.isConnected) document.head.append(style);
+    document.documentElement.classList.add(FOCUS);
+    closeSidebar();
+  }, true);
+
+  document.addEventListener("fullscreenchange", () => {
+    if (document.fullscreenElement || !document.documentElement.classList.contains(FOCUS)) return;
+    document.documentElement.classList.remove(FOCUS);
+    if (closedSidebar) document.querySelector('[data-testid="sidebar-open"]')?.click();
+    closedSidebar = false;
+  });
+})();
