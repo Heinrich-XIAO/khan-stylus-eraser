@@ -147,10 +147,9 @@
   const buttons = () =>
     [...document.querySelectorAll('button, [role="button"], [role="radio"], [role="tab"]')].filter((el) => el.getClientRects().length > 0);
   const scratchpadOpen = () => buttons().some((el) => /eras/i.test(label(el)) && !/clear|all/i.test(label(el)));
-  const findOpenScratchpad = () => {
-    const toggles = buttons().filter((el) => /scratch ?pad/i.test(label(el)) && !/\b(clear|close|hide)\b/i.test(label(el)));
-    return toggles.find((el) => /\b(show|open)\b/i.test(label(el))) || toggles[0];
-  };
+  // Khan Academy's toggle is the "Draw on exercise" button.
+  const findOpenScratchpad = () =>
+    buttons().find((el) => el.matches('[data-testid="toggle-drawing-area"]') || /draw on exercise|scratch ?pad/i.test(label(el)));
 
   function clone(e, Type, type) {
     const init = {};
@@ -226,12 +225,11 @@
   const label = (el) =>
     [el.getAttribute("aria-label"), el.getAttribute("title"), el.getAttribute("data-testid"), el.textContent].join(" ");
 
-  // Prefer an explicit close/hide control; otherwise the scratchpad toggle.
-  function findCloseScratchpad() {
-    const buttons = [...document.querySelectorAll('button, [role="button"]')].filter(usable)
-      .filter((el) => /scratch ?pad/i.test(label(el)) && !/\bclear\b/i.test(label(el)));
-    return buttons.find((el) => /\b(close|hide)\b/i.test(label(el))) || buttons[0];
-  }
+  // The "Draw on exercise" toggle, only while it's on.
+  const findCloseScratchpad = () =>
+    [...document.querySelectorAll('button, [role="button"]')].filter(usable).find((el) =>
+      (el.matches('[data-testid="toggle-drawing-area"]') || /draw on exercise|scratch ?pad/i.test(label(el))) &&
+      el.getAttribute("aria-pressed") !== "false");
 
   const actions = { bottom: findConfirm, top: findCloseScratchpad };
 
