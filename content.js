@@ -270,6 +270,20 @@
   }).observe(document, { childList: true, subtree: true });
 })();
 
+// No "Drawing area" tooltip over the scratchpad: it comes from the SVG's
+// <title>, which React puts back on re-render.
+(() => {
+  if (window !== window.top) return;
+  let queued = false;
+  const removeTitles = () => {
+    queued = false;
+    document.querySelectorAll('[data-testid="drawing-area"] svg > title').forEach((el) => el.remove());
+  };
+  new MutationObserver(() => {
+    if (!queued) { queued = true; requestAnimationFrame(removeTitles); }
+  }).observe(document, { childList: true, subtree: true });
+})();
+
 // Focus mode while answering practice questions: the browser goes fullscreen,
 // the left content list closes and the top bars hide. It ends on the summary
 // page (or anywhere without a question). Fullscreen needs a user gesture, so
