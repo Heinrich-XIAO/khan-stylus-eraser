@@ -94,8 +94,28 @@
       width: Math.round(root.getBoundingClientRect().width), viewportWidth: innerWidth, drawn };
   }
 
+  // A reload mid-practice keeps Khan Academy's progress but empties this
+  // script: carry on the session recorded before it, and the question with its
+  // tries, instead of starting over with a copy of the question and no tries.
+  let stored = null; // { session, problems } of this exercise's last session
+  if (exerciseSlug()) chrome.runtime.sendMessage({ type: "history:latest", slug: exerciseSlug() })
+    .then((r) => { stored = r; }).catch((e) => log("latest failed", e));
+
+  function resume(slug, progress) {
+    const prev = stored;
+    stored = null;
+    if (session || !prev || prev.session.slug !== slug || !progress) return false;
+    if (progress.index < Math.max(...prev.problems.map((p) => p.index))) return false;
+    session = prev.session;
+    lastIndex = progress.index;
+    problem = prev.problems.filter((p) => p.index === progress.index).sort((a, b) => a.startedAt - b.startedAt).at(-1) ?? null;
+    log("resumed", session.id, problem?.id);
+    return true;
+  }
+
   function ensureSession(progress) {
     const slug = exerciseSlug();
+    if (resume(slug, progress)) return session;
     const restart = progress && progress.index < lastIndex;
     if (!session || session.slug !== slug || restart) {
       const now = Date.now();
@@ -128,8 +148,10 @@
     if (!found) return;
     const shot = snapshot();
     if (!shot) return;
-    // Keep the version that has the drawing if a later one lost it.
-    if (shot.drawn || !problem.drawn || !problem.html) Object.assign(problem, shot);
+    // A check or a stroke shows the question as the user left it, even with
+    // the drawing erased. Other saves keep the version that has the drawing if
+    // they lost it.
+    if (reason === "check" || reason === "draw" || shot.drawn || !problem.drawn || !problem.html) Object.assign(problem, shot);
     problem.updatedAt = session.updatedAt = Date.now();
     session.title = pageTitle() || session.title;
     log("save", reason, problem.id, problem.attempts);

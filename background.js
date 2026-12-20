@@ -26,10 +26,19 @@ const openViewer = (query = "") => chrome.tabs.create({ url: chrome.runtime.getU
 
 chrome.action.onClicked.addListener(() => openViewer());
 
+// The exercise's session recorded in the last hour, with its problems, for a
+// page reloaded mid-practice to carry on.
+async function latestSession(slug) {
+  const recent = (await HistoryDB.sessions()).filter((s) => s.slug === slug && Date.now() - s.updatedAt < 3600e3);
+  const session = recent.sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  return session ? { session, problems: await HistoryDB.problems(session.id) } : null;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const handlers = {
     "history:save": () => HistoryDB.save(msg.session, msg.problem),
     "history:sessions": () => HistoryDB.sessions(),
+    "history:latest": () => latestSession(msg.slug),
     "history:open": () => openViewer(`?ids=${encodeURIComponent(msg.ids.join(","))}`),
     "focus:window-fullscreen": () => sender.tab && setWindowFullscreen(sender.tab.windowId, msg.on),
   };
