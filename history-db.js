@@ -1,16 +1,21 @@
 // IndexedDB for the question history, shared by background.js and viewer.js.
 //   sessions: { id, slug, path, title, startedAt, updatedAt }
 //   styles:   { sessionId, sheets: [{ href } | { css }] }   the exercise page's CSS, in order
-//   problems: { id, sessionId, index, startedAt, updatedAt, attempts, html, width, drawn }
+//   problems: { id, sessionId, index, startedAt, updatedAt, attempts, html, width }
+//   drawings: { problemId, sessionId, shapes }   the scratchpad's SVG shapes, kept apart from the page
+//             snapshot so each stroke is stored as it lands
 const HistoryDB = (() => {
   let db;
   const open = () => db ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open("ka-history", 1);
-    req.onupgradeneeded = () => {
+    const req = indexedDB.open("ka-history", 2);
+    req.onupgradeneeded = (e) => {
       const d = req.result;
-      d.createObjectStore("sessions", { keyPath: "id" });
-      d.createObjectStore("styles", { keyPath: "sessionId" });
-      d.createObjectStore("problems", { keyPath: "id" }).createIndex("sessionId", "sessionId");
+      if (e.oldVersion < 1) {
+        d.createObjectStore("sessions", { keyPath: "id" });
+        d.createObjectStore("styles", { keyPath: "sessionId" });
+        d.createObjectStore("problems", { keyPath: "id" }).createIndex("sessionId", "sessionId");
+      }
+      if (e.oldVersion < 2) d.createObjectStore("drawings", { keyPath: "problemId" }).createIndex("sessionId", "sessionId");
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -35,14 +40,16 @@ const HistoryDB = (() => {
       if (css) styles.put({ sessionId: session.id, ...css });
       problems.put(problem);
     }),
+    saveDrawing: (drawing) => tx(["drawings"], "readwrite", (d) => d.put(drawing)),
+    drawings: (sessionId) => tx(["drawings"], "readonly", (d) => d.index("sessionId").getAll(sessionId)),
     sessions: () => tx(["sessions"], "readonly", (s) => s.getAll()),
     session: (id) => tx(["sessions"], "readonly", (s) => s.get(id)),
     styles: (sessionId) => tx(["styles"], "readonly", (s) => s.get(sessionId)),
     problems: (sessionId) => tx(["problems"], "readonly", (p) => p.index("sessionId").getAll(sessionId)),
     deleteSession: async (id) => {
       const ids = (await HistoryDB.problems(id)).map((p) => p.id);
-      return tx(["sessions", "styles", "problems"], "readwrite", (s, st, p) => {
-        s.delete(id); st.delete(id); ids.forEach((pid) => p.delete(pid));
+      return tx(["sessions", "styles", "problems", "drawings"], "readwrite", (s, st, p, d) => {
+        s.delete(id); st.delete(id); ids.forEach((pid) => { p.delete(pid); d.delete(pid); });
       });
     },
   };

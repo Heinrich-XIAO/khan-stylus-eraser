@@ -32,7 +32,20 @@ async function list() {
   }
 }
 
-function frame(problem, styles) {
+// The page snapshot with the stored drawing laid over its drawing area.
+// Questions recorded before drawings were stored apart have it in the page.
+function withDrawing(html, drawing) {
+  if (!drawing?.shapes) return html;
+  const t = document.createElement("template");
+  t.innerHTML = html;
+  const area = t.content.querySelector('[data-testid="drawing-area"]');
+  if (!area) return html;
+  area.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" style="display:block"><g>${drawing.shapes}</g></svg>`;
+  area.style.display = "block";
+  return t.innerHTML;
+}
+
+function frame(problem, styles, drawing) {
   const attr = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
   const sheets = (styles?.sheets || []).map((s) => {
     const media = s.media ? ` media="${attr(s.media)}"` : "";
@@ -48,7 +61,7 @@ function frame(problem, styles) {
   iframe.style.height = "400px";
   const attrs = (o = {}) => Object.entries(o).map(([k, v]) => ` ${k.replace(/[^\w:-]/g, "")}="${attr(v)}"`).join("");
   iframe.srcdoc = `<!DOCTYPE html><html${attrs(problem.htmlAttrs)}><head><meta charset="utf-8"><base href="https://www.khanacademy.org/">${sheets}` +
-    `<style>html,body{margin:0;background:#fff;overflow:hidden}</style></head><body${attrs(problem.bodyAttrs)}>${problem.html}</body></html>`;
+    `<style>html,body{margin:0;background:#fff;overflow:hidden}</style></head><body${attrs(problem.bodyAttrs)}>${withDrawing(problem.html, drawing)}</body></html>`;
   const crop = el("div", { className: "frame-crop" }, iframe);
   crop.style.width = `${width}px`;
   const wrap = el("div", { className: "frame-wrap" }, crop);
@@ -70,7 +83,8 @@ function frame(problem, styles) {
 const LABELS = { correct: "Correct", incorrect: "Incorrect", unanswered: "Not checked", skipped: "Skipped" };
 
 async function show(id) {
-  const [s, styles, problems] = await Promise.all([HistoryDB.session(id), HistoryDB.styles(id), HistoryDB.problems(id)]);
+  const [s, styles, problems, drawings] = await Promise.all([HistoryDB.session(id), HistoryDB.styles(id), HistoryDB.problems(id), HistoryDB.drawings(id)]);
+  const drawingOf = new Map(drawings.map((d) => [d.problemId, d]));
   if (!s) return;
   const del = el("button", { textContent: "Delete", onclick: async () => {
     if (!confirm(`Delete "${s.title}" from ${day(s.startedAt)}?`)) return;
@@ -83,13 +97,14 @@ async function show(id) {
       el("span", { className: "meta", textContent: `${day(s.startedAt)} · ${time(s.startedAt)}` }),
       del));
   for (const p of problems.sort(byStart)) {
+    const drawing = drawingOf.get(p.id);
     const tries = p.attempts.map((a) => el("span", { className: `badge ${a.status}`, textContent: LABELS[a.status] || a.status }));
     if (!tries.length) tries.push(el("span", { className: "badge", textContent: LABELS.unanswered }));
     section.append(el("div", { className: "problem" },
       el("div", { className: "problem-head" },
         el("strong", { textContent: `Question ${p.index + 1}` }), ...tries,
-        el("span", { className: "meta", textContent: (p.drawn ? "With scratchpad · " : "") + time(p.startedAt) })),
-      frame(p, styles)));
+        el("span", { className: "meta", textContent: (drawing?.shapes || p.drawn ? "With scratchpad · " : "") + time(p.startedAt) })),
+      frame(p, styles, drawing)));
   }
   main.append(section);
 }

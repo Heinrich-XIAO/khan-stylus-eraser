@@ -1,5 +1,5 @@
 // Records every exercise question as the page showed it (question, chosen
-// answer, scratchpad drawing laid over it) and whether each try was right.
+// answer), the scratchpad drawing laid over it, and whether each try was right.
 // background.js stores it; viewer.html shows it; progress.js links it from the
 // progress page.
 (() => {
@@ -10,7 +10,7 @@
   const exerciseSlug = () => location.pathname.match(/\/e\/([^/?#]+)/)?.[1];
 
   let session = null; // { id, slug, path, title, startedAt, updatedAt }
-  let problem = null; // { id, sessionId, index, startedAt, updatedAt, attempts, html, width, drawn, left }
+  let problem = null; // { id, sessionId, index, startedAt, updatedAt, attempts, html, width, left }
   let lastIndex = -1;
 
   // "exercise-progress-2-incorrect-current" -> { index: 2, status: "incorrect" }
@@ -44,7 +44,7 @@
   function snapshot() {
     const found = captureRoot();
     if (!found) return null;
-    const { root, area } = found;
+    const { root } = found;
     const clone = root.cloneNode(true);
     const pairs = (sel) => [root.querySelectorAll(sel), clone.querySelectorAll(sel)];
 
@@ -68,13 +68,13 @@
     });
 
     clone.querySelectorAll("script, noscript").forEach((el) => el.remove());
+    // The drawing is stored on its own (onDrawingChange); the viewer draws it
+    // into this empty drawing area.
     const cloneArea = clone.querySelector('[data-testid="drawing-area"]');
-    const drawn = !!area.querySelector("#drawing-area-shapes-group > *");
     if (cloneArea) {
-      cloneArea.style.display = drawn ? "block" : "none";
+      cloneArea.replaceChildren();
+      cloneArea.style.display = "none";
       cloneArea.style.pointerEvents = "none";
-      // The grid background only matters while drawing.
-      cloneArea.querySelector('svg > svg[opacity]')?.remove();
     }
     clone.style.position = "relative";
     clone.style.width = `${root.getBoundingClientRect().width}px`;
@@ -91,7 +91,7 @@
     }
     const attrs = (el) => Object.fromEntries([...el.attributes].filter((a) => a.name !== "style").map((a) => [a.name, a.value]));
     return { html: html.outerHTML, htmlAttrs: attrs(document.documentElement), bodyAttrs: attrs(document.body),
-      width: Math.round(root.getBoundingClientRect().width), viewportWidth: innerWidth, drawn };
+      width: Math.round(root.getBoundingClientRect().width), viewportWidth: innerWidth };
   }
 
   // A reload mid-practice keeps Khan Academy's progress but empties this
@@ -137,7 +137,7 @@
     if (!problem || problem.index !== progress.index || problem.left) {
       const now = Date.now();
       problem = { id: `${session.id}:${progress.index}:${now}`, sessionId: session.id, index: progress.index,
-        startedAt: now, updatedAt: now, attempts: [], html: "", width: 0, drawn: false };
+        startedAt: now, updatedAt: now, attempts: [], html: "", width: 0 };
       log("new problem", problem.id);
     }
     return { progress };
@@ -148,10 +148,7 @@
     if (!found) return;
     const shot = snapshot();
     if (!shot) return;
-    // A check or a stroke shows the question as the user left it, even with
-    // the drawing erased. Other saves keep the version that has the drawing if
-    // they lost it.
-    if (reason === "check" || reason === "draw" || shot.drawn || !problem.drawn || !problem.html) Object.assign(problem, shot);
+    Object.assign(problem, shot);
     problem.updatedAt = session.updatedAt = Date.now();
     session.title = pageTitle() || session.title;
     log("save", reason, problem.id, problem.attempts);
@@ -207,14 +204,45 @@
     }
   }, { capture: true, signal: kaLifetime });
 
-  // Save the drawing a moment after each pen/mouse stroke.
-  let timer = 0;
-  window.addEventListener("pointerup", (e) => {
-    if (!(e.target instanceof Element) || !e.target.closest('[data-testid="drawing-area"]')) return;
-    clearTimeout(timer);
-    timer = setTimeout(() => save("draw"), 1500);
-  }, { capture: true, signal: kaLifetime });
-  kaLifetime.addEventListener("abort", () => clearTimeout(timer));
+  // The scratchpad's shapes, stored every time they change. Khan Academy
+  // empties them when Next is clicked, while the old question still shows; the
+  // click handler above has marked that question left by then, so the
+  // emptying isn't taken for an erase.
+  const drawingShapes = () => q('[data-testid="drawing-area"] #drawing-area-shapes-group')?.innerHTML ?? "";
+  let seenShapes = drawingShapes();
+
+  const isCurrent = () => problem && !problem.left && problem.index === currentProgress()?.index;
+
+  function onDrawingChange() {
+    const shapes = drawingShapes();
+    if (shapes === seenShapes) return;
+    seenShapes = shapes;
+    if (!isCurrent() && !shapes) return;
+    if (!isCurrent() || !problem.html) save("draw");
+    if (isCurrent()) storeDrawing({ problemId: problem.id, sessionId: problem.sessionId, shapes });
+  }
+
+  // One message in flight; changes made meanwhile go in the next one, so a
+  // stroke's many path updates don't queue up, and the last state always lands.
+  const unsent = new Map(); // problemId -> drawing
+  let sending = false;
+  function storeDrawing(drawing) {
+    unsent.set(drawing.problemId, drawing);
+    flushDrawings();
+  }
+  function flushDrawings() {
+    if (sending || !unsent.size) return;
+    const [[id, drawing]] = unsent;
+    unsent.delete(id);
+    sending = true;
+    chrome.runtime.sendMessage({ type: "history:drawing", drawing })
+      .catch((e) => log("drawing save failed", e))
+      .finally(() => { sending = false; flushDrawings(); });
+  }
+
+  const drawingObserver = new MutationObserver(onDrawingChange);
+  drawingObserver.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["d"] });
+  kaLifetime.addEventListener("abort", () => drawingObserver.disconnect());
 
   document.addEventListener("visibilitychange", () => document.hidden && problem && save("hidden"), { signal: kaLifetime });
 })();
