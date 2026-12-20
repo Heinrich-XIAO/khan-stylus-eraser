@@ -326,14 +326,15 @@ html.${FOCUS} div:has(> [role="status"][aria-label="Notification Banner"]) { dis
     html.requestFullscreen?.().then(() => { ourFullscreen = true; }, () => {});
   }
 
-  // Each of these can carry the user activation fullscreen needs (a pen or
-  // touch grants it on pointerup, a mouse on pointerdown).
+  // Only on click or key press, never pointerdown: going fullscreen resizes
+  // the window, and a resize between pointerdown and pointerup moves the
+  // button away from the pointer, so the click never happens.
   const onGesture = (e) => {
     if (e.type === "keydown" && e.key === "Escape") return;
     if (!active && isLetsGo(e.target)) { optedOut = false; enter(); }
     goFullscreen();
   };
-  for (const t of ["pointerdown", "pointerup", "click", "keydown"]) window.addEventListener(t, onGesture, true);
+  for (const t of ["click", "keydown"]) window.addEventListener(t, onGesture, true);
 
   document.addEventListener("fullscreenchange", () => {
     if (document.fullscreenElement || !ourFullscreen) return;
