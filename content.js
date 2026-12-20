@@ -272,7 +272,9 @@
 // page (or anywhere without a question). Fullscreen needs a user gesture, so
 // it starts on the first tap, click or key press once a question shows (or on
 // "Let's go"). Leaving fullscreen with Esc ends focus mode and shows a
-// "Focus" button in the corner that turns it back on.
+// "Focus" button that turns it back on. The tablet's second express key
+// toggles focus mode; it makes the window fullscreen (background.js), since a
+// key press relayed from the tablet is no user gesture.
 (() => {
   if (window !== window.top) return;
   const FOCUS = "ka-stylus-focus";
@@ -312,6 +314,11 @@ html.${FOCUS} #content-library-content-panel header:has([data-testid="content-li
   let optedOut = false;    // the user left fullscreen during this practice
   let closedSidebar = false;
   let ourFullscreen = false;
+  let windowFullscreen = false; // background.js made the window fullscreen
+  const setWindowFullscreen = (on) => {
+    windowFullscreen = on;
+    chrome.runtime?.sendMessage({ type: "focus:window-fullscreen", on }).catch(() => {});
+  };
 
   // The content list can render late, so look for it for a while.
   async function closeSidebar() {
@@ -340,10 +347,31 @@ html.${FOCUS} #content-library-content-panel header:has([data-testid="content-li
     closedSidebar = false;
     if (ourFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
     ourFullscreen = false;
+    if (windowFullscreen) setWindowFullscreen(false);
   }
 
+  // Tablet key: turn focus mode off (the Focus button then shows) or on.
+  function toggle() {
+    if (active) { exit(); optedOut = true; }
+    else {
+      optedOut = false;
+      enter();
+      if (!document.fullscreenElement) setWindowFullscreen(true);
+    }
+    update();
+  }
+
+  chrome.runtime?.onMessage.addListener((msg) => {
+    if (msg?.tabletButton === "second") toggle();
+    // The user left the window fullscreen the tablet key made.
+    if (msg?.type === "focus:left-fullscreen" && windowFullscreen) {
+      windowFullscreen = false;
+      if (active) { exit(); optedOut = true; update(); }
+    }
+  });
+
   function goFullscreen() {
-    if (!active || document.fullscreenElement || navigator.userActivation?.isActive === false) return;
+    if (!active || document.fullscreenElement || windowFullscreen || navigator.userActivation?.isActive === false) return;
     html.requestFullscreen?.().then(() => { ourFullscreen = true; }, () => {});
   }
 

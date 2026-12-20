@@ -26,14 +26,42 @@ const openViewer = (query = "") => chrome.tabs.create({ url: chrome.runtime.getU
 
 chrome.action.onClicked.addListener(() => openViewer());
 
-chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const handlers = {
     "history:save": () => HistoryDB.save(msg.session, msg.problem),
     "history:sessions": () => HistoryDB.sessions(),
     "history:open": () => openViewer(`?ids=${encodeURIComponent(msg.ids.join(","))}`),
+    "focus:window-fullscreen": () => sender.tab && setWindowFullscreen(sender.tab.windowId, msg.on),
   };
   const run = handlers[msg?.type];
   if (!run) return;
   Promise.resolve(run()).then(reply, (e) => reply({ error: String(e) }));
   return true;
 });
+
+// Focus mode from the tablet key (content.js): a key press is no user gesture,
+// so the page can't go fullscreen itself, but the window can. If the user
+// leaves that fullscreen, the tabs are told so focus mode turns off.
+const fullscreened = new Map(); // windowId -> { prev: state before, at }
+
+async function setWindowFullscreen(windowId, on) {
+  const win = await chrome.windows.get(windowId);
+  if (on && win.state !== "fullscreen") {
+    fullscreened.set(windowId, { prev: win.state, at: Date.now() });
+    await chrome.windows.update(windowId, { state: "fullscreen" });
+  } else if (!on && fullscreened.has(windowId)) {
+    const { prev } = fullscreened.get(windowId);
+    fullscreened.delete(windowId);
+    if (win.state === "fullscreen") await chrome.windows.update(windowId, { state: prev });
+  }
+}
+
+chrome.windows.onBoundsChanged.addListener(async ({ id }) => {
+  // The window passes through other bounds on its way into fullscreen.
+  if (!(Date.now() - fullscreened.get(id)?.at > 1500)) return;
+  const win = await chrome.windows.get(id).catch(() => null);
+  if (win?.state === "fullscreen") return;
+  fullscreened.delete(id);
+  for (const tab of await chrome.tabs.query({ windowId: id })) chrome.tabs.sendMessage(tab.id, { type: "focus:left-fullscreen" }).catch(() => {});
+});
+chrome.windows.onRemoved.addListener((id) => fullscreened.delete(id));
