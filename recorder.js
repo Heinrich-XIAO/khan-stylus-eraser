@@ -1,0 +1,191 @@
+// Records every exercise question as the page showed it (question, chosen
+// answer, scratchpad drawing laid over it) and whether each try was right.
+// background.js stores it; viewer.html shows it; progress.js links it from the
+// progress page.
+(() => {
+  if (window !== window.top || !chrome.runtime?.sendMessage) return;
+  const log = (...a) => localStorage.getItem("kaStylusEraserDebug") === "1" && console.log("[ka-history]", ...a);
+
+  const q = (sel, root = document) => root.querySelector(sel);
+  const exerciseSlug = () => location.pathname.match(/\/e\/([^/?#]+)/)?.[1];
+
+  let session = null; // { id, slug, path, title, startedAt, updatedAt }
+  let problem = null; // { id, sessionId, index, startedAt, updatedAt, attempts, html, width, drawn, left }
+  let lastIndex = -1;
+
+  // "exercise-progress-2-incorrect-current" -> { index: 2, status: "incorrect" }
+  function currentProgress() {
+    const el = q('[data-testid^="exercise-progress-"][data-testid$="-current"]');
+    const m = el?.getAttribute("data-testid").match(/^exercise-progress-(\d+)-([a-z-]+?)-current$/);
+    return m ? { index: +m[1], status: m[2] } : null;
+  }
+
+  const pageTitle = () => q('[data-testid="content-library-content-title"]')?.textContent.trim();
+  // The element the scratchpad is positioned against: the exercise plus the
+  // drawing on top of it.
+  function captureRoot() {
+    const area = q('[data-testid="drawing-area"]');
+    if (!area) return null;
+    let el = area.parentElement;
+    while (el && el !== document.body && getComputedStyle(el).position === "static") el = el.parentElement;
+    return el && el !== document.body ? { root: el, area } : { root: area.parentElement, area };
+  }
+
+  // The page's styles, so the snapshot renders the same in the viewer.
+  function pageStyles() {
+    const links = [], text = [];
+    for (const sheet of document.styleSheets) {
+      try { text.push([...sheet.cssRules].map((r) => r.cssText).join("\n")); }
+      catch { if (sheet.href) links.push(sheet.href); }
+    }
+    return { links, text: text.join("\n") };
+  }
+
+  // Copy the live DOM with what the user typed/picked and what canvases show.
+  function snapshot() {
+    const found = captureRoot();
+    if (!found) return null;
+    const { root, area } = found;
+    const clone = root.cloneNode(true);
+    const pairs = (sel) => [root.querySelectorAll(sel), clone.querySelectorAll(sel)];
+
+    const [liveInputs, cloneInputs] = pairs("input, textarea, select");
+    liveInputs.forEach((el, i) => {
+      const c = cloneInputs[i];
+      if (el.type === "checkbox" || el.type === "radio") c.toggleAttribute("checked", el.checked);
+      else if (el.tagName === "TEXTAREA") c.textContent = el.value;
+      else if (el.tagName === "SELECT") [...c.options].forEach((o, j) => o.toggleAttribute("selected", el.options[j]?.selected));
+      else c.setAttribute("value", el.value);
+    });
+
+    const [liveCanvases, cloneCanvases] = pairs("canvas");
+    liveCanvases.forEach((el, i) => {
+      const img = document.createElement("img");
+      try { img.src = el.toDataURL(); } catch { return; }
+      img.style.cssText = el.style.cssText;
+      img.width = el.clientWidth; img.height = el.clientHeight;
+      img.className = el.className;
+      cloneCanvases[i].replaceWith(img);
+    });
+
+    clone.querySelectorAll("script, noscript").forEach((el) => el.remove());
+    const cloneArea = clone.querySelector('[data-testid="drawing-area"]');
+    const drawn = !!area.querySelector("#drawing-area-shapes-group > *");
+    if (cloneArea) {
+      cloneArea.style.display = drawn ? "block" : "none";
+      cloneArea.style.pointerEvents = "none";
+      // The grid background only matters while drawing.
+      cloneArea.querySelector('svg > svg[opacity]')?.remove();
+    }
+    clone.style.position = "relative";
+    clone.style.width = `${root.getBoundingClientRect().width}px`;
+    // Wrap it in bare copies of its ancestors so CSS rules that depend on
+    // them (".framework-perseus ...") still match, without their layout.
+    let html = clone;
+    for (let a = root.parentElement; a && a !== document.body; a = a.parentElement) {
+      const wrap = a.cloneNode(false);
+      wrap.removeAttribute("id");
+      const vars = [...a.style].filter((k) => k.startsWith("--")).map((k) => `${k}:${a.style.getPropertyValue(k)};`).join("");
+      wrap.style.cssText = vars + "display:block;position:static;margin:0;padding:0;border:0;width:auto;height:auto;max-width:none;overflow:visible;transform:none";
+      wrap.append(html);
+      html = wrap;
+    }
+    const attrs = (el) => Object.fromEntries([...el.attributes].filter((a) => a.name !== "style").map((a) => [a.name, a.value]));
+    return { html: html.outerHTML, htmlAttrs: attrs(document.documentElement), bodyAttrs: attrs(document.body),
+      width: Math.round(root.getBoundingClientRect().width), viewportWidth: innerWidth, drawn };
+  }
+
+  function ensureSession(progress) {
+    const slug = exerciseSlug();
+    const restart = progress && progress.index < lastIndex;
+    if (!session || session.slug !== slug || restart) {
+      const now = Date.now();
+      session = {
+        id: `${slug}-${now}`, slug, path: location.pathname, title: pageTitle() || slug,
+        startedAt: now, updatedAt: now,
+      };
+      problem = null;
+      log("new session", session.id);
+    }
+    if (progress) lastIndex = progress.index;
+    return session;
+  }
+
+  function ensureProblem() {
+    const progress = currentProgress();
+    if (!exerciseSlug() || !progress) return null;
+    ensureSession(progress);
+    if (!problem || problem.index !== progress.index || problem.left) {
+      const now = Date.now();
+      problem = { id: `${session.id}:${progress.index}:${now}`, sessionId: session.id, index: progress.index,
+        startedAt: now, updatedAt: now, attempts: [], html: "", width: 0, drawn: false };
+      log("new problem", problem.id);
+    }
+    return { progress };
+  }
+
+  function save(reason) {
+    const found = ensureProblem();
+    if (!found) return;
+    const shot = snapshot();
+    if (!shot) return;
+    // Keep the version that has the drawing if a later one lost it.
+    if (shot.drawn || !problem.drawn || !problem.html) Object.assign(problem, shot);
+    problem.updatedAt = session.updatedAt = Date.now();
+    session.title = pageTitle() || session.title;
+    log("save", reason, problem.id, problem.attempts);
+    send(problem);
+  }
+
+  const send = (p) => chrome.runtime.sendMessage({ type: "history:save", session: { ...session, styles: pageStyles() }, problem: p })
+    .catch((e) => log("save failed", e));
+
+  // Check: the next button tells the result. "Try again" means wrong,
+  // "Next question" (or the check button going away) means right.
+  function onCheck(btn) {
+    save("check");
+    const p = problem;
+    let tries = 0;
+    const poll = setInterval(() => {
+      const next = q('[data-testid="exercise-next-question"]');
+      const label = btn.isConnected ? btn.textContent.trim() : "";
+      const status = /try again/i.test(label) ? "incorrect" : next || !btn.isConnected || (label && !/^check/i.test(label)) ? "correct" : null;
+      if (!status && ++tries < 40) return;
+      clearInterval(poll);
+      if (!p) return;
+      p.attempts.push({ at: Date.now(), status: status || "unknown" });
+      if (p === problem) save("result"); else send(p);
+    }, 150);
+  }
+
+  // Before moving on, save the question as it is and start a new one next time.
+  function leave() {
+    save("leave");
+    if (problem) problem.left = true;
+  }
+
+  window.addEventListener("click", (e) => {
+    const btn = e.target instanceof Element && e.target.closest("button");
+    if (!btn) return;
+    const id = btn.getAttribute("data-testid");
+    if (id === "exercise-check-answer" && /^check/i.test(btn.textContent.trim())) {
+      onCheck(btn);
+    } else if (id === "exercise-next-question" || id === "start-over-button" ||
+               (id === "exercise-skip-button" && /^skip/i.test(btn.textContent.trim()))) {
+      leave();
+      if (id === "start-over-button") lastIndex = Infinity;
+    } else if (id === "toggle-drawing-area") {
+      save("toggle");
+    }
+  }, true);
+
+  // Save the drawing a moment after each pen/mouse stroke.
+  let timer = 0;
+  window.addEventListener("pointerup", (e) => {
+    if (!(e.target instanceof Element) || !e.target.closest('[data-testid="drawing-area"]')) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => save("draw"), 1500);
+  }, true);
+
+  document.addEventListener("visibilitychange", () => document.hidden && problem && save("hidden"));
+})();

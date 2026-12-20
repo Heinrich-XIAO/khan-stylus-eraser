@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Khan Academy question history</title>
+<link rel="icon" href="icons/icon32.png">
+<style>
+  :root { --ink: #21242c; --muted: #5f6368; --line: #e3e5ea; --bg: #f7f8fa; --ok: #1f7a3d; --bad: #c2271b; --accent: #1865f2; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  header { background: #0a2a66; color: #fff; padding: 18px 32px; }
+  header h1 { margin: 0; font-size: 20px; font-weight: 650; }
+  header a { color: #cfe0ff; }
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 32px 64px; }
+  h2 { font-size: 15px; color: var(--muted); font-weight: 600; margin: 28px 0 8px; }
+  .row { display: flex; align-items: center; gap: 16px; padding: 12px 16px; background: #fff; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; color: inherit; text-decoration: none; }
+  .row:hover { border-color: var(--accent); }
+  .row .title { flex: 1; font-weight: 600; }
+  .row .meta { color: var(--muted); font-size: 13px; }
+  .marks { display: inline-flex; gap: 3px; }
+  .mark { width: 10px; height: 10px; border-radius: 50%; background: #c8ccd4; }
+  .mark.correct { background: var(--ok); } .mark.incorrect { background: var(--bad); }
+  .session { margin-bottom: 48px; }
+  .session-head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+  .session-head h2 { font-size: 22px; color: var(--ink); margin: 0; }
+  .session-head .meta { color: var(--muted); }
+  .session-head button { margin-left: auto; }
+  .problem { background: #fff; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 20px; overflow: hidden; }
+  .problem-head { display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  .problem-head strong { font-size: 15px; }
+  .badge { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: #eef0f3; color: var(--muted); }
+  .badge.correct { background: #e3f4e8; color: var(--ok); } .badge.incorrect { background: #fde8e6; color: var(--bad); }
+  .problem-head .meta { margin-left: auto; color: var(--muted); font-size: 13px; }
+  .frame-wrap { overflow-x: auto; }
+  .frame-crop { overflow: hidden; margin: 0 auto; }
+  iframe { display: block; border: 0; background: #fff; }
+  button { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; color: var(--muted); }
+  button:hover { color: var(--bad); border-color: var(--bad); }
+  .empty { color: var(--muted); padding: 40px 0; text-align: center; }
+</style>
+</head>
+<body>
+<header><h1>Question history</h1></header>
+<main id="main"></main>
+<script src="history-db.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+// On the progress page, adds a "Questions" button to each activity row that has
+// recorded questions (matched by exercise link or title, and by the row's date).
+// It opens viewer.html with those practice sessions.
+(() => {
+  if (window !== window.top || !chrome.runtime?.sendMessage) return;
+  const log = (...a) => localStorage.getItem("kaStylusEraserDebug") === "1" && console.log("[ka-history]", ...a);
+  const MARK = "data-ka-history";
+  const norm = (s) => s.replace(/\s+/g, " ").trim().toLowerCase();
+  const onProgressPage = () => /^\/profile\/[^/]+\/progress/.test(location.pathname);
+
+  let sessions = null, loading = null;
+  const load = () => loading ??= chrome.runtime.sendMessage({ type: "history:sessions" })
+    .then((s) => { sessions = Array.isArray(s) ? s : []; loading = null; });
+
+  const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+  // The calendar day a row's text names, as "YYYY-M-D", or null.
+  function rowDay(text) {
+    const t = text.toLowerCase(), now = new Date();
+    const key = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+    if (/\btoday\b|\b\d+\s*(minute|hour|min|hr)s?\s+ago\b|\bjust now\b/.test(t)) return key(now);
+    if (/\byesterday\b/.test(t)) return key(new Date(now - 864e5));
+    let m = t.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?/);
+    let d;
+    if (m) d = new Date(m[3] ? +m[3] : now.getFullYear(), MONTHS.indexOf(m[1]), +m[2]);
+    else if ((m = t.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/))) d = new Date(+m[3] < 100 ? 2000 + +m[3] : +m[3], +m[1] - 1, +m[2]);
+    else if ((m = t.match(/\b(\d{4})-(\d{2})-(\d{2})\b/))) d = new Date(+m[1], +m[2] - 1, +m[3]);
+    if (!d) return null;
+    if (!m[3] && d > now) d.setFullYear(d.getFullYear() - 1);
+    return key(d);
+  }
+
+  const dayOf = (t) => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+
+  // The row element around a match: a table row, list item, or the first
+  // ancestor that also holds other text (date, score...).
+  function rowOf(el) {
+    const row = el.closest('tr, [role="row"], li');
+    if (row) return row;
+    const own = norm(el.textContent);
+    let r = el;
+    while (r.parentElement && r.parentElement !== document.body && norm(r.parentElement.textContent) === own) r = r.parentElement;
+    return r.parentElement && r.parentElement !== document.body ? r.parentElement : r;
+  }
+
+  function button(matches) {
+    const n = matches.length;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = "Questions";
+    b.title = `See the questions and scratchpads from ${n === 1 ? "this practice" : `${n} practice sessions`}`;
+    b.setAttribute(MARK, "button");
+    b.style.cssText = "margin-left:8px;padding:2px 10px;border:1px solid #1865f2;border-radius:12px;background:#fff;" +
+      "color:#1865f2;font:600 12px/18px system-ui,sans-serif;cursor:pointer;vertical-align:middle;white-space:nowrap";
+    b.addEventListener("click", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      chrome.runtime.sendMessage({ type: "history:open", ids: matches.map((s) => s.id) });
+    }, true);
+    return b;
+  }
+
+  function scan() {
+    if (!onProgressPage() || !sessions?.length) return;
+    const bySlug = new Map(), byTitle = new Map();
+    for (const s of sessions) {
+      (bySlug.get(s.slug) || bySlug.set(s.slug, []).get(s.slug)).push(s);
+      (byTitle.get(norm(s.title)) || byTitle.set(norm(s.title), []).get(norm(s.title))).push(s);
+    }
+    const hits = new Map(); // row -> { anchor element, candidate sessions }
+    const consider = (el, candidates) => {
+      if (!candidates || el.closest(`[${MARK}]`)) return;
+      const row = rowOf(el);
+      if (!hits.has(row)) hits.set(row, { el, candidates });
+    };
+    for (const a of document.querySelectorAll('a[href*="/e/"]')) consider(a, bySlug.get(a.pathname.match(/\/e\/([^/?#]+)/)?.[1]));
+    const walker = document.createTreeWalker(document.getElementById("app-shell-root") || document.body, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walker.nextNode());) {
+      const t = norm(n.data);
+      if (t.length > 2 && byTitle.has(t) && n.parentElement) consider(n.parentElement, byTitle.get(t));
+    }
+    for (const [row, { el, candidates }] of hits) {
+      if (row.hasAttribute(MARK)) continue;
+      const d = rowDay(row.textContent);
+      const matches = d ? candidates.filter((s) => dayOf(s.startedAt) === d) : candidates;
+      if (!matches.length) continue;
+      row.setAttribute(MARK, "row");
+      el.after(button(matches.sort((a, b) => a.startedAt - b.startedAt)));
+      log("linked", el.textContent.trim(), d, matches.map((s) => s.id));
+    }
+  }
+
+  let queued = false;
+  new MutationObserver(() => {
+    if (queued || !onProgressPage()) return;
+    queued = true;
+    setTimeout(async () => { queued = false; if (!sessions) await load(); scan(); }, 300);
+  }).observe(document, { childList: true, subtree: true });
+
+  // Fresh data when coming back to the tab after practising.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && onProgressPage()) load().then(scan); });
+})();

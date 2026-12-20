@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Khan Academy Stylus Eraser",
-  "version": "1.1.0",
-  "description": "Stylus eraser for the Khan Academy scratchpad; drawing opens it; tablet keys press Check / Next and toggle the scratchpad.",
+  "version": "1.2.0",
+  "description": "Stylus eraser for the Khan Academy scratchpad; drawing opens it; tablet keys press Check / Next and toggle the scratchpad; keeps every question you answer with its scratchpad, linked from your progress page.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4jJpZ0S/UXIseNNPNhchFCR4qRGUlboCKN9bcygucXWMFIHZtEOuWsoXPfJ9iqdBa1ie5YGDrbaxLclzYUlkym8I9vNFYPl4pbHasuRmWNqgeffCSHUsLiESoosjoLBVTY1dgbdbSQI8ifUbUs+L6h+BHlU4yYiXdLfgjy2mNQ4inPveVzyZlZ2wB31GwYIc9JJvL4pMacIoUC0QSmV9XJj/PHXFjhVZMvcxTpLQgfR0Zuv0Lkp7AF7a/li7hBVQeAdVCQEb7gPmKal0G5ZORvQ6o/FGe6BEgdNAchy0zMSEhK9KK8VAbjF+Q7lrU44CSdfcmEZb1fvoRjgtBVSYtwIDAQAB",
   "permissions": [
-    "nativeMessaging"
+    "nativeMessaging",
+    "unlimitedStorage"
   ],
   "background": {
     "service_worker": "background.js"
@@ -20,6 +21,16 @@
       ],
       "run_at": "document_start",
       "all_frames": true
+    },
+    {
+      "matches": [
+        "*://*.khanacademy.org/*"
+      ],
+      "js": [
+        "recorder.js",
+        "progress.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "icons": {
@@ -29,7 +40,7 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "Khan Academy Stylus Eraser",
+    "default_title": "Question history",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png"

@@ -17,3 +17,23 @@ function connect() {
 }
 
 connect();
+
+// Question history: sessions (one practice run of an exercise) and the
+// problems in them, recorded by recorder.js, shown by viewer.html.
+importScripts("history-db.js");
+
+const openViewer = (query = "") => chrome.tabs.create({ url: chrome.runtime.getURL(`viewer.html${query}`) });
+
+chrome.action.onClicked.addListener(() => openViewer());
+
+chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  const handlers = {
+    "history:save": () => HistoryDB.save(msg.session, msg.problem),
+    "history:sessions": () => HistoryDB.sessions(),
+    "history:open": () => openViewer(`?ids=${encodeURIComponent(msg.ids.join(","))}`),
+  };
+  const run = handlers[msg?.type];
+  if (!run) return;
+  Promise.resolve(run()).then(reply, (e) => reply({ error: String(e) }));
+  return true;
+});

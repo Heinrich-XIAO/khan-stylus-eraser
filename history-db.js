@@ -1,0 +1,49 @@
+// IndexedDB for the question history, shared by background.js and viewer.js.
+//   sessions: { id, slug, path, title, startedAt, updatedAt }
+//   styles:   { sessionId, links, text }   the exercise page's CSS
+//   problems: { id, sessionId, index, startedAt, updatedAt, attempts, html, width, drawn }
+const HistoryDB = (() => {
+  let db;
+  const open = () => db ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open("ka-history", 1);
+    req.onupgradeneeded = () => {
+      const d = req.result;
+      d.createObjectStore("sessions", { keyPath: "id" });
+      d.createObjectStore("styles", { keyPath: "sessionId" });
+      d.createObjectStore("problems", { keyPath: "id" }).createIndex("sessionId", "sessionId");
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+
+  const done = (r) => new Promise((resolve, reject) => {
+    if (r instanceof IDBTransaction) { r.oncomplete = () => resolve(); r.onerror = r.onabort = () => reject(r.error); }
+    else { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); }
+  });
+
+  async function tx(stores, mode, fn) {
+    const t = (await open()).transaction(stores, mode);
+    const result = fn(...stores.map((s) => t.objectStore(s)));
+    await done(t);
+    return result instanceof IDBRequest ? result.result : result;
+  }
+
+  return {
+    save: (session, problem) => tx(["sessions", "styles", "problems"], "readwrite", (sessions, styles, problems) => {
+      const { styles: css, ...rest } = session;
+      sessions.put(rest);
+      if (css) styles.put({ sessionId: session.id, ...css });
+      problems.put(problem);
+    }),
+    sessions: () => tx(["sessions"], "readonly", (s) => s.getAll()),
+    session: (id) => tx(["sessions"], "readonly", (s) => s.get(id)),
+    styles: (sessionId) => tx(["styles"], "readonly", (s) => s.get(sessionId)),
+    problems: (sessionId) => tx(["problems"], "readonly", (p) => p.index("sessionId").getAll(sessionId)),
+    deleteSession: async (id) => {
+      const ids = (await HistoryDB.problems(id)).map((p) => p.id);
+      return tx(["sessions", "styles", "problems"], "readwrite", (s, st, p) => {
+        s.delete(id); st.delete(id); ids.forEach((pid) => p.delete(pid));
+      });
+    },
+  };
+})();
