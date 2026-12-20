@@ -257,6 +257,10 @@
     // The banner is the smallest ancestor that also holds the dismiss button.
     let el = text?.parentElement;
     while (el && el !== document.body && !el.querySelector("button")) el = el.parentElement;
+    // Then its outer boxes (background, accent bar, padding): wrappers with no
+    // text of their own.
+    const own = el?.textContent.trim();
+    while (el?.parentElement && el.parentElement !== document.body && el.parentElement.textContent.trim() === own) el = el.parentElement;
     // Never hide something page-sized if the markup changes.
     if (el && el !== document.body && el.getBoundingClientRect().height < 200) el.style.setProperty("display", "none", "important");
   }
