@@ -306,3 +306,89 @@ html.${FOCUS} div:has(> [role="status"][aria-label="Notification Banner"]) { dis
     closedSidebar = false;
   });
 })();
+
+// Lift-off hooks: as the pen leaves the tablet, the last few samples drift
+// sideways while the pressure falls off, and the scratchpad draws them as a
+// small hook at the end of the stroke. Hold back samples whose pressure has
+// dropped well below the stroke's peak; if the pen presses again they are
+// sent late, and if it lifts they are dropped and the stroke ends where the
+// last firm sample was.
+(() => {
+  const LIFT_RATIO = 0.4;   // a sample below this share of the peak pressure may be lift-off
+  const MAX_HOLD_MS = 60;   // lift-off is quick; light pressure held longer is real drawing
+
+  const synthetic = new WeakSet();
+  let stroke = null; // { pointerId, peak, last, held: [], swallowMouse }
+
+  function clone(e, Type, type, at = e) {
+    const init = {};
+    for (const k in e) if (typeof e[k] !== "function") init[k] = e[k];
+    for (const k of ["clientX", "clientY", "screenX", "screenY"]) init[k] = at[k];
+    const c = new Type(type, { ...init, bubbles: true, cancelable: true, composed: true });
+    synthetic.add(c);
+    return c;
+  }
+
+  const send = (e, at = e) => {
+    const mouse = { pointermove: "mousemove", pointerup: "mouseup" }[e.type];
+    e.target.dispatchEvent(clone(e, PointerEvent, e.type, at));
+    if (mouse) e.target.dispatchEvent(clone(e, MouseEvent, mouse, at));
+  };
+
+  function flush() {
+    for (const e of stroke.held.splice(0)) { send(e); stroke.last = e; }
+  }
+
+  function hold(e) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    stroke.swallowMouse = true;
+    stroke.held.push(e);
+  }
+
+  function onPointer(e) {
+    if (!e.isTrusted || synthetic.has(e) || e.pointerType !== "pen") return;
+    if (e.type === "pointerdown") {
+      swallowNextMouseUp = false;
+      stroke = e.button === 0 ? { pointerId: e.pointerId, peak: e.pressure, last: e, held: [], swallowMouse: false } : null;
+      return;
+    }
+    if (!stroke || e.pointerId !== stroke.pointerId) return;
+
+    if (e.type === "pointermove") {
+      const lifting = e.pressure < stroke.peak * LIFT_RATIO &&
+        (!stroke.held.length || e.timeStamp - stroke.held[0].timeStamp < MAX_HOLD_MS);
+      if (lifting) return hold(e);
+      flush();
+      stroke.swallowMouse = false;
+      stroke.peak = Math.max(stroke.peak, e.pressure);
+      stroke.last = e;
+      return;
+    }
+
+    // pointerup / pointercancel: drop the held samples and end the stroke at
+    // the last one that was drawn.
+    const s = stroke;
+    stroke = null;
+    if (!s.held.length || e.type === "pointercancel") return;
+    if (localStorage.getItem("kaStylusEraserDebug") === "1")
+      console.log("[ka-stylus-eraser] dropped lift-off samples", s.held.map((h) => [h.clientX, h.clientY, h.pressure]), "peak", s.peak);
+    e.preventDefault(); e.stopImmediatePropagation();
+    swallowNextMouseUp = true;
+    send(e, s.last);
+  }
+
+  // The compatibility mouse event that follows a held pointer event carries
+  // the drifted position too.
+  let swallowNextMouseUp = false;
+  function onMouse(e) {
+    if (!e.isTrusted || synthetic.has(e)) return;
+    if (e.type === "mousemove" && stroke?.swallowMouse) stroke.swallowMouse = false;
+    else if (e.type === "mouseup" && swallowNextMouseUp) swallowNextMouseUp = false;
+    else return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  }
+
+  const opts = { capture: true, passive: false };
+  for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(t, onPointer, opts);
+  for (const t of ["mousemove", "mouseup"]) window.addEventListener(t, onMouse, opts);
+})();
