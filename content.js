@@ -131,6 +131,82 @@
   for (const t of ["contextmenu", "auxclick"]) window.addEventListener(t, onMenu, opts);
 })();
 
+// Starting a pen stroke on the exercise while the scratchpad is closed opens
+// it, then replays the stroke onto the scratchpad so the first line isn't lost.
+(() => {
+  const log = (...a) => localStorage.getItem("kaStylusEraserDebug") === "1" && console.log("[ka-stylus-eraser]", ...a);
+  const INTERACTIVE = 'a, button, input, textarea, select, label, [contenteditable=""], [contenteditable="true"], ' +
+    '[role="button"], [role="radio"], [role="checkbox"], [role="textbox"], [role="link"], [role="menuitem"], ' +
+    '[role="option"], [role="slider"], [role="tab"], .mq-editable-field';
+
+  const synthetic = new WeakSet();
+  let stroke = null; // { pointerId, target, ready, queue }
+
+  const label = (el) =>
+    [el.getAttribute("aria-label"), el.getAttribute("title"), el.getAttribute("data-testid"), el.textContent].join(" ");
+  const buttons = () =>
+    [...document.querySelectorAll('button, [role="button"], [role="radio"], [role="tab"]')].filter((el) => el.getClientRects().length > 0);
+  const scratchpadOpen = () => buttons().some((el) => /eras/i.test(label(el)) && !/clear|all/i.test(label(el)));
+  const findOpenScratchpad = () => {
+    const toggles = buttons().filter((el) => /scratch ?pad/i.test(label(el)) && !/\b(clear|close|hide)\b/i.test(label(el)));
+    return toggles.find((el) => /\b(show|open)\b/i.test(label(el))) || toggles[0];
+  };
+
+  function clone(e, Type, type) {
+    const init = {};
+    for (const k in e) if (typeof e[k] !== "function") init[k] = e[k];
+    const c = new Type(type, { ...init, bubbles: true, cancelable: true, composed: true });
+    synthetic.add(c);
+    return c;
+  }
+
+  // Cancelling the real pointerdown also cancels the compatibility mouse
+  // events, so send those too for listeners that only handle mouse input.
+  function replay(e) {
+    if (e.type === "pointerdown") stroke.target = document.elementFromPoint(e.clientX, e.clientY) || document.body;
+    stroke.target.dispatchEvent(clone(e, PointerEvent, e.type));
+    const mouse = { pointerdown: "mousedown", pointermove: "mousemove", pointerup: "mouseup" }[e.type];
+    if (mouse) stroke.target.dispatchEvent(clone(e, MouseEvent, mouse));
+  }
+
+  async function waitForScratchpad() {
+    for (let i = 0; i < 60 && !scratchpadOpen(); i++) await new Promise(requestAnimationFrame);
+    // One more pair of frames so the drawing surface has its final layout.
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  }
+
+  function onPointer(e) {
+    if (synthetic.has(e) || e.pointerType !== "pen") return;
+    if (e.type === "pointerdown") {
+      if (stroke || e.button !== 0 || !(e.target instanceof Element) || e.target.closest(INTERACTIVE)) return;
+      if (scratchpadOpen()) return;
+      const toggle = findOpenScratchpad();
+      if (!toggle) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      const s = stroke = { pointerId: e.pointerId, target: null, ready: false, queue: [e], ended: false };
+      log("opening scratchpad", toggle);
+      toggle.click();
+      waitForScratchpad().then(() => {
+        s.ready = true;
+        s.queue.splice(0).forEach(replay);
+        if (s.ended && stroke === s) stroke = null;
+      });
+      return;
+    }
+    if (!stroke || e.pointerId !== stroke.pointerId) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (stroke.ready) replay(e); else stroke.queue.push(e);
+    if (e.type === "pointerup" || e.type === "pointercancel") {
+      stroke.ended = true;
+      if (stroke.ready) stroke = null;
+    }
+  }
+
+  const opts = { capture: true, passive: false };
+  for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(t, onPointer, opts);
+})();
+
 // Tablet express keys (relayed by background.js): the bottom one presses the
 // exercise's confirm button (Check, Next question, Try again, ...), the top one
 // closes the scratchpad.
