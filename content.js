@@ -279,7 +279,9 @@
   const html = document.documentElement;
   const style = document.createElement("style");
   style.textContent = `html.${FOCUS} #top-header-container,
-html.${FOCUS} div:has(> [role="status"][aria-label="Notification Banner"]) { display: none !important; }`;
+html.${FOCUS} div:has(> [role="status"][aria-label="Notification Banner"]),
+html.${FOCUS} section.stp-animated-banner,
+html.${FOCUS} #content-library-content-panel header:has([data-testid="content-library-content-title"]) { display: none !important; }`;
 
   const visible = (el) => el && el.getClientRects().length > 0;
   const QUESTION_BUTTONS = '[data-testid="exercise-check-answer"], [data-testid="exercise-next-question"]';
@@ -322,7 +324,7 @@ html.${FOCUS} div:has(> [role="status"][aria-label="Notification Banner"]) { dis
   }
 
   function goFullscreen() {
-    if (!active || document.fullscreenElement) return;
+    if (!active || document.fullscreenElement || navigator.userActivation?.isActive === false) return;
     html.requestFullscreen?.().then(() => { ourFullscreen = true; }, () => {});
   }
 
@@ -330,7 +332,8 @@ html.${FOCUS} div:has(> [role="status"][aria-label="Notification Banner"]) { dis
   // the window, and a resize between pointerdown and pointerup moves the
   // button away from the pointer, so the click never happens.
   const onGesture = (e) => {
-    if (e.type === "keydown" && e.key === "Escape") return;
+    // Our own .click() calls (sidebar, tablet keys) carry no user gesture.
+    if (!e.isTrusted || (e.type === "keydown" && e.key === "Escape")) return;
     if (!active && isLetsGo(e.target)) { optedOut = false; enter(); }
     goFullscreen();
   };
