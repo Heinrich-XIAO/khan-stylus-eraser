@@ -12,7 +12,7 @@ The tablet's **bottom express key** presses the exercise's confirm button (Check
 
 ## Question history
 
-Every question you answer is kept, as it looked when you answered it: the question, your answer, whether each try was right or wrong, and your scratchpad drawing on top. On your [progress page](https://www.khanacademy.org/profile/me/progress), activity rows that have recorded questions get a **Questions** button. It opens those practice sessions (same exercise, same day). Click the extension's toolbar icon to see every recorded session.
+Every question you answer is kept, as it looked when you answered it: the question, your answer, whether each try was right or wrong, and your scratchpad drawing on top. On your [progress page](https://www.khanacademy.org/profile/me/progress), activity rows that have recorded questions get a **Questions** button that opens that practice. If you practised the exercise more than once that day, the row gets one button per practice, labelled with its start time. Click the extension's toolbar icon to see every recorded session.
 
 The history stays in the browser (the extension's IndexedDB); nothing is uploaded. Only questions answered after installing this version are recorded.
 
