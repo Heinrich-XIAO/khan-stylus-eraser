@@ -208,7 +208,7 @@
 
 // Tablet express keys (relayed by background.js): the bottom one presses the
 // exercise's confirm button (Check, Next question, Try again, ...), the top one
-// closes the scratchpad.
+// opens or closes the scratchpad.
 (() => {
   if (!chrome.runtime?.onMessage) return;
   const TEST_IDS = /check-answer|next-question|try-again|show-summary|submit/i;
@@ -225,13 +225,12 @@
   const label = (el) =>
     [el.getAttribute("aria-label"), el.getAttribute("title"), el.getAttribute("data-testid"), el.textContent].join(" ");
 
-  // The "Draw on exercise" toggle, only while it's on.
-  const findCloseScratchpad = () =>
+  // The "Draw on exercise" toggle.
+  const findScratchpadToggle = () =>
     [...document.querySelectorAll('button, [role="button"]')].filter(usable).find((el) =>
-      (el.matches('[data-testid="toggle-drawing-area"]') || /draw on exercise|scratch ?pad/i.test(label(el))) &&
-      el.getAttribute("aria-pressed") !== "false");
+      el.matches('[data-testid="toggle-drawing-area"]') || /draw on exercise|scratch ?pad/i.test(label(el)));
 
-  const actions = { bottom: findConfirm, top: findCloseScratchpad };
+  const actions = { bottom: findConfirm, top: findScratchpadToggle };
 
   chrome.runtime.onMessage.addListener((msg) => {
     const find = actions[msg.tabletButton];

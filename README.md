@@ -6,7 +6,7 @@ Chromium extension: hold the stylus side button (right click), or use the pen's 
 
 Starting to draw on an exercise with the pen opens the scratchpad if it's closed, and the stroke lands on it. Taps on buttons, answer choices and input fields still work as usual.
 
-The tablet's **bottom express key** presses the exercise's confirm button (Check, Next question, Try again, ...), and the **top express key** closes the scratchpad. macOS ignores the tablet's four express keys, so a small native helper (`native/tablet_buttons.swift`) reads them over HID and passes each press to the extension through native messaging.
+The tablet's **bottom express key** presses the exercise's confirm button (Check, Next question, Try again, ...), and the **top express key** opens or closes the scratchpad. macOS ignores the tablet's four express keys, so a small native helper (`native/tablet_buttons.swift`) reads them over HID and passes each press to the extension through native messaging.
 
 ## Install
 
