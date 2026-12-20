@@ -22,6 +22,8 @@ The history stays in the browser (the extension's IndexedDB); nothing is uploade
 2. Click **Load unpacked** and pick this folder.
 3. For the tablet buttons, run `native/install.sh`. It builds the helper and registers it with Chrome and Helium. Then reload the extension.
 
+Loaded unpacked, the extension reloads itself within a second when one of its files changes, and open Khan Academy tabs get the new code without reloading the page. Question history tabs close on a reload. If a change breaks `background.js` or `manifest.json`, fix it and click reload on the extensions page once.
+
 ## Debug
 
 If it doesn't trigger, run `localStorage.kaStylusEraserDebug = "1"` in the page console and check the `[ka-stylus-eraser]` and `[ka-history]` logs.

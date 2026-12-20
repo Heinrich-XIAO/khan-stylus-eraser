@@ -74,3 +74,40 @@ chrome.windows.onBoundsChanged.addListener(async ({ id }) => {
   for (const tab of await chrome.tabs.query({ windowId: id })) chrome.tabs.sendMessage(tab.id, { type: "focus:left-fullscreen" }).catch(() => {});
 });
 chrome.windows.onRemoved.addListener((id) => fullscreened.delete(id));
+
+// Hot reload for an unpacked install: when a file of the extension changes on
+// disk, reload the extension, then inject the content scripts again into the
+// open Khan Academy tabs so they get the new code without a page reload.
+// content.js tells the copies from before the reload to stop.
+const WATCHED = () => {
+  const m = chrome.runtime.getManifest();
+  return ["manifest.json", m.background.service_worker, "history-db.js", "viewer.html", "viewer.js",
+    ...m.content_scripts.flatMap((c) => c.js)];
+};
+
+async function watchFiles() {
+  const read = () => Promise.all(WATCHED().map((f) =>
+    fetch(chrome.runtime.getURL(f), { cache: "no-store" }).then((r) => r.text(), () => "")));
+  const before = (await read()).join("\0");
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 1000));
+    // An extension API call also keeps the service worker from going idle.
+    await chrome.runtime.getPlatformInfo();
+    if ((await read()).join("\0") !== before) return chrome.runtime.reload();
+  }
+}
+
+chrome.management.getSelf().then((self) => self.installType === "development" && watchFiles());
+// Start the service worker with the browser, so the watcher runs.
+chrome.runtime.onStartup.addListener(() => {});
+
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason !== "install" && reason !== "update") return;
+  const groups = chrome.runtime.getManifest().content_scripts;
+  for (const tab of await chrome.tabs.query({ url: [...new Set(groups.flatMap((c) => c.matches))] })) {
+    // In manifest order: recorder.js and progress.js use what content.js sets up.
+    for (const { js, all_frames } of groups) {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: !!all_frames }, files: js }).catch(() => {});
+    }
+  }
+});

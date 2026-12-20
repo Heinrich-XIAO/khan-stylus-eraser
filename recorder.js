@@ -205,7 +205,7 @@
       // Skip asks "Are you sure?" first, so it doesn't end the question.
       save(id);
     }
-  }, true);
+  }, { capture: true, signal: kaLifetime });
 
   // Save the drawing a moment after each pen/mouse stroke.
   let timer = 0;
@@ -213,7 +213,8 @@
     if (!(e.target instanceof Element) || !e.target.closest('[data-testid="drawing-area"]')) return;
     clearTimeout(timer);
     timer = setTimeout(() => save("draw"), 1500);
-  }, true);
+  }, { capture: true, signal: kaLifetime });
+  kaLifetime.addEventListener("abort", () => clearTimeout(timer));
 
-  document.addEventListener("visibilitychange", () => document.hidden && problem && save("hidden"));
+  document.addEventListener("visibilitychange", () => document.hidden && problem && save("hidden"), { signal: kaLifetime });
 })();

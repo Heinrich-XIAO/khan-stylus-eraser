@@ -1,3 +1,22 @@
+// Hot reload (background.js) injects these scripts again into the open tab.
+// The copies from before keep running, cut off from the extension: each new
+// copy tells them to stop. Every script passes kaLifetime as the signal of its
+// listeners and stops its observers and timers when it aborts.
+const kaLifetime = (() => {
+  const RELOADED = "ka-stylus-eraser:reloaded";
+  document.dispatchEvent(new Event(RELOADED));
+  const life = new AbortController();
+  document.addEventListener(RELOADED, () => life.abort(), { once: true });
+  return life.signal;
+})();
+
+// Watch the whole document for changes while this copy of the scripts runs.
+function kaObserve(callback, options = { childList: true, subtree: true }) {
+  const observer = new MutationObserver(callback);
+  observer.observe(document, options);
+  kaLifetime.addEventListener("abort", () => observer.disconnect());
+}
+
 // Right click / barrel button / eraser end of a stylus on the Khan Academy
 // scratchpad: switch to the eraser tool, replay the stroke as a normal left
 // button stroke, then switch back to the previous tool when the pen lifts.
@@ -125,7 +144,7 @@
         (e.type === "contextmenu" && onDrawingSurface(e.target) && findEraser())) swallow(e);
   }
 
-  const opts = { capture: true, passive: false };
+  const opts = { capture: true, passive: false, signal: kaLifetime };
   for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(t, onPointer, opts);
   for (const t of ["mousedown", "mousemove", "mouseup"]) window.addEventListener(t, onMouse, opts);
   for (const t of ["contextmenu", "auxclick"]) window.addEventListener(t, onMenu, opts);
@@ -205,7 +224,7 @@
     }
   }
 
-  const opts = { capture: true, passive: false };
+  const opts = { capture: true, passive: false, signal: kaLifetime };
   for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(t, onPointer, opts);
 })();
 
@@ -265,9 +284,9 @@
     if (el && el !== document.body && el.getBoundingClientRect().height < 200) el.style.setProperty("display", "none", "important");
   }
 
-  new MutationObserver(() => {
+  kaObserve(() => {
     if (!queued) { queued = true; requestAnimationFrame(hideBanner); }
-  }).observe(document, { childList: true, subtree: true });
+  });
 })();
 
 // No "Drawing area" tooltip over the scratchpad: it comes from the SVG's
@@ -279,9 +298,9 @@
     queued = false;
     document.querySelectorAll('[data-testid="drawing-area"] svg > title').forEach((el) => el.remove());
   };
-  new MutationObserver(() => {
+  kaObserve(() => {
     if (!queued) { queued = true; requestAnimationFrame(removeTitles); }
-  }).observe(document, { childList: true, subtree: true });
+  });
 })();
 
 // Focus mode while answering practice questions: the browser goes fullscreen,
@@ -330,7 +349,8 @@ html.${FOCUS} #content-library-content-panel header:has([data-testid="content-li
   let active = false;      // focus mode on
   let optedOut = false;    // the user left fullscreen during this practice
   let closedSidebar = false;
-  let ourFullscreen = false;
+  // A copy started by hot reload takes over the fullscreen of the one before.
+  let ourFullscreen = !!document.fullscreenElement && html.classList.contains(FOCUS);
   let windowFullscreen = false; // background.js made the window fullscreen
   const setWindowFullscreen = (on) => {
     windowFullscreen = on;
@@ -401,21 +421,22 @@ html.${FOCUS} #content-library-content-panel header:has([data-testid="content-li
     if (!active && isLetsGo(e.target)) { optedOut = false; enter(); }
     goFullscreen();
   };
-  for (const t of ["click", "keydown"]) window.addEventListener(t, onGesture, true);
+  const capture = { capture: true, signal: kaLifetime };
+  for (const t of ["click", "keydown"]) window.addEventListener(t, onGesture, capture);
 
   document.addEventListener("fullscreenchange", () => {
     if (document.fullscreenElement || !ourFullscreen) return;
     ourFullscreen = false;
     if (active) { exit(); optedOut = true; }
     update();
-  });
+  }, { signal: kaLifetime });
 
   // The question buttons vanish briefly between questions, and right after
   // "Let's go" the first question hasn't rendered yet: only end focus mode
   // once no question has shown for a while.
   const GRACE_MS = 2000;
   let lastQuestionAt = 0, queued = false, recheck = 0;
-  window.addEventListener("click", (e) => { if (isLetsGo(e.target)) lastQuestionAt = Date.now() + 3000; }, true);
+  window.addEventListener("click", (e) => { if (isLetsGo(e.target)) lastQuestionAt = Date.now() + 3000; }, capture);
 
   function update() {
     queued = false;
@@ -430,9 +451,20 @@ html.${FOCUS} #content-library-content-panel header:has([data-testid="content-li
     optedOut = false;
   }
 
-  new MutationObserver(() => {
+  kaObserve(() => {
     if (!queued) { queued = true; requestAnimationFrame(update); }
-  }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-testid", "style", "class", "hidden"] });
+  }, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-testid", "style", "class", "hidden"] });
+  queued = true;
+  requestAnimationFrame(update);
+
+  // Leave the page as it was; the new copy puts focus mode back on a frame later.
+  kaLifetime.addEventListener("abort", () => {
+    clearTimeout(recheck);
+    active = false;
+    html.classList.remove(FOCUS);
+    style.remove();
+    button.remove();
+  });
 })();
 
 // Lift-off hooks: as the pen leaves the tablet, the last few samples drift
@@ -516,7 +548,7 @@ html.${FOCUS} #content-library-content-panel header:has([data-testid="content-li
     e.preventDefault(); e.stopImmediatePropagation();
   }
 
-  const opts = { capture: true, passive: false };
+  const opts = { capture: true, passive: false, signal: kaLifetime };
   for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(t, onPointer, opts);
   for (const t of ["mousemove", "mouseup"]) window.addEventListener(t, onMouse, opts);
 })();

@@ -108,12 +108,19 @@
   }
 
   let queued = false;
-  new MutationObserver(() => {
+  kaObserve(() => {
     if (queued || !onProgressPage()) return;
     queued = true;
     setTimeout(async () => { queued = false; if (!sessions) await load(); scan(); }, 300);
-  }).observe(document, { childList: true, subtree: true });
+  });
 
   // Fresh data when coming back to the tab after practising.
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && onProgressPage()) load().then(scan); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && onProgressPage()) load().then(scan); }, { signal: kaLifetime });
+
+  // The buttons talk to the extension from before a hot reload: take them
+  // away, and the new copy adds its own.
+  kaLifetime.addEventListener("abort", () => {
+    document.querySelectorAll(`[${MARK}="buttons"]`).forEach((el) => el.remove());
+    document.querySelectorAll(`[${MARK}]`).forEach((el) => el.removeAttribute(MARK));
+  });
 })();
