@@ -158,7 +158,9 @@ function kaObserve(callback, options = { childList: true, subtree: true }) {
   const log = (...a) => localStorage.getItem("kaStylusEraserDebug") === "1" && console.log("[ka-stylus-eraser]", ...a);
   const INTERACTIVE = 'a, button, input, textarea, select, label, [contenteditable=""], [contenteditable="true"], ' +
     '[role="button"], [role="radio"], [role="checkbox"], [role="textbox"], [role="link"], [role="menuitem"], ' +
-    '[role="option"], [role="slider"], [role="tab"], .mq-editable-field';
+    '[role="option"], [role="slider"], [role="tab"], .mq-editable-field, ' +
+    // A multiple-choice option selects on a click anywhere in its row, text included.
+    '[data-widget="radio"] li';
 
   const synthetic = new WeakSet();
   let stroke = null; // { pointerId, target, ready, queue }
