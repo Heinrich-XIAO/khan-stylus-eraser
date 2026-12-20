@@ -133,6 +133,8 @@
 
 // Starting a pen stroke on the exercise while the scratchpad is closed opens
 // it, then replays the stroke onto the scratchpad so the first line isn't lost.
+// In focus mode a mouse or touch press outside an input or button opens it
+// too, without replaying (a click would leave a dot).
 (() => {
   const log = (...a) => localStorage.getItem("kaStylusEraserDebug") === "1" && console.log("[ka-stylus-eraser]", ...a);
   const INTERACTIVE = 'a, button, input, textarea, select, label, [contenteditable=""], [contenteditable="true"], ' +
@@ -176,29 +178,31 @@
   }
 
   function onPointer(e) {
-    if (synthetic.has(e) || e.pointerType !== "pen") return;
+    if (synthetic.has(e)) return;
     if (e.type === "pointerdown") {
+      const pen = e.pointerType === "pen";
+      if (!pen && !(e.isTrusted && document.documentElement.classList.contains("ka-stylus-focus"))) return;
       if (stroke || e.button !== 0 || !(e.target instanceof Element) || e.target.closest(INTERACTIVE)) return;
       if (scratchpadOpen()) return;
       const toggle = findOpenScratchpad();
       if (!toggle) return;
       e.preventDefault(); e.stopImmediatePropagation();
-      const s = stroke = { pointerId: e.pointerId, target: null, ready: false, queue: [e], ended: false };
+      const s = stroke = { pointerId: e.pointerId, target: null, ready: false, queue: pen ? [e] : null, ended: false };
       log("opening scratchpad", toggle);
       toggle.click();
       waitForScratchpad().then(() => {
         s.ready = true;
-        s.queue.splice(0).forEach(replay);
+        s.queue?.splice(0).forEach(replay);
         if (s.ended && stroke === s) stroke = null;
       });
       return;
     }
     if (!stroke || e.pointerId !== stroke.pointerId) return;
     e.preventDefault(); e.stopImmediatePropagation();
-    if (stroke.ready) replay(e); else stroke.queue.push(e);
+    if (stroke.queue) { if (stroke.ready) replay(e); else stroke.queue.push(e); }
     if (e.type === "pointerup" || e.type === "pointercancel") {
       stroke.ended = true;
-      if (stroke.ready) stroke = null;
+      if (stroke.ready || !stroke.queue) stroke = null;
     }
   }
 
