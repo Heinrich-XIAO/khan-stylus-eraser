@@ -133,7 +133,7 @@
 
 // Tablet express keys (relayed by background.js): the bottom one presses the
 // exercise's confirm button (Check, Next question, Try again, ...), the top one
-// clears the scratchpad.
+// closes the scratchpad.
 (() => {
   if (!chrome.runtime?.onMessage) return;
   const TEST_IDS = /check-answer|next-question|try-again|show-summary|submit/i;
@@ -150,10 +150,14 @@
   const label = (el) =>
     [el.getAttribute("aria-label"), el.getAttribute("title"), el.getAttribute("data-testid"), el.textContent].join(" ");
 
-  const findClear = () =>
-    [...document.querySelectorAll('button, [role="button"]')].filter(usable).find((el) => /\bclear\b/i.test(label(el)));
+  // Prefer an explicit close/hide control; otherwise the scratchpad toggle.
+  function findCloseScratchpad() {
+    const buttons = [...document.querySelectorAll('button, [role="button"]')].filter(usable)
+      .filter((el) => /scratch ?pad/i.test(label(el)) && !/\bclear\b/i.test(label(el)));
+    return buttons.find((el) => /\b(close|hide)\b/i.test(label(el))) || buttons[0];
+  }
 
-  const actions = { bottom: findConfirm, top: findClear };
+  const actions = { bottom: findConfirm, top: findCloseScratchpad };
 
   chrome.runtime.onMessage.addListener((msg) => {
     const find = actions[msg.tabletButton];

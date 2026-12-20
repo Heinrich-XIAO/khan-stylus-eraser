@@ -4,7 +4,7 @@
 
 Chromium extension: hold the stylus side button (right click), or use the pen's eraser end, to erase on the Khan Academy scratchpad. The previous tool comes back when the pen lifts.
 
-The tablet's **bottom express key** presses the exercise's confirm button (Check, Next question, Try again, ...), and the **top express key** clears the scratchpad. macOS ignores the tablet's four express keys, so a small native helper (`native/tablet_buttons.swift`) reads them over HID and passes each press to the extension through native messaging.
+The tablet's **bottom express key** presses the exercise's confirm button (Check, Next question, Try again, ...), and the **top express key** closes the scratchpad. macOS ignores the tablet's four express keys, so a small native helper (`native/tablet_buttons.swift`) reads them over HID and passes each press to the extension through native messaging.
 
 ## Install
 
