@@ -153,3 +153,25 @@
     button?.click();
   });
 })();
+
+// Hide Khan Academy's recurring "In 2027 we're updating our practice
+// experience..." announcement banner.
+(() => {
+  if (window !== window.top) return;
+  const XPATH = '//text()[contains(., "updating our practice experience")]';
+  let queued = false;
+
+  function hideBanner() {
+    queued = false;
+    const text = document.evaluate(XPATH, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
+    // The banner is the smallest ancestor that also holds the dismiss button.
+    let el = text?.parentElement;
+    while (el && el !== document.body && !el.querySelector("button")) el = el.parentElement;
+    // Never hide something page-sized if the markup changes.
+    if (el && el !== document.body && el.getBoundingClientRect().height < 200) el.style.setProperty("display", "none", "important");
+  }
+
+  new MutationObserver(() => {
+    if (!queued) { queued = true; requestAnimationFrame(hideBanner); }
+  }).observe(document, { childList: true, subtree: true });
+})();
