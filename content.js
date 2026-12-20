@@ -271,8 +271,8 @@
 // the left content list closes and the top bars hide. It ends on the summary
 // page (or anywhere without a question). Fullscreen needs a user gesture, so
 // it starts on the first tap, click or key press once a question shows (or on
-// "Let's go"). Leaving fullscreen with Esc ends focus mode until the next
-// practice.
+// "Let's go"). Leaving fullscreen with Esc ends focus mode and shows a
+// "Focus" button in the corner that turns it back on.
 (() => {
   if (window !== window.top) return;
   const FOCUS = "ka-stylus-focus";
@@ -281,7 +281,24 @@
   style.textContent = `html.${FOCUS} #top-header-container,
 html.${FOCUS} div:has(> [role="status"][aria-label="Notification Banner"]),
 html.${FOCUS} section.stp-animated-banner,
-html.${FOCUS} #content-library-content-panel header:has([data-testid="content-library-content-title"]) { display: none !important; }`;
+html.${FOCUS} #content-library-content-panel header:has([data-testid="content-library-content-title"]) { display: none !important; }
+#ka-stylus-focus-button { position: fixed; bottom: 80px; right: 16px; z-index: 2147483647; padding: 6px 12px;
+  font: 600 14px/1.2 system-ui, sans-serif; color: #fff; background: #1865f2; border: 0; border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.25); cursor: pointer; }`;
+
+  // Shown after the user leaves fullscreen during a question.
+  const button = document.createElement("button");
+  button.id = "ka-stylus-focus-button";
+  button.type = "button";
+  button.textContent = "⤢ Focus";
+  button.title = "Back to fullscreen focus mode";
+  button.addEventListener("click", (e) => {
+    e.stopPropagation();
+    optedOut = false;
+    button.remove();
+    enter();
+    goFullscreen();
+  });
 
   const visible = (el) => el && el.getClientRects().length > 0;
   const QUESTION_BUTTONS = '[data-testid="exercise-check-answer"], [data-testid="exercise-next-question"]';
@@ -305,10 +322,12 @@ html.${FOCUS} #content-library-content-panel header:has([data-testid="content-li
     }
   }
 
+  const addStyle = () => style.isConnected || (document.head || html).append(style);
+
   function enter() {
     if (active || optedOut) return;
     active = true;
-    if (!style.isConnected) (document.head || html).append(style);
+    addStyle();
     html.classList.add(FOCUS);
     closeSidebar();
   }
@@ -343,6 +362,7 @@ html.${FOCUS} #content-library-content-panel header:has([data-testid="content-li
     if (document.fullscreenElement || !ourFullscreen) return;
     ourFullscreen = false;
     if (active) { exit(); optedOut = true; }
+    update();
   });
 
   // The question buttons vanish briefly between questions, and right after
@@ -355,7 +375,10 @@ html.${FOCUS} #content-library-content-panel header:has([data-testid="content-li
   function update() {
     queued = false;
     clearTimeout(recheck);
-    if (inQuestion()) { lastQuestionAt = Math.max(lastQuestionAt, Date.now()); enter(); return; }
+    const asking = inQuestion();
+    if (asking && optedOut) { addStyle(); if (!button.isConnected) document.body.append(button); }
+    else button.remove();
+    if (asking) { lastQuestionAt = Math.max(lastQuestionAt, Date.now()); enter(); return; }
     const left = lastQuestionAt + GRACE_MS - Date.now();
     if (left > 0) { recheck = setTimeout(update, left + 50); return; }
     exit();
