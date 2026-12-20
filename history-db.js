@@ -1,6 +1,6 @@
 // IndexedDB for the question history, shared by background.js and viewer.js.
 //   sessions: { id, slug, path, title, startedAt, updatedAt }
-//   styles:   { sessionId, links, text }   the exercise page's CSS
+//   styles:   { sessionId, sheets: [{ href } | { css }] }   the exercise page's CSS, in order
 //   problems: { id, sessionId, index, startedAt, updatedAt, attempts, html, width, drawn }
 const HistoryDB = (() => {
   let db;

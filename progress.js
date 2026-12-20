@@ -30,6 +30,13 @@
     return key(d);
   }
 
+  // Text with a space between nodes, so table cells don't run together.
+  function textOf(el) {
+    const parts = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n; (n = w.nextNode());) parts.push(n.data);
+    return parts.join(" ");
+  }
+
   const dayOf = (t) => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
 
   // The row element around a match: a table row, list item, or the first
@@ -80,7 +87,7 @@
     }
     for (const [row, { el, candidates }] of hits) {
       if (row.hasAttribute(MARK)) continue;
-      const d = rowDay(row.textContent);
+      const d = rowDay(textOf(row));
       const matches = d ? candidates.filter((s) => dayOf(s.startedAt) === d) : candidates;
       if (!matches.length) continue;
       row.setAttribute(MARK, "row");

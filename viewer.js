@@ -33,8 +33,11 @@ async function list() {
 }
 
 function frame(problem, styles) {
-  const links = (styles?.links || []).map((href) => `<link rel="stylesheet" href="${href.replace(/"/g, "&quot;")}">`).join("");
-  const css = (styles?.text || "").replace(/<\/style/gi, "<\\/style");
+  const attr = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  const sheets = (styles?.sheets || []).map((s) => {
+    const media = s.media ? ` media="${attr(s.media)}"` : "";
+    return s.href ? `<link rel="stylesheet" href="${attr(s.href)}"${media}>` : `<style${media}>${s.css.replace(/<\/style/gi, "<\\/style")}</style>`;
+  }).join("");
   const iframe = el("iframe", { title: `Question ${problem.index + 1}` });
   // No scripts run in the snapshot; same origin only so its height can be read.
   iframe.setAttribute("sandbox", "allow-same-origin");
@@ -43,17 +46,25 @@ function frame(problem, styles) {
   const width = problem.width || 900;
   iframe.style.width = `${Math.max(width, problem.viewportWidth || width)}px`;
   iframe.style.height = "400px";
-  const attrs = (o = {}) => Object.entries(o).map(([k, v]) => ` ${k.replace(/[^\w:-]/g, "")}="${String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"`).join("");
-  iframe.srcdoc = `<!DOCTYPE html><html${attrs(problem.htmlAttrs)}><head><meta charset="utf-8"><base href="https://www.khanacademy.org/">${links}<style>${css}</style>` +
+  const attrs = (o = {}) => Object.entries(o).map(([k, v]) => ` ${k.replace(/[^\w:-]/g, "")}="${attr(v)}"`).join("");
+  iframe.srcdoc = `<!DOCTYPE html><html${attrs(problem.htmlAttrs)}><head><meta charset="utf-8"><base href="https://www.khanacademy.org/">${sheets}` +
     `<style>html,body{margin:0;background:#fff;overflow:hidden}</style></head><body${attrs(problem.bodyAttrs)}>${problem.html}</body></html>`;
-  const fit = () => {
-    const doc = iframe.contentDocument;
-    if (doc?.body) iframe.style.height = `${Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight)}px`;
-  };
-  iframe.addEventListener("load", () => { fit(); setTimeout(fit, 500); setTimeout(fit, 2000); });
   const crop = el("div", { className: "frame-crop" }, iframe);
   crop.style.width = `${width}px`;
-  return el("div", { className: "frame-wrap" }, crop);
+  const wrap = el("div", { className: "frame-wrap" }, crop);
+  // Height to the content; scale down to the card if the exercise is wider.
+  const fit = () => {
+    const doc = iframe.contentDocument;
+    if (!doc?.body) return;
+    const height = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight);
+    const scale = Math.min(1, wrap.clientWidth / width);
+    iframe.style.height = `${height}px`;
+    crop.style.transform = `scale(${scale})`;
+    wrap.style.height = `${height * scale}px`;
+  };
+  iframe.addEventListener("load", () => { fit(); setTimeout(fit, 500); setTimeout(fit, 2000); });
+  addEventListener("resize", fit);
+  return wrap;
 }
 
 const LABELS = { correct: "Correct", incorrect: "Incorrect", unanswered: "Not checked", skipped: "Skipped" };

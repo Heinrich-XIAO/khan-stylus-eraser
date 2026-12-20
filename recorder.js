@@ -31,14 +31,13 @@
     return el && el !== document.body ? { root: el, area } : { root: area.parentElement, area };
   }
 
-  // The page's styles, so the snapshot renders the same in the viewer.
+  // The page's styles in cascade order: CSS text where readable, else the
+  // stylesheet's URL (cross-origin CDN files).
   function pageStyles() {
-    const links = [], text = [];
-    for (const sheet of document.styleSheets) {
-      try { text.push([...sheet.cssRules].map((r) => r.cssText).join("\n")); }
-      catch { if (sheet.href) links.push(sheet.href); }
-    }
-    return { links, text: text.join("\n") };
+    return [...document.styleSheets].map((sheet) => {
+      try { return { css: [...sheet.cssRules].map((r) => r.cssText).join("\n"), media: sheet.media.mediaText }; }
+      catch { return sheet.href ? { href: sheet.href, media: sheet.media.mediaText } : null; }
+    }).filter(Boolean);
   }
 
   // Copy the live DOM with what the user typed/picked and what canvases show.
@@ -137,23 +136,30 @@
     send(problem);
   }
 
-  const send = (p) => chrome.runtime.sendMessage({ type: "history:save", session: { ...session, styles: pageStyles() }, problem: p })
+  const send = (p) => chrome.runtime.sendMessage({ type: "history:save", session: { ...session, styles: { sheets: pageStyles() } }, problem: p })
     .catch((e) => log("save failed", e));
 
-  // Check: the next button tells the result. "Try again" means wrong,
-  // "Next question" (or the check button going away) means right.
-  function onCheck(btn) {
+  // Check: the buttons tell the result. "Try again" means wrong, "Next
+  // question" (or another label replacing "Check") means right.
+  const visibleButton = (id) => [...document.querySelectorAll(`[data-testid="${id}"]`)].find((el) => el.getClientRects().length);
+
+  function gradedStatus() {
+    if (visibleButton("exercise-next-question")) return "correct";
+    const label = visibleButton("exercise-check-answer")?.textContent.trim();
+    if (!label || /^check/i.test(label)) return null;
+    return /try again/i.test(label) ? "incorrect" : "correct";
+  }
+
+  function onCheck() {
     save("check");
     const p = problem;
     let tries = 0;
     const poll = setInterval(() => {
-      const next = q('[data-testid="exercise-next-question"]');
-      const label = btn.isConnected ? btn.textContent.trim() : "";
-      const status = /try again/i.test(label) ? "incorrect" : next || !btn.isConnected || (label && !/^check/i.test(label)) ? "correct" : null;
+      const status = gradedStatus();
       if (!status && ++tries < 40) return;
       clearInterval(poll);
-      if (!p) return;
-      p.attempts.push({ at: Date.now(), status: status || "unknown" });
+      if (!p || !status) return;
+      p.attempts.push({ at: Date.now(), status });
       if (p === problem) save("result"); else send(p);
     }, 150);
   }
@@ -169,13 +175,13 @@
     if (!btn) return;
     const id = btn.getAttribute("data-testid");
     if (id === "exercise-check-answer" && /^check/i.test(btn.textContent.trim())) {
-      onCheck(btn);
-    } else if (id === "exercise-next-question" || id === "start-over-button" ||
-               (id === "exercise-skip-button" && /^skip/i.test(btn.textContent.trim()))) {
+      onCheck();
+    } else if (id === "exercise-next-question" || id === "start-over-button") {
       leave();
       if (id === "start-over-button") lastIndex = Infinity;
-    } else if (id === "toggle-drawing-area") {
-      save("toggle");
+    } else if (id === "toggle-drawing-area" || id === "exercise-skip-button") {
+      // Skip asks "Are you sure?" first, so it doesn't end the question.
+      save(id);
     }
   }, true);
 

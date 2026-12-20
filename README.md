@@ -10,6 +10,12 @@ Pressing **Let's go** on a practice page enters focus mode: the browser goes ful
 
 The tablet's **bottom express key** presses the exercise's confirm button (Check, Next question, Try again, ...), and the **top express key** opens or closes the scratchpad. macOS ignores the tablet's four express keys, so a small native helper (`native/tablet_buttons.swift`) reads them over HID and passes each press to the extension through native messaging.
 
+## Question history
+
+Every question you answer is kept, as it looked when you answered it: the question, your answer, whether each try was right or wrong, and your scratchpad drawing on top. On your [progress page](https://www.khanacademy.org/profile/me/progress), activity rows that have recorded questions get a **Questions** button. It opens those practice sessions (same exercise, same day). Click the extension's toolbar icon to see every recorded session.
+
+The history stays in the browser (the extension's IndexedDB); nothing is uploaded. Only questions answered after installing this version are recorded.
+
 ## Install
 
 1. Open `chrome://extensions` (or `helium://extensions`) and turn on Developer mode.
@@ -18,4 +24,4 @@ The tablet's **bottom express key** presses the exercise's confirm button (Check
 
 ## Debug
 
-If it doesn't trigger, run `localStorage.kaStylusEraserDebug = "1"` in the page console and check the `[ka-stylus-eraser]` logs.
+If it doesn't trigger, run `localStorage.kaStylusEraserDebug = "1"` in the page console and check the `[ka-stylus-eraser]` and `[ka-history]` logs.
