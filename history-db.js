@@ -4,10 +4,12 @@
 //   problems: { id, sessionId, index, startedAt, updatedAt, attempts, html, width }
 //   drawings: { problemId, sessionId, shapes }   the scratchpad's SVG shapes, kept apart from the page
 //             snapshot so each stroke is stored as it lands
+//   timelines: { problemId, sessionId, events: [{ t, type, ... }] }   everything that happened on the
+//             question, in order (see recorder.js), so its working and answering can be replayed and timed
 const HistoryDB = (() => {
   let db;
   const open = () => db ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open("ka-history", 2);
+    const req = indexedDB.open("ka-history", 3);
     req.onupgradeneeded = (e) => {
       const d = req.result;
       if (e.oldVersion < 1) {
@@ -16,6 +18,7 @@ const HistoryDB = (() => {
         d.createObjectStore("problems", { keyPath: "id" }).createIndex("sessionId", "sessionId");
       }
       if (e.oldVersion < 2) d.createObjectStore("drawings", { keyPath: "problemId" }).createIndex("sessionId", "sessionId");
+      if (e.oldVersion < 3) d.createObjectStore("timelines", { keyPath: "problemId" }).createIndex("sessionId", "sessionId");
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -41,6 +44,11 @@ const HistoryDB = (() => {
       problems.put(problem);
     }),
     saveDrawing: (drawing) => tx(["drawings"], "readwrite", (d) => d.put(drawing)),
+    appendEvents: ({ problemId, sessionId, events }) => tx(["timelines"], "readwrite", (tl) => {
+      const get = tl.get(problemId);
+      get.onsuccess = () => tl.put({ problemId, sessionId, events: [...(get.result?.events ?? []), ...events] });
+    }),
+    timelines: (sessionId) => tx(["timelines"], "readonly", (tl) => tl.index("sessionId").getAll(sessionId)),
     drawings: (sessionId) => tx(["drawings"], "readonly", (d) => d.index("sessionId").getAll(sessionId)),
     sessions: () => tx(["sessions"], "readonly", (s) => s.getAll()),
     session: (id) => tx(["sessions"], "readonly", (s) => s.get(id)),
@@ -48,8 +56,8 @@ const HistoryDB = (() => {
     problems: (sessionId) => tx(["problems"], "readonly", (p) => p.index("sessionId").getAll(sessionId)),
     deleteSession: async (id) => {
       const ids = (await HistoryDB.problems(id)).map((p) => p.id);
-      return tx(["sessions", "styles", "problems", "drawings"], "readwrite", (s, st, p, d) => {
-        s.delete(id); st.delete(id); ids.forEach((pid) => { p.delete(pid); d.delete(pid); });
+      return tx(["sessions", "styles", "problems", "drawings", "timelines"], "readwrite", (s, st, p, d, tl) => {
+        s.delete(id); st.delete(id); ids.forEach((pid) => { p.delete(pid); d.delete(pid); tl.delete(pid); });
       });
     },
   };

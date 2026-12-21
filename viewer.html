@@ -36,6 +36,29 @@
   iframe { display: block; border: 0; background: #fff; }
   button { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; color: var(--muted); }
   button:hover { color: var(--bad); border-color: var(--bad); }
+  .timeline { padding: 10px 16px 12px; border-bottom: 1px solid var(--line); }
+  .tl-summary { display: grid; gap: 4px; margin-bottom: 8px; font-size: 14px; }
+  .tl-try { display: flex; align-items: center; gap: 6px; }
+  .tl-try .badge { margin-right: 6px; }
+  .tl-key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-left: 8px; }
+  .tl-key.working, .tl-working { background: #d6dae2; }
+  .tl-key.entering, .tl-entering { background: #9fc0fb; }
+  .tl-summary .meta { color: var(--muted); font-size: 13px; }
+  .tl-bar { position: relative; height: 26px; background: #f1f2f5; border-radius: 4px; cursor: pointer; overflow: hidden; }
+  .tl-bar > span { position: absolute; }
+  .tl-working, .tl-entering, .tl-hidden { top: 0; bottom: 0; }
+  .tl-hidden { background: repeating-linear-gradient(45deg, #e3e5ea 0 4px, #fff 4px 8px); }
+  .tl-stroke { top: 5px; height: 6px; background: var(--ink); border-radius: 3px; min-width: 2px; }
+  .tl-stroke.erase { background: #e07b00; }
+  .tl-mark { top: 15px; width: 7px; height: 7px; margin-left: -3px; border-radius: 50%; background: var(--accent); }
+  .tl-mark.check, .tl-mark.result { top: 0; bottom: 0; width: 2px; height: auto; margin-left: -1px; border-radius: 0; background: var(--muted); }
+  .tl-mark.result.correct { background: var(--ok); } .tl-mark.result.incorrect { background: var(--bad); }
+  .tl-mark.hint, .tl-mark.skip, .tl-mark.reload { background: #8a5cd0; }
+  .tl-cursor { top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #000; pointer-events: none; }
+  .tl-controls { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  .tl-slider { flex: 1; }
+  .tl-at { color: var(--muted); font-size: 13px; min-width: 220px; }
+  .tl-play:hover { color: var(--accent); border-color: var(--accent); }
   .empty { color: var(--muted); padding: 40px 0; text-align: center; }
 </style>
 </head>

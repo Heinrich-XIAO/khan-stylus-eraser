@@ -1,5 +1,6 @@
 // Records every exercise question as the page showed it (question, chosen
-// answer), the scratchpad drawing laid over it, and whether each try was right.
+// answer), the scratchpad drawing laid over it, whether each try was right,
+// and a timeline of everything done on it (see track()).
 // background.js stores it; viewer.html shows it; progress.js links it from the
 // progress page.
 (() => {
@@ -98,8 +99,8 @@
   // script: carry on the session recorded before it, and the question with its
   // tries, instead of starting over with a copy of the question and no tries.
   let stored = null; // { session, problems } of this exercise's last session
-  if (exerciseSlug()) chrome.runtime.sendMessage({ type: "history:latest", slug: exerciseSlug() })
-    .then((r) => { stored = r; }).catch((e) => log("latest failed", e));
+  const loaded = exerciseSlug() ? chrome.runtime.sendMessage({ type: "history:latest", slug: exerciseSlug() })
+    .then((r) => { stored = r; }).catch((e) => log("latest failed", e)) : Promise.resolve();
 
   function resume(slug, progress) {
     const prev = stored;
@@ -110,6 +111,7 @@
     lastIndex = progress.index;
     problem = prev.problems.filter((p) => p.index === progress.index).sort((a, b) => a.startedAt - b.startedAt).at(-1) ?? null;
     log("resumed", session.id, problem?.id);
+    if (problem) track("reload");
     return true;
   }
 
@@ -135,10 +137,14 @@
     if (!exerciseSlug() || !progress) return null;
     ensureSession(progress);
     if (!problem || problem.index !== progress.index || problem.left) {
+      // Shapes still showing belong to the question before.
+      if (problem) settleShapes();
+      forgetShapes();
       const now = Date.now();
       problem = { id: `${session.id}:${progress.index}:${now}`, sessionId: session.id, index: progress.index,
         startedAt: now, updatedAt: now, attempts: [], html: "", width: 0 };
       log("new problem", problem.id);
+      track("shown");
     }
     return { progress };
   }
@@ -158,6 +164,44 @@
   const send = (p) => chrome.runtime.sendMessage({ type: "history:save", session: { ...session, styles: { sheets: pageStyles() } }, problem: p })
     .catch((e) => log("save failed", e));
 
+  // One message of a kind in flight per question; what comes meanwhile goes in
+  // the next one, so a stroke's many updates don't queue up, and the last
+  // state always lands.
+  function sender(type, merge) {
+    const unsent = new Map(); // problemId -> message fields
+    let sending = false;
+    const flush = () => {
+      if (sending || !unsent.size) return;
+      const [[id, fields]] = unsent;
+      unsent.delete(id);
+      sending = true;
+      chrome.runtime.sendMessage({ type, ...fields })
+        .catch((e) => log(type, "failed", e))
+        .finally(() => { sending = false; flush(); });
+    };
+    return (id, value) => { unsent.set(id, merge(unsent.get(id), value)); flush(); };
+  }
+  const storeDrawing = sender("history:drawing", (_, drawing) => ({ drawing }));
+  const storeEvent = sender("history:events", (prev, { problemId, sessionId, event }) =>
+    ({ batch: { problemId, sessionId, events: [...(prev?.batch.events ?? []), event] } }));
+
+  // The question's timeline, every event with its time (ms):
+  //   shown                 the question appeared; reload: the page was reloaded on it
+  //   hidden, visible       the tab was hidden, then shown again
+  //   scratchpad {open}     the scratchpad was opened or closed
+  //   tool {name, value}    a scratchpad tool, Undo, or a color ("Color", value) was picked
+  //   stroke {end, tool, pointerType, button}   a press on the scratchpad, from t to end
+  //   shape {op, id, html}  a drawn shape was added, changed (its state once the pen
+  //                         lifted) or removed; t is when the change began
+  //   answer {how, target, value}   the answer was clicked, typed ("input") or dragged ("press")
+  //   check, result {status}, hint, skip, next, start-over, click {target}
+  function track(type, data = {}, p = problem) {
+    if (!p) return;
+    const event = { t: Date.now(), type, ...data };
+    log("event", type, data);
+    storeEvent(p.id, { problemId: p.id, sessionId: p.sessionId, event });
+  }
+
   // Check: the buttons tell the result. "Try again" means wrong, "Next
   // question" (or another label replacing "Check") means right.
   const visibleButton = (id) => [...document.querySelectorAll(`[data-testid="${id}"]`)].find((el) => el.getClientRects().length);
@@ -171,6 +215,7 @@
 
   function onCheck() {
     save("check");
+    track("check");
     const p = problem;
     let tries = 0;
     const poll = setInterval(() => {
@@ -179,6 +224,7 @@
       clearInterval(poll);
       if (!p || !status) return;
       p.attempts.push({ at: Date.now(), status });
+      track("result", { status }, p);
       if (p === problem) save("result"); else send(p);
     }, 150);
   }
@@ -186,33 +232,135 @@
   // Before moving on, save the question as it is and start a new one next time.
   function leave() {
     flushDrawingChange();
+    settleShapes();
     save("leave");
     if (problem) problem.left = true;
+    forgetShapes();
   }
 
+  const describe = (el) =>
+    el.getAttribute("data-testid") || el.getAttribute("aria-label") || el.textContent.trim().replace(/\s+/g, " ").slice(0, 80) || el.tagName.toLowerCase();
+  const inDrawing = (el) => !!el.closest('[data-testid="drawing-area"]');
+  // The question and its answer fields, without the scratchpad.
+  const inQuestion = (el) => !inDrawing(el) && !!captureRoot()?.root.contains(el);
+  const isTool = (el) => /\bTool$|^Undo$|^Drawing controls$/.test(el.getAttribute("aria-label") || "") || el.matches('input[type="color"]');
+  const activeTool = () => [...document.querySelectorAll('[role="radio"][aria-checked="true"]')]
+    .map((el) => el.getAttribute("aria-label")).find((l) => /\bTool$/.test(l || ""));
+
   window.addEventListener("click", (e) => {
-    const btn = e.target instanceof Element && e.target.closest("button");
-    if (!btn) return;
-    const id = btn.getAttribute("data-testid");
+    if (!(e.target instanceof Element)) return;
+    const btn = e.target.closest('button, a, [role="button"], [role="radio"], [role="checkbox"]');
+    const id = btn?.getAttribute("data-testid");
     if (id === "exercise-check-answer" && /^check/i.test(btn.textContent.trim())) {
       onCheck();
     } else if (id === "exercise-next-question" || id === "start-over-button") {
+      track(id === "start-over-button" ? "start-over" : "next");
       leave();
       if (id === "start-over-button") lastIndex = Infinity;
     } else if (id === "toggle-drawing-area" || id === "exercise-skip-button") {
       // Skip asks "Are you sure?" first, so it doesn't end the question.
       save(id);
+      if (id === "exercise-skip-button") track("skip");
+      else track("scratchpad", { open: btn.getAttribute("aria-pressed") !== "true" });
+    } else if (btn && isTool(btn)) {
+      if (!btn.matches('input[type="color"]')) track("tool", { name: btn.getAttribute("aria-label") });
+    } else if (inDrawing(e.target)) {
+      // A stroke: the pointer handlers record it.
+    } else if (btn && /hint|help/i.test(describe(btn))) {
+      track("hint", { target: describe(btn) });
+    } else if (inQuestion(e.target)) {
+      // A pen stroke that opened the scratchpad also clicks the question's text.
+      const choice = btn || e.target.closest('label, input, select, [data-widget="radio"] li');
+      if (choice && ensureProblem()) track("answer", { how: "click", target: describe(choice) });
+    } else if (btn && e.isTrusted && isCurrent()) {
+      track("click", { target: describe(btn) });
     }
   }, { capture: true, signal: kaLifetime });
+
+  window.addEventListener("input", (e) => {
+    const el = e.target;
+    if (!(el instanceof Element) || inDrawing(el)) return;
+    const value = el.isContentEditable ? el.textContent : el.value;
+    if (el.matches('input[type="color"]')) track("tool", { name: "Color", value });
+    else if (inQuestion(el) && ensureProblem()) track("answer", { how: "input", target: describe(el), value });
+  }, { capture: true, signal: kaLifetime });
+
+  // Strokes on the scratchpad, and drags on the question's graphs and number
+  // lines. The stylus eraser (content.js) replays its stroke after picking
+  // the eraser, so the replayed press is the one seen here.
+  let stroke = null; // { pointerId, t, tool, pointerType, button }
+  window.addEventListener("pointerdown", (e) => {
+    if (!(e.target instanceof Element)) return;
+    if (inDrawing(e.target)) {
+      if (!ensureProblem()) return;
+      stroke = { pointerId: e.pointerId, t: Date.now(), tool: activeTool(), pointerType: e.pointerType, button: e.button };
+    } else if (e.target.closest("svg, canvas") && !e.target.closest("button, a, label, input") && inQuestion(e.target) && ensureProblem()) {
+      track("answer", { how: "press", target: describe(e.target.closest("[data-testid], [aria-label]") || e.target) });
+    }
+  }, { capture: true, signal: kaLifetime });
+  const endStroke = (e) => {
+    if (!stroke || e.pointerId !== stroke.pointerId) return;
+    const { t, pointerId, ...rest } = stroke;
+    stroke = null;
+    track("stroke", { ...rest, t, end: Date.now() });
+    drawTimer ||= setTimeout(flushDrawingChange, 300);
+  };
+  window.addEventListener("pointerup", endStroke, { capture: true, signal: kaLifetime });
+  window.addEventListener("pointercancel", endStroke, { capture: true, signal: kaLifetime });
 
   // The scratchpad's shapes, stored every time they change. Khan Academy
   // empties them when Next is clicked, while the old question still shows; the
   // click handler above has marked that question left by then, so the
   // emptying isn't taken for an erase.
-  const drawingShapes = () => q('[data-testid="drawing-area"] #drawing-area-shapes-group')?.innerHTML ?? "";
+  const shapesGroup = () => q('[data-testid="drawing-area"] #drawing-area-shapes-group');
+  const drawingShapes = () => shapesGroup()?.innerHTML ?? "";
   let seenShapes = drawingShapes();
 
   const isCurrent = () => problem && !problem.left && problem.index === currentProgress()?.index;
+
+  // Each shape element's id and last HTML, for the timeline's shape events.
+  // A shape's add or change is held until the pen lifts, so a stroke is one
+  // event with its finished path.
+  const shapeIds = new WeakMap();
+  const forgotten = new WeakSet(); // shapes of a question already left
+  const known = new Map(); // element -> html
+  const unsettled = new Map(); // element -> { t, op }
+  const loadId = Date.now().toString(36);
+  let shapeCount = 0;
+  const shapeId = (el) => shapeIds.get(el) ?? shapeIds.set(el, `${loadId}.${shapeCount++}`).get(el);
+
+  function diffShapes() {
+    const now = Date.now();
+    const present = new Set();
+    for (const el of shapesGroup()?.children ?? []) {
+      if (forgotten.has(el)) continue;
+      present.add(el);
+      const html = el.outerHTML;
+      if (known.get(el) === html) continue;
+      if (!unsettled.has(el)) unsettled.set(el, { t: now, op: known.has(el) ? "change" : "add" });
+      known.set(el, html);
+    }
+    for (const el of known.keys()) {
+      if (present.has(el)) continue;
+      settleShape(el);
+      known.delete(el);
+      track("shape", { op: "remove", id: shapeId(el) });
+    }
+  }
+
+  function settleShape(el) {
+    const u = unsettled.get(el);
+    if (!u) return;
+    unsettled.delete(el);
+    track("shape", { t: u.t, op: u.op, id: shapeId(el), html: known.get(el) });
+  }
+  const settleShapes = () => [...unsettled.keys()].forEach(settleShape);
+
+  function forgetShapes() {
+    for (const el of shapesGroup()?.children ?? []) forgotten.add(el);
+    known.clear();
+    unsettled.clear();
+  }
 
   function onDrawingChange() {
     const shapes = drawingShapes();
@@ -220,25 +368,9 @@
     seenShapes = shapes;
     if (!isCurrent() && !shapes) return;
     if (!isCurrent() || !problem.html) save("draw");
-    if (isCurrent()) storeDrawing({ problemId: problem.id, sessionId: problem.sessionId, shapes });
-  }
-
-  // One message in flight; changes made meanwhile go in the next one, so a
-  // stroke's many path updates don't queue up, and the last state always lands.
-  const unsent = new Map(); // problemId -> drawing
-  let sending = false;
-  function storeDrawing(drawing) {
-    unsent.set(drawing.problemId, drawing);
-    flushDrawings();
-  }
-  function flushDrawings() {
-    if (sending || !unsent.size) return;
-    const [[id, drawing]] = unsent;
-    unsent.delete(id);
-    sending = true;
-    chrome.runtime.sendMessage({ type: "history:drawing", drawing })
-      .catch((e) => log("drawing save failed", e))
-      .finally(() => { sending = false; flushDrawings(); });
+    if (!isCurrent()) return;
+    storeDrawing(problem.id, { problemId: problem.id, sessionId: problem.sessionId, shapes });
+    diffShapes();
   }
 
   // Reading the shapes costs more the more is drawn, and a stroke changes them
@@ -249,6 +381,7 @@
     clearTimeout(drawTimer);
     drawTimer = 0;
     onDrawingChange();
+    if (!stroke) settleShapes();
   }
   const drawingObserver = new MutationObserver(() => {
     drawTimer ||= setTimeout(flushDrawingChange, 300);
@@ -256,8 +389,23 @@
   drawingObserver.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["d"] });
   kaLifetime.addEventListener("abort", () => { drawingObserver.disconnect(); clearTimeout(drawTimer); });
 
+  // A new question starts its timeline when it shows, not at the first thing
+  // done on it. Waits for the last session, so a reload carries it on.
+  loaded.then(() => {
+    if (kaLifetime.aborted) return;
+    let queued = false;
+    const watch = () => {
+      queued = false;
+      const progress = currentProgress();
+      if (progress && (!problem || problem.index !== progress.index)) ensureProblem();
+    };
+    watch();
+    kaObserve(() => { if (!queued) { queued = true; setTimeout(watch, 200); } });
+  });
+
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) return;
+    if (!document.hidden) return track("visible");
+    track("hidden");
     flushDrawingChange();
     if (problem) save("hidden");
   }, { signal: kaLifetime });

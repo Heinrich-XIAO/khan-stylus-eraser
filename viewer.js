@@ -1,5 +1,7 @@
 // Lists recorded practice sessions, or shows the questions of the sessions in
-// ?ids=a,b: each as the page looked, with the scratchpad drawing on top.
+// ?ids=a,b: each as the page looked, with the scratchpad drawing on top, and
+// its timeline: how long working it out and entering the answer took, and a
+// replay of the drawing.
 const main = document.getElementById("main");
 const ids = new URLSearchParams(location.search).get("ids")?.split(",").filter(Boolean);
 
@@ -34,18 +36,19 @@ async function list() {
 
 // The page snapshot with the stored drawing laid over its drawing area.
 // Questions recorded before drawings were stored apart have it in the page.
-function withDrawing(html, drawing) {
-  if (!drawing?.shapes) return html;
+// A question with a timeline always gets the drawing's layer, for the replay.
+function withDrawing(html, drawing, replayable) {
+  if (!drawing?.shapes && !replayable) return html;
   const t = document.createElement("template");
   t.innerHTML = html;
   const area = t.content.querySelector('[data-testid="drawing-area"]');
   if (!area) return html;
-  area.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" style="display:block"><g>${drawing.shapes}</g></svg>`;
+  area.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" style="display:block"><g>${drawing?.shapes ?? ""}</g></svg>`;
   area.style.display = "block";
   return t.innerHTML;
 }
 
-function frame(problem, styles, drawing) {
+function frame(problem, styles, drawing, onLoad, replayable) {
   const attr = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
   const sheets = (styles?.sheets || []).map((s) => {
     const media = s.media ? ` media="${attr(s.media)}"` : "";
@@ -61,7 +64,7 @@ function frame(problem, styles, drawing) {
   iframe.style.height = "400px";
   const attrs = (o = {}) => Object.entries(o).map(([k, v]) => ` ${k.replace(/[^\w:-]/g, "")}="${attr(v)}"`).join("");
   iframe.srcdoc = `<!DOCTYPE html><html${attrs(problem.htmlAttrs)}><head><meta charset="utf-8"><base href="https://www.khanacademy.org/">${sheets}` +
-    `<style>html,body{margin:0;background:#fff;overflow:hidden}</style></head><body${attrs(problem.bodyAttrs)}>${withDrawing(problem.html, drawing)}</body></html>`;
+    `<style>html,body{margin:0;background:#fff;overflow:hidden}</style></head><body${attrs(problem.bodyAttrs)}>${withDrawing(problem.html, drawing, replayable)}</body></html>`;
   const crop = el("div", { className: "frame-crop" }, iframe);
   crop.style.width = `${width}px`;
   const wrap = el("div", { className: "frame-wrap" }, crop);
@@ -75,16 +78,153 @@ function frame(problem, styles, drawing) {
     crop.style.transform = `scale(${scale})`;
     wrap.style.height = `${height * scale}px`;
   };
-  iframe.addEventListener("load", () => { fit(); setTimeout(fit, 500); setTimeout(fit, 2000); });
+  iframe.addEventListener("load", () => { fit(); setTimeout(fit, 500); setTimeout(fit, 2000); onLoad?.(iframe.contentDocument); });
   addEventListener("resize", fit);
   return wrap;
 }
 
 const LABELS = { correct: "Correct", incorrect: "Incorrect", unanswered: "Not checked", skipped: "Skipped" };
 
+// What a question's timeline says: each try split into working it out (from
+// when the question showed, or the last try's result, to the first answer
+// input) and entering the answer (from there to Check), not counting time the
+// tab was hidden; and how the scratchpad was used.
+function analyze(events) {
+  const ev = [...events].sort((a, b) => a.t - b.t);
+  const hidden = [];
+  for (const e of ev) {
+    if (e.type === "hidden") hidden.push([e.t, Infinity]);
+    // A reload records "hidden" as the page unloads, and no "visible": anything
+    // the user does shows the tab is back.
+    else if (!["shape", "result"].includes(e.type) && hidden.at(-1)?.[1] === Infinity) hidden.at(-1)[1] = e.t;
+  }
+  const active = (a, b) => hidden.reduce((ms, [h, v]) => ms - Math.max(0, Math.min(b, v) - Math.max(a, h)), b - a);
+  const start = ev.find((e) => e.type === "shown")?.t ?? ev[0]?.t;
+  const tries = [];
+  let from = start, firstAnswer = null;
+  for (const e of ev) {
+    if (e.type === "answer" && firstAnswer == null && e.t >= from) firstAnswer = e.t;
+    else if (e.type === "check") {
+      const split = firstAnswer ?? e.t;
+      tries.push({ from, split, check: e.t, working: active(from, split), entering: active(split, e.t) });
+      from = e.t; firstAnswer = null;
+    } else if (e.type === "result" && tries.length) {
+      tries.at(-1).status = e.status;
+      from = e.t;
+    }
+  }
+  const strokes = ev.filter((e) => e.type === "stroke");
+  const erasing = (s) => /eras/i.test(s.tool || "");
+  return {
+    ev, hidden, tries, start, end: ev.at(-1)?.t ?? start,
+    strokes, drawingMs: strokes.reduce((ms, s) => ms + s.end - s.t, 0),
+    erases: strokes.filter(erasing).length,
+    shapes: ev.filter((e) => e.type === "shape"),
+  };
+}
+
+const duration = (ms) => {
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+// The drawing as it was at time t: the shape events up to t, replayed.
+function shapesAt(shapes, t) {
+  const now = new Map();
+  for (const e of shapes) {
+    if (e.t > t) break;
+    if (e.op === "remove") now.delete(e.id); else now.set(e.id, e.html);
+  }
+  return [...now.values()].join("");
+}
+
+const EVENT_LABELS = {
+  shown: "Question shown", reload: "Page reloaded", hidden: "Tab hidden", visible: "Tab shown",
+  check: "Check", hint: "Hint", skip: "Skip", next: "Next question", "start-over": "Start over",
+};
+function eventLabel(e) {
+  if (e.type === "result") return LABELS[e.status] || e.status;
+  if (e.type === "scratchpad") return e.open ? "Scratchpad opened" : "Scratchpad closed";
+  if (e.type === "tool") return e.value ? `${e.name} ${e.value}` : e.name;
+  if (e.type === "stroke") return `${e.tool || "Stroke"} (${duration(e.end - e.t)})`;
+  if (e.type === "shape") return `Shape ${e.op === "add" ? "drawn" : e.op === "change" ? "changed" : "removed"}`;
+  if (e.type === "answer") return `Answer: ${e.target}${e.value != null ? ` = ${e.value}` : ""}`;
+  if (e.type === "click") return `Clicked ${e.target}`;
+  return EVENT_LABELS[e.type] || e.type;
+}
+
+// Summary, a bar of the question's time with its tries, strokes and answer
+// inputs, and a slider that shows the drawing as it was at that moment.
+function timelineView(a, setDrawing) {
+  const span = Math.max(1, a.end - a.start);
+  const x = (t) => `${((t - a.start) / span) * 100}%`;
+  const box = (cls, from, to, title) => {
+    const b = el("span", { className: cls, title });
+    b.style.left = x(from);
+    b.style.width = `${Math.max(0.3, ((to - from) / span) * 100)}%`;
+    return b;
+  };
+  const bar = el("div", { className: "tl-bar" });
+  for (const [h, v] of a.hidden) bar.append(box("tl-hidden", h, Math.min(v, a.end), "Tab hidden"));
+  for (const tr of a.tries) {
+    bar.append(box("tl-working", tr.from, tr.split, `Working it out: ${duration(tr.working)}`));
+    bar.append(box("tl-entering", tr.split, tr.check, `Entering the answer: ${duration(tr.entering)}`));
+  }
+  for (const s of a.strokes) bar.append(box(`tl-stroke${/eras/i.test(s.tool || "") ? " erase" : ""}`, s.t, s.end, eventLabel(s)));
+  for (const e of a.ev) {
+    if (!["answer", "check", "result", "hint", "skip", "reload"].includes(e.type)) continue;
+    const m = el("span", { className: `tl-mark ${e.type} ${e.status || ""}`, title: `${duration(e.t - a.start)} · ${eventLabel(e)}` });
+    m.style.left = x(e.t);
+    bar.append(m);
+  }
+  const cursor = el("span", { className: "tl-cursor" });
+  bar.append(cursor);
+
+  const lines = a.tries.map((tr, i) => el("div", { className: "tl-try" },
+    el("span", { className: `badge ${tr.status || ""}`, textContent: a.tries.length > 1 ? `Try ${i + 1}` : "Try" }),
+    el("span", { className: "tl-key working" }), `Working it out ${duration(tr.working)}`,
+    el("span", { className: "tl-key entering" }), `Entering the answer ${duration(tr.entering)}`));
+  const draw = a.strokes.length
+    ? `${a.strokes.length} stroke${a.strokes.length === 1 ? "" : "s"} (${a.erases} erasing), ${duration(a.drawingMs)} with the pen down`
+    : "No scratchpad strokes";
+  const summary = el("div", { className: "tl-summary" }, ...lines,
+    el("div", { className: "meta", textContent: `${draw} · ${duration(a.end - a.start)} on the question` }));
+
+  const slider = el("input", { type: "range", min: a.start, max: a.end, value: a.end, step: "any", className: "tl-slider" });
+  const at = el("span", { className: "meta tl-at" });
+  const show = () => {
+    const t = +slider.value;
+    cursor.style.left = x(t);
+    const last = a.ev.filter((e) => e.t <= t).at(-1);
+    at.textContent = `${duration(t - a.start)}${last ? ` · ${eventLabel(last)}` : ""}`;
+    setDrawing(t >= a.end ? null : shapesAt(a.shapes, t));
+  };
+  slider.addEventListener("input", show);
+  bar.addEventListener("click", (e) => {
+    const r = bar.getBoundingClientRect();
+    slider.value = a.start + ((e.clientX - r.left) / r.width) * span;
+    show();
+  });
+  let playing = 0;
+  const play = el("button", { textContent: "Replay (4×)", className: "tl-play", onclick: () => {
+    if (playing) { clearInterval(playing); playing = 0; play.textContent = "Replay (4×)"; return; }
+    if (+slider.value >= a.end) slider.value = a.start;
+    play.textContent = "Pause";
+    playing = setInterval(() => {
+      slider.value = +slider.value + 200;
+      show();
+      if (+slider.value >= a.end) play.click();
+    }, 50);
+  } });
+  show();
+  return el("div", { className: "timeline" }, summary, bar, el("div", { className: "tl-controls" }, play, slider, at));
+}
+
 async function show(id) {
-  const [s, styles, problems, drawings] = await Promise.all([HistoryDB.session(id), HistoryDB.styles(id), HistoryDB.problems(id), HistoryDB.drawings(id)]);
+  const [s, styles, problems, drawings, timelines] = await Promise.all([HistoryDB.session(id), HistoryDB.styles(id),
+    HistoryDB.problems(id), HistoryDB.drawings(id), HistoryDB.timelines(id)]);
   const drawingOf = new Map(drawings.map((d) => [d.problemId, d]));
+  const timelineOf = new Map(timelines.map((t) => [t.problemId, t]));
   if (!s) return;
   const del = el("button", { textContent: "Delete", onclick: async () => {
     if (!confirm(`Delete "${s.title}" from ${day(s.startedAt)}?`)) return;
@@ -100,11 +240,21 @@ async function show(id) {
     const drawing = drawingOf.get(p.id);
     const tries = p.attempts.map((a) => el("span", { className: `badge ${a.status}`, textContent: LABELS[a.status] || a.status }));
     if (!tries.length) tries.push(el("span", { className: "badge", textContent: LABELS.unanswered }));
+    // The replay swaps the shapes in the snapshot's drawing area; null puts
+    // back the drawing as it was stored last.
+    let doc = null, pending;
+    const setDrawing = (shapes) => {
+      pending = shapes;
+      const g = doc?.querySelector('[data-testid="drawing-area"] svg > g');
+      if (g) g.innerHTML = shapes ?? drawing?.shapes ?? "";
+    };
+    const events = timelineOf.get(p.id)?.events;
     section.append(el("div", { className: "problem" },
       el("div", { className: "problem-head" },
         el("strong", { textContent: `Question ${p.index + 1}` }), ...tries,
         el("span", { className: "meta", textContent: (drawing?.shapes || p.drawn ? "With scratchpad · " : "") + time(p.startedAt) })),
-      frame(p, styles, drawing)));
+      events?.length ? timelineView(analyze(events), setDrawing) : null,
+      frame(p, styles, drawing, (d) => { doc = d; if (pending !== undefined) setDrawing(pending); }, !!events?.length)));
   }
   main.append(section);
 }

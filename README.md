@@ -14,6 +14,8 @@ The tablet's **bottom express key** presses the exercise's confirm button (Check
 
 Every question you answer is kept, as it looked when you answered it: the question, your answer, whether each try was right or wrong, and your scratchpad drawing on top. On your [progress page](https://www.khanacademy.org/profile/me/progress), activity rows that have recorded questions get a **Questions** button that opens that practice. If you practised the exercise more than once that day, the row gets one button per practice, labelled with its start time. Click the extension's toolbar icon to see every recorded session.
 
+Each question also keeps a timeline of everything done on it, with times: when it showed, every scratchpad stroke and the tool it used (pen, eraser, text, undo, color), each shape drawn, changed or erased, each answer click or keystroke, Check and its result, hints, skips, and when the tab was hidden. The history page uses it to split each try into **working it out** (from when the question showed, or the last try's result, to the first answer input) and **entering the answer** (from there to Check), without the time the tab was hidden. A bar shows the tries, strokes and answer inputs over time. Drag the slider, click the bar or press **Replay** to see the drawing as it was at any moment.
+
 The history stays in the browser (the extension's IndexedDB); nothing is uploaded. Only questions answered after installing this version are recorded.
 
 ## Install

@@ -38,6 +38,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const handlers = {
     "history:save": () => HistoryDB.save(msg.session, msg.problem),
     "history:drawing": () => HistoryDB.saveDrawing(msg.drawing),
+    "history:events": () => HistoryDB.appendEvents(msg.batch),
     "history:sessions": () => HistoryDB.sessions(),
     "history:latest": () => latestSession(msg.slug),
     "history:open": () => openViewer(`?ids=${encodeURIComponent(msg.ids.join(","))}`),
