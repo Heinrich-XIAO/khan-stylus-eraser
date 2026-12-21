@@ -86,7 +86,7 @@ function frame(problem, styles, drawing, onLoad, replayable) {
 const LABELS = { correct: "Correct", incorrect: "Incorrect", unanswered: "Not checked", skipped: "Skipped" };
 
 // What a question's timeline says: each try split into working it out (from
-// when the question showed, or the last try's result, to the first answer
+// when the question showed, or the last try's result, to the last answer
 // input) and entering the answer (from there to Check), not counting time the
 // tab was hidden; and how the scratchpad was used.
 function analyze(events) {
@@ -101,13 +101,13 @@ function analyze(events) {
   const active = (a, b) => hidden.reduce((ms, [h, v]) => ms - Math.max(0, Math.min(b, v) - Math.max(a, h)), b - a);
   const start = ev.find((e) => e.type === "shown")?.t ?? ev[0]?.t;
   const tries = [];
-  let from = start, firstAnswer = null;
+  let from = start, lastAnswer = null;
   for (const e of ev) {
-    if (e.type === "answer" && firstAnswer == null && e.t >= from) firstAnswer = e.t;
+    if (e.type === "answer" && e.t >= from) lastAnswer = e.t;
     else if (e.type === "check") {
-      const split = firstAnswer ?? e.t;
+      const split = lastAnswer ?? e.t;
       tries.push({ from, split, check: e.t, working: active(from, split), entering: active(split, e.t) });
-      from = e.t; firstAnswer = null;
+      from = e.t; lastAnswer = null;
     } else if (e.type === "result" && tries.length) {
       tries.at(-1).status = e.status;
       from = e.t;

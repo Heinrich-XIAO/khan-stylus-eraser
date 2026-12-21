@@ -5,7 +5,7 @@
 //   drawings: { problemId, sessionId, shapes }   the scratchpad's SVG shapes, kept apart from the page
 //             snapshot so each stroke is stored as it lands
 //   timelines: { problemId, sessionId, events: [{ t, type, ... }] }   everything that happened on the
-//             question, in order (see recorder.js), so its working and answering can be replayed and timed
+//             question, in order (see recorder.js): raw events only; anything derived is worked out when read
 const HistoryDB = (() => {
   let db;
   const open = () => db ??= new Promise((resolve, reject) => {
