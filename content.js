@@ -11,11 +11,40 @@ const kaLifetime = (() => {
 })();
 
 // Watch the whole document for changes while this copy of the scripts runs.
+// Changes to the scratchpad's strokes, many per frame while drawing, are left
+// out.
 function kaObserve(callback, options = { childList: true, subtree: true }) {
-  const observer = new MutationObserver(callback);
+  const observer = new MutationObserver((records) => {
+    const el = (node) => (node instanceof Element ? node : node.parentElement);
+    if (records.some((r) => !el(r.target)?.closest("#drawing-area-shapes-group"))) callback(records);
+  });
   observer.observe(document, options);
   kaLifetime.addEventListener("abort", () => observer.disconnect());
 }
+
+// When the page is busy the browser merges the pen's samples into one
+// pointermove per frame, and the scratchpad, which draws a point per event,
+// skips the rest. Dispatch the merged samples first, in order, as their own
+// pointermove + mousemove pairs. The other handlers take these as real input.
+const kaSamples = new WeakSet();
+(() => {
+  function clone(sample, Type, type) {
+    const init = {};
+    for (const k in sample) if (typeof sample[k] !== "function") init[k] = sample[k];
+    const c = new Type(type, { ...init, bubbles: true, cancelable: true, composed: true });
+    kaSamples.add(c);
+    return c;
+  }
+
+  window.addEventListener("pointermove", (e) => {
+    if (!e.isTrusted || e.pointerType === "mouse" || !e.buttons || !e.getCoalescedEvents) return;
+    const samples = e.getCoalescedEvents();
+    for (const s of samples.slice(0, -1)) {
+      e.target.dispatchEvent(clone(s, PointerEvent, "pointermove"));
+      e.target.dispatchEvent(clone(s, MouseEvent, "mousemove"));
+    }
+  }, { capture: true, signal: kaLifetime });
+})();
 
 // Right click / barrel button / eraser end of a stylus on the Khan Academy
 // scratchpad: switch to the eraser tool, replay the stroke as a normal left
@@ -508,7 +537,7 @@ html.${FOCUS} #content-library-content-panel header:has([data-testid="content-li
   }
 
   function onPointer(e) {
-    if (!e.isTrusted || synthetic.has(e) || e.pointerType !== "pen") return;
+    if (!(e.isTrusted || kaSamples.has(e)) || synthetic.has(e) || e.pointerType !== "pen") return;
     if (e.type === "pointerdown") {
       swallowNextMouseUp = false;
       stroke = e.button === 0 ? { pointerId: e.pointerId, peak: e.pressure, last: e, held: [], swallowMouse: false } : null;
@@ -543,7 +572,7 @@ html.${FOCUS} #content-library-content-panel header:has([data-testid="content-li
   // the drifted position too.
   let swallowNextMouseUp = false;
   function onMouse(e) {
-    if (!e.isTrusted || synthetic.has(e)) return;
+    if (!(e.isTrusted || kaSamples.has(e)) || synthetic.has(e)) return;
     if (e.type === "mousemove" && stroke?.swallowMouse) stroke.swallowMouse = false;
     else if (e.type === "mouseup" && swallowNextMouseUp) swallowNextMouseUp = false;
     else return;

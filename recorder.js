@@ -185,6 +185,7 @@
 
   // Before moving on, save the question as it is and start a new one next time.
   function leave() {
+    flushDrawingChange();
     save("leave");
     if (problem) problem.left = true;
   }
@@ -240,9 +241,24 @@
       .finally(() => { sending = false; flushDrawings(); });
   }
 
-  const drawingObserver = new MutationObserver(onDrawingChange);
+  // Reading the shapes costs more the more is drawn, and a stroke changes them
+  // every frame: read them at most every 300 ms, and right away before
+  // leaving the question.
+  let drawTimer = 0;
+  function flushDrawingChange() {
+    clearTimeout(drawTimer);
+    drawTimer = 0;
+    onDrawingChange();
+  }
+  const drawingObserver = new MutationObserver(() => {
+    drawTimer ||= setTimeout(flushDrawingChange, 300);
+  });
   drawingObserver.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["d"] });
-  kaLifetime.addEventListener("abort", () => drawingObserver.disconnect());
+  kaLifetime.addEventListener("abort", () => { drawingObserver.disconnect(); clearTimeout(drawTimer); });
 
-  document.addEventListener("visibilitychange", () => document.hidden && problem && save("hidden"), { signal: kaLifetime });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) return;
+    flushDrawingChange();
+    if (problem) save("hidden");
+  }, { signal: kaLifetime });
 })();
