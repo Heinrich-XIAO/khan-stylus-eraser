@@ -6,7 +6,7 @@ Chromium extension: hold the stylus side button (right click), or use the pen's 
 
 Starting to draw on an exercise with the pen opens the scratchpad if it's closed, and the stroke lands on it. Taps on buttons, answer choices and input fields still work as usual.
 
-While you're answering practice questions, focus mode is on: the left content list closes, the top bars, streak banner and exercise title hide, and the browser goes fullscreen on your first tap or click (browsers only allow fullscreen after one). It ends on the summary page. Pressing Esc to leave fullscreen turns it off; a **Focus** button then appears above the Check button to turn it back on.
+While you're answering practice questions, focus mode is on: the left content list closes, the top bars, streak banner and exercise title hide, and the browser goes fullscreen on your first tap or click (browsers only allow fullscreen after one). Each question starts at its top, with room above it for the Mac menu bar and title bar that slide over a fullscreen page. It ends on the summary page. Pressing Esc to leave fullscreen turns it off; a **Focus** button then appears above the Check button to turn it back on.
 
 The tablet's **bottom express key** presses the exercise's confirm button (Check, Next question, Try again, ...), the **top express key** opens or closes the scratchpad, and the **second express key** turns focus mode on or off (on, it makes the whole window fullscreen, since a key press can't make the page fullscreen). macOS ignores the tablet's four express keys, so a small native helper (`native/tablet_buttons.swift`) reads them over HID and passes each press to the extension through native messaging.
 

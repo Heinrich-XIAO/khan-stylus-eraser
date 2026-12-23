@@ -345,12 +345,18 @@ const kaSamples = new WeakSet();
 (() => {
   if (window !== window.top) return;
   const FOCUS = "ka-stylus-focus";
+  // In fullscreen, macOS slides its menu bar and the window's title bar over
+  // the page while the pointer is at the top edge. The page can't tell, so keep
+  // that much room above the question; it scrolls away with the question.
+  const MAC_BARS_PX = 62;
   const html = document.documentElement;
   const style = document.createElement("style");
   style.textContent = `html.${FOCUS} #top-header-container,
 html.${FOCUS} div:has(> [role="status"][aria-label="Notification Banner"]),
 html.${FOCUS} section.stp-animated-banner,
 html.${FOCUS} #content-library-content-panel header:has([data-testid="content-library-content-title"]) { display: none !important; }
+html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile-zoom { padding-top: ${MAC_BARS_PX}px !important; }
+html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile-zoom > div { border-top-color: transparent !important; }
 #ka-stylus-focus-button { position: fixed; bottom: 80px; right: 16px; z-index: 2147483647; padding: 6px 12px;
   font: 600 14px/1.2 system-ui, sans-serif; color: #fff; background: #1865f2; border: 0; border-radius: 6px;
   box-shadow: 0 2px 8px rgba(0,0,0,.25); cursor: pointer; }`;
@@ -469,8 +475,19 @@ html.${FOCUS} #content-library-content-panel header:has([data-testid="content-li
   let lastQuestionAt = 0, queued = false, recheck = 0;
   window.addEventListener("click", (e) => { if (isLetsGo(e.target)) lastQuestionAt = Date.now() + 3000; }, capture);
 
+  // Khan Academy keeps the scroll position on "Next question", so the new
+  // question would open with its top scrolled out of view.
+  let toTop = false;
+  window.addEventListener("click", (e) => {
+    if (active && e.target instanceof Element && e.target.closest('[data-testid="exercise-next-question"]')) toTop = true;
+  }, capture);
+
   function update() {
     queued = false;
+    if (toTop && visible(document.querySelector('[data-testid="exercise-check-answer"]'))) {
+      toTop = false;
+      document.querySelector(".bibliotron-exercise")?.parentElement.scrollTo(0, 0);
+    }
     clearTimeout(recheck);
     const asking = inQuestion();
     if (asking && optedOut) { addStyle(); if (!button.isConnected) document.body.append(button); }
