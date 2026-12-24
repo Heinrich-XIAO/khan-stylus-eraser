@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Problem feed</title>
+<link rel="icon" href="icons/icon32.png">
+<style>
+  :root { --ink: #21242c; --muted: #5f6368; --line: #e3e5ea; --bg: #f7f8fa; --ok: #1f7a3d; --bad: #c2271b; --accent: #1865f2; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  header { background: #0a2a66; color: #fff; padding: 18px 32px; display: flex; align-items: baseline; gap: 24px; }
+  header h1 { margin: 0; font-size: 20px; font-weight: 650; }
+  header a { color: #cfe0ff; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 32px 64px; }
+  h2 { font-size: 15px; color: var(--muted); font-weight: 600; margin: 32px 0 8px; }
+  .box { background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+  .box > * + * { border-top: 1px solid var(--line); }
+  .row { display: flex; align-items: center; gap: 16px; padding: 12px 16px; }
+  .row .grow { flex: 1; }
+  .row strong { font-weight: 600; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .num { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; min-width: 88px; text-align: right; }
+  .marks { display: inline-flex; gap: 3px; }
+  .mark { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
+  .mark.bad { background: var(--bad); }
+  .mark.part { background: #c8ccd4; }
+  input[type="number"] { font: inherit; width: 72px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; }
+  .start { display: inline-block; font: 600 15px/1.2 system-ui, sans-serif; padding: 13px 22px; border-radius: 8px; background: var(--accent); color: #fff; text-decoration: none; }
+  .start:hover { background: #0f52cc; }
+</style>
+</head>
+<body>
+<header><h1>Problem feed</h1><a href="viewer.html">Question history</a></header>
+<main id="main"></main>
+<script src="feed-core.js"></script>
+<script src="feed-page.js"></script>
+</body>
+</html>

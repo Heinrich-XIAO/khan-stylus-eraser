@@ -1,0 +1,264 @@
+// The problem feed's decisions: which skill comes next, what a finished set
+// changes, what a wrong answer looks like, and whether the feed is working.
+// Nothing here touches the page or storage, so it runs in tests as is
+// (test/feed-core.test.js). feed.js drives the page; feed-page.js shows stats.
+//
+//   courses  { id: { id, title, path, on, seenAt, skills: [{ slug, path, title, unit, level, levelAt }] } }
+//            in course order; levelAt is when the course page first showed this level
+//   skills   { slug: { path, title, course, sets: [{ at, right, total }] } }   latest set last
+//   session  { id, startedAt, lastAt, activeMs, extraMin, current: card | null, queue: [card],
+//              cards: [{ slug, title, course, reason, at, ms, right, total }], fails: { slug: n }, skipped: [slug] }
+//   card     { slug, path, title, course, reason, set: { right, answered, total } }
+//   log      [{ startedAt, endedAt, activeMs, cards, left }]   finished sessions; left is the set stopped partway
+const KaFeedCore = (() => {
+  const BAD = 0.7;    // under this, the set went badly: step back before trying again
+  const GOOD = 0.8;   // from here, the skill counts as done; below, it's unfinished
+  const REVIEW_AFTER_MS = 7 * 864e5;
+  const REVIEW_SHARE = 0.15, WILDCARD_SHARE = 0.15;
+  const KEEP_SETS = 10, KEEP_LOG = 500, MAX_SKIPS = 3;
+  const SET_SIZE = 4; // the usual number of questions in a set
+  const LEVELS = ["not started", "attempted", "familiar", "proficient", "mastered"];
+  const PROFICIENT = 3;
+
+  // /math/ap-statistics/unit/lesson/e/slug
+  function parseSkillPath(path) {
+    const m = path.match(/^\/([^/]+)\/([^/]+)\/(?:([^/]+)\/)?(?:.*\/)?e\/([^/?#]+)/);
+    return m && { course: `/${m[1]}/${m[2]}`, unit: m[3] ?? "", slug: m[4] };
+  }
+
+  const accuracy = (set) => (set?.total ? set.right / set.total : 0);
+  const lastSet = (skills, slug) => skills[slug]?.sets.at(-1);
+
+  // The last set decides, unless the course page has shown a new level since
+  // (a quiz, or practice on another device).
+  function isDone(skill, skills) {
+    const set = lastSet(skills, skill.slug);
+    return set && set.at > (skill.levelAt ?? 0) ? accuracy(set) >= GOOD : skill.level >= PROFICIENT;
+  }
+
+  // The course as its page shows it now, over what was known of it.
+  function mergeCourse(old, seen, now) {
+    const before = new Map(old?.skills.map((s) => [s.slug, s]));
+    return { on: true, ...old, ...seen, seenAt: now, skills: seen.skills.map((s) => {
+      const was = before.get(s.slug);
+      return { ...s, levelAt: s.level === (was?.level ?? 0) ? was?.levelAt ?? 0 : now };
+    }) };
+  }
+
+  const enabled = (courses) => Object.values(courses).filter((c) => c.on && c.skills.length);
+  const asCard = (skill, course, reason) => ({ slug: skill.slug, path: skill.path, title: skill.title, course: course.id, reason });
+
+  function findSkill(courses, slug, courseId) {
+    const all = [courses[courseId], ...enabled(courses)].filter(Boolean);
+    for (const course of all) {
+      const index = course.skills.findIndex((s) => s.slug === slug);
+      if (index >= 0) return { course, index, skill: course.skills[index] };
+    }
+    return null;
+  }
+
+  // Skills whose last set fell short, latest first.
+  function unfinished(courses, skills) {
+    return enabled(courses).flatMap((course) => course.skills
+      .filter((s) => lastSet(skills, s.slug) && !isDone(s, skills))
+      .map((s) => ({ card: asCard(s, course, "unfinished"), at: lastSet(skills, s.slug).at })))
+      .sort((a, b) => b.at - a.at).map((x) => x.card);
+  }
+
+  // Where the learner is in a course: the first undone skill after the one
+  // practised last, or from the start.
+  function frontier(course, skills, skip) {
+    let from = -1, at = 0;
+    course.skills.forEach((s, i) => { const t = lastSet(skills, s.slug)?.at ?? 0; if (t > at) { at = t; from = i; } });
+    const order = [...course.skills.slice(from + 1), ...course.skills.slice(0, from + 1)];
+    return order.find((s) => !skip.has(s.slug) && !isDone(s, skills));
+  }
+
+  // Done skills not touched for a week, longest ago first.
+  function due(courses, skills, now, skip) {
+    return enabled(courses).flatMap((course) => course.skills
+      .map((s) => ({ s, card: asCard(s, course, "review"), at: Math.max(lastSet(skills, s.slug)?.at ?? 0, s.levelAt ?? 0) }))
+      .filter(({ s, at }) => !skip.has(s.slug) && isDone(s, skills) && now - at >= REVIEW_AFTER_MS))
+      .sort((a, b) => a.at - b.at).map((x) => x.card);
+  }
+
+  // Something the learner wouldn't get next: the first unstarted skill of one
+  // of the next three units.
+  function wildcards(courses, skills, skip) {
+    return enabled(courses).flatMap((course) => {
+      const now = frontier(course, skills, skip);
+      if (!now) return [];
+      const units = [...new Set(course.skills.map((s) => s.unit))];
+      const at = units.indexOf(now.unit);
+      return units.slice(at + 1, at + 4)
+        .map((u) => course.skills.find((s) => s.unit === u && !skip.has(s.slug) && !isDone(s, skills)))
+        .filter(Boolean).map((s) => asCard(s, course, "wildcard"));
+    });
+  }
+
+  // Courses take turns: the one longest without a card in this session first,
+  // then the one practised last.
+  function courseOrder(courses, skills, session) {
+    const turn = (c) => session.cards.findLastIndex((k) => k.course === c.id);
+    const recent = (c) => Math.max(0, ...c.skills.map((s) => lastSet(skills, s.slug)?.at ?? 0));
+    return enabled(courses).sort((a, b) => turn(a) - turn(b) || recent(b) - recent(a) || b.seenAt - a.seenAt);
+  }
+
+  function pickNext({ courses, skills, session, now = Date.now(), random = Math.random }) {
+    if (session.queue.length) return session.queue[0];
+    const seen = new Set([...session.cards.map((c) => c.slug), ...session.skipped]);
+    const open = unfinished(courses, skills).filter((c) => !seen.has(c.slug));
+
+    const fresh = () => {
+      for (const course of courseOrder(courses, skills, session)) {
+        const skill = frontier(course, skills, seen);
+        if (skill) return asCard(skill, course, lastSet(skills, skill.slug) || skill.level > 0 ? "unfinished" : "new");
+      }
+    };
+    const reviews = due(courses, skills, now, seen);
+    // Open on what was left unfinished last time, or on the next skill: no surprises first.
+    if (!session.cards.length) return open[0] ?? fresh() ?? reviews[0] ?? null;
+    const roll = random();
+    if (roll < REVIEW_SHARE && reviews.length) return reviews[0];
+    if (roll >= REVIEW_SHARE && roll < REVIEW_SHARE + WILDCARD_SHARE) {
+      const wild = wildcards(courses, skills, seen);
+      if (wild.length) return wild[Math.floor(random() * wild.length)];
+    }
+    return fresh() ?? open[0] ?? reviews[0] ?? null;
+  }
+
+  // A step back from a skill: the nearest one before it in the unit that went
+  // well before, or else the one right before it.
+  function easierThan(slug, courseId, courses, skills) {
+    const found = findSkill(courses, slug, courseId);
+    if (!found) return null;
+    const { course, index, skill } = found;
+    const before = course.skills.slice(0, index).filter((s) => s.unit === skill.unit).reverse();
+    const pick = before.find((s) => isDone(s, skills)) ?? before[0];
+    return pick ? asCard(pick, course, "easier") : null;
+  }
+
+  function addSet(skills, card, set) {
+    const rec = skills[card.slug] ??= { path: card.path, title: card.title, course: card.course, sets: [] };
+    rec.sets = [...rec.sets, set].slice(-KEEP_SETS);
+  }
+
+  const newSession = (now) => ({ id: now, startedAt: now, lastAt: now, activeMs: 0, extraMin: 0, current: null, cards: [], queue: [], fails: {}, skipped: [] });
+
+  // Take in a finished set. Changes skills and session; returns "bad" (offer
+  // the step back now in the queue) or "good" (go straight on).
+  function finishSet({ courses, skills, session }, card, { right, total, at = Date.now(), ms = 0 }) {
+    addSet(skills, card, { at, right, total });
+    session.cards.push({ slug: card.slug, title: card.title, course: card.course, reason: card.reason, at, ms, right, total });
+    session.current = null;
+    if (session.queue[0]?.slug === card.slug) session.queue.shift();
+    if (!isBad({ right, total })) return "good";
+
+    const fails = session.fails[card.slug] = (session.fails[card.slug] ?? 0) + 1;
+    if (card.reason === "easier") {
+      // The step back was too hard as well: leave the skill it led up to for next time.
+      session.queue = [];
+    } else {
+      const easier = easierThan(card.slug, card.course, courses, skills);
+      const { set, main, ...again } = { ...card, reason: "return" };
+      // Missed twice in one sitting: a third go rarely helps, so it waits.
+      session.queue = [...(easier ? [easier] : []), ...(fails < 2 ? [again] : [])];
+    }
+    return "bad";
+  }
+
+  // It was slips, not the skill: straight back to it, without the step back.
+  function retryNow(session) {
+    session.queue = session.queue.filter((c) => c.reason === "return");
+  }
+
+  // Swap a card before starting it. Only a few: skipping freely makes people more bored, not less.
+  const canSwap = (session) => session.skipped.length < MAX_SKIPS && !session.current?.set?.answered;
+  function swap(session) {
+    const { slug } = session.current;
+    session.skipped.push(slug);
+    session.queue = session.queue.filter((c) => c.slug !== slug);
+    session.current = null;
+  }
+
+  // Close the session into the log. A set stopped partway counts as unfinished
+  // (its unanswered questions as not right), so the next session opens on it.
+  function endSession(state, now) {
+    const { session, skills, log } = state;
+    const cur = session.current, set = cur?.set;
+    const left = set?.answered ? { slug: cur.slug, title: cur.title, ...set } : null;
+    if (left) addSet(skills, cur, { at: now, right: set.right, total: set.total });
+    if (session.cards.length || left) {
+      const { startedAt, activeMs, cards } = session;
+      state.log = [...log, { startedAt, endedAt: now, activeMs, cards, left }].slice(-KEEP_LOG);
+    }
+    state.session = null;
+  }
+
+  // Practice done outside the feed, from the question history:
+  // [{ slug, path, title, startedAt, updatedAt, right, answered }].
+  function importHistory(skills, results) {
+    for (const r of [...results].sort((a, b) => a.startedAt - b.startedAt)) {
+      const at = parseSkillPath(r.path);
+      if (!at || !r.answered || r.startedAt <= (lastSet(skills, r.slug)?.at ?? 0)) continue;
+      addSet(skills, { slug: r.slug, path: r.path, title: r.title, course: at.course }, { at: r.updatedAt, right: r.right, total: Math.max(r.answered, SET_SIZE) });
+    }
+  }
+
+  const isBad = (set) => accuracy(set) < BAD;
+  const timeUp = (session, minutes) => session.activeMs >= (minutes + (session.extraMin ?? 0)) * 60e3;
+
+  // "3/4", "-0.5", "1 1/2", "12%", "1,200" as a number, or null.
+  function toNumber(text) {
+    const t = String(text).replace(/[\u2212\u2013]/g, "-").replace(/[\s\u200b]+/g, " ").replace(/,(?=\d{3}\b)/g, "").trim();
+    let m;
+    if (/^[-+]?(\d+\.?\d*|\.\d+)$/.test(t)) return +t;
+    if ((m = t.match(/^([-+]?[\d.]+) ?%$/))) return +m[1] / 100;
+    if ((m = t.match(/^([-+]?\d+) ?\/ ?(-?\d+)$/)) && +m[2]) return +m[1] / +m[2];
+    if ((m = t.match(/^(-?)(\d+) (\d+)\/(\d+)$/)) && +m[4]) return (m[1] ? -1 : 1) * (+m[2] + +m[3] / +m[4]);
+    return null;
+  }
+
+  // Name the mistake by comparing the wrong answer with the learner's own
+  // later right one. Null when the numbers don't say anything clear.
+  function diagnose(wrongText, rightText) {
+    const w = toNumber(wrongText), r = toNumber(rightText);
+    if (w === null || r === null || w === r) return null;
+    const same = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+    if (same(w, -r)) return "Right number, wrong sign";
+    if (r === 0 || w === 0) return null;
+    if (same(w * r, 1)) return "Upside down: you had the reciprocal";
+    const ten = Math.log10(Math.abs(w / r));
+    if (w / r > 0 && Math.abs(ten - Math.round(ten)) < 1e-9)
+      return `Decimal point is ${Math.abs(Math.round(ten))} place${Math.abs(Math.round(ten)) === 1 ? "" : "s"} off`;
+    if (Number.isInteger(w) && Number.isInteger(r)) {
+      const digits = (n) => [...String(Math.abs(n))].sort().join("");
+      if (Math.abs(w) > 9 && digits(w) === digits(r)) return "Digits swapped";
+      if (Math.abs(w - r) === 1) return "Off by one";
+    }
+    if (same(w, 2 * r) || same(2 * w, r)) return "Off by a factor of 2";
+    if (!(Number.isInteger(w) && Number.isInteger(r)) && Math.abs(w - r) / Math.abs(r) < 0.02) return "Very close: check the rounding";
+    return null;
+  }
+
+  // Is it working? From the finished sessions: how often a session ended right
+  // after a bad set against a good one, how often a badly missed skill was
+  // finished later, and first-try accuracy on skills last seen a week or more ago.
+  function stats(log) {
+    const count = (list, test) => ({ n: list.filter(test).length, of: list.length });
+    const cards = log.flatMap((s) => s.cards.map((c, i) => ({ ...c, last: i === s.cards.length - 1 && !s.left })));
+    const bad = cards.filter(isBad), good = cards.filter((c) => !isBad(c));
+    const review = cards.filter((c) => c.reason === "review");
+    return {
+      stopAfterBad: count(bad, (c) => c.last),
+      stopAfterGood: count(good, (c) => c.last),
+      recovered: count(bad, (c) => cards.some((d) => d.slug === c.slug && d.at > c.at && accuracy(d) >= GOOD)),
+      recall: { n: review.reduce((a, c) => a + c.right, 0), of: review.reduce((a, c) => a + c.total, 0) },
+    };
+  }
+
+  return { GOOD, LEVELS, parseSkillPath, accuracy, isBad, isDone, mergeCourse, unfinished, pickNext, newSession, finishSet, retryNow,
+    canSwap, swap, endSession, importHistory, timeUp, toNumber, diagnose, stats };
+})();
+
+if (typeof module !== "undefined") module.exports = KaFeedCore;

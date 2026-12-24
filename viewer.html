@@ -10,6 +10,7 @@
   body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
   header { background: #0a2a66; color: #fff; padding: 18px 32px; }
   header h1 { margin: 0; font-size: 20px; font-weight: 650; }
+  header { display: flex; align-items: baseline; gap: 24px; }
   header a { color: #cfe0ff; }
   main { max-width: 1040px; margin: 0 auto; padding: 24px 32px 64px; }
   h2 { font-size: 15px; color: var(--muted); font-weight: 600; margin: 28px 0 8px; }
@@ -63,7 +64,7 @@
 </style>
 </head>
 <body>
-<header><h1>Question history</h1></header>
+<header><h1>Question history</h1><a href="feed.html">Problem feed</a></header>
 <main id="main"></main>
 <script src="history-db.js"></script>
 <script src="viewer.js"></script>

@@ -1,0 +1,172 @@
+// node --test
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const F = require("../feed-core.js");
+
+const DAY = 864e5, NOW = 1.8e12;
+const skill = (slug, unit, level = 0) => ({ slug, unit, level, title: slug, path: `/math/c/${unit}/l/e/${slug}` });
+const course = (id, skills, extra = {}) => ({ id, title: id, path: id, on: true, seenAt: NOW - 30 * DAY, skills, ...extra });
+const session = (extra = {}) => ({ ...F.newSession(NOW), ...extra });
+const done = (at, right = 4, total = 4) => ({ sets: [{ at, right, total }] });
+const setup = () => ({ courses: { m: course("m", [skill("a", "u1"), skill("b", "u1"), skill("c", "u1"), skill("d", "u2"), skill("e", "u3")]) }, skills: {}, session: session() });
+const NEVER = () => 0.99, REVIEW = () => 0.05, WILD = () => 0.2;
+
+test("skill paths", () => {
+  assert.deepEqual(F.parseSkillPath("/math/ap-statistics/x:unit/x:lesson/e/p-values?x=1"), { course: "/math/ap-statistics", unit: "x:unit", slug: "p-values" });
+  assert.equal(F.parseSkillPath("/math/algebra"), null);
+});
+
+test("a new learner starts at the first skill, then moves along the course", () => {
+  const s = setup();
+  assert.deepEqual([F.pickNext({ ...s, random: NEVER }).slug, F.pickNext({ ...s, random: NEVER }).reason], ["a", "new"]);
+  F.finishSet(s, F.pickNext({ ...s, random: NEVER }), { right: 4, total: 4, at: NOW });
+  assert.equal(F.pickNext({ ...s, random: NEVER }).slug, "b");
+});
+
+test("a session opens on the skill left unfinished last", () => {
+  const s = setup();
+  s.skills = { a: done(NOW - 3 * DAY, 1), c: done(NOW - DAY, 2), b: done(NOW - DAY / 2) };
+  const card = F.pickNext({ ...s, random: NEVER });
+  assert.deepEqual([card.slug, card.reason], ["c", "unfinished"]);
+});
+
+test("a bad set brings an easier skill, then the missed one again", () => {
+  const s = setup();
+  s.skills = { a: done(NOW - DAY) };
+  const c = { ...s.courses.m.skills[2], course: "m", reason: "new" };
+  assert.equal(F.finishSet(s, c, { right: 1, total: 4, at: NOW }), "bad");
+  assert.deepEqual(s.session.queue.map((x) => [x.slug, x.reason]), [["a", "easier"], ["c", "return"]]);
+  F.finishSet(s, F.pickNext(s), { right: 4, total: 4, at: NOW + 1 });
+  assert.equal(F.pickNext(s).slug, "c");
+  // Missed again: no third go today, but it opens the next session.
+  F.finishSet(s, F.pickNext(s), { right: 2, total: 4, at: NOW + 2 });
+  assert.deepEqual(s.session.queue.map((x) => x.reason), ["easier"]);
+  assert.equal(F.pickNext({ ...s, session: session() }).slug, "c");
+});
+
+test("missing the easier one too leaves the hard one for next time", () => {
+  const s = setup();
+  F.finishSet(s, { ...s.courses.m.skills[1], course: "m", reason: "new" }, { right: 0, total: 4, at: NOW });
+  F.finishSet(s, F.pickNext(s), { right: 1, total: 4, at: NOW + 1 });
+  assert.deepEqual(s.session.queue, []);
+});
+
+test("3 of 4 goes on without a step back but stays unfinished", () => {
+  const s = setup();
+  assert.equal(F.finishSet(s, { ...s.courses.m.skills[0], course: "m", reason: "new" }, { right: 3, total: 4, at: NOW }), "good");
+  assert.deepEqual(F.unfinished(s.courses, s.skills).map((c) => c.slug), ["a"]);
+});
+
+test("first skill of a unit has no step back: straight to another go", () => {
+  const s = setup();
+  F.finishSet(s, { ...s.courses.m.skills[3], course: "m", reason: "new" }, { right: 0, total: 4, at: NOW });
+  assert.deepEqual(s.session.queue.map((x) => x.reason), ["return"]);
+});
+
+test("reviews wait a week; wildcards come from a later unit", () => {
+  const s = setup();
+  s.skills = { a: done(NOW - 8 * DAY), b: done(NOW - 2 * DAY) };
+  s.session.cards = [{ slug: "z", course: "m" }];
+  assert.deepEqual([F.pickNext({ ...s, now: NOW, random: REVIEW }).slug, F.pickNext({ ...s, now: NOW, random: REVIEW }).reason], ["a", "review"]);
+  const wild = F.pickNext({ ...s, now: NOW, random: WILD });
+  assert.equal(wild.reason, "wildcard");
+  assert.ok(["d", "e"].includes(wild.slug));
+});
+
+test("the first card is never a review or a surprise", () => {
+  const s = setup();
+  s.skills = { a: done(NOW - 8 * DAY) };
+  for (const random of [REVIEW, WILD, NEVER]) assert.equal(F.pickNext({ ...s, now: NOW, random }).slug, "b");
+});
+
+test("a level from the course page counts until a newer set, and a newer level counts over that", () => {
+  const s = setup();
+  const seen = (level) => ({ id: "m", title: "m", path: "/m", skills: [skill("a", "u1", level), skill("b", "u1")] });
+  const next = () => F.pickNext({ ...s, random: NEVER }).slug;
+  s.courses.m = F.mergeCourse(undefined, seen(3), NOW);
+  assert.equal(next(), "b");
+  s.skills = { a: done(NOW + 1, 1) };
+  assert.equal(next(), "a");
+  s.courses.m = F.mergeCourse(s.courses.m, seen(3), NOW + 2); // same level as before: says nothing new
+  assert.equal(next(), "a");
+  s.skills = { a: done(NOW + 3, 4) };
+  s.courses.m = F.mergeCourse(s.courses.m, seen(2), NOW + 4); // a quiz went badly since
+  assert.equal(next(), "a");
+  s.courses.m = { ...s.courses.m, on: false };
+  assert.equal(F.mergeCourse(s.courses.m, seen(2), NOW + 5).on, false);
+});
+
+test("signed out, every level reads as not started: finished sets still count", () => {
+  const s = setup();
+  s.skills = { a: done(NOW) };
+  s.courses.m = F.mergeCourse(s.courses.m, s.courses.m, NOW + 1);
+  assert.equal(F.pickNext({ ...s, random: NEVER }).slug, "b");
+});
+
+test("stopping partway leaves the skill to open the next session; an untouched card leaves nothing", () => {
+  const s = { ...setup(), log: [] };
+  const c = { ...s.courses.m.skills[2], course: "m", reason: "new" };
+  s.session.current = { ...c, set: { right: 1, answered: 2, total: 4 } };
+  F.endSession(s, NOW);
+  assert.equal(s.session, null);
+  assert.deepEqual([s.log.length, s.log[0].left.slug], [1, "c"]);
+  assert.equal(F.pickNext({ ...s, session: session(), random: NEVER }).slug, "c");
+  s.session = session({ current: { ...c, set: { right: 0, answered: 0, total: 4 } } });
+  F.endSession(s, NOW);
+  assert.equal(s.log.length, 1);
+});
+
+test("slips go straight back to the skill; swaps run out", () => {
+  const s = setup();
+  F.finishSet(s, { ...s.courses.m.skills[2], course: "m", reason: "new" }, { right: 1, total: 4, at: NOW });
+  F.retryNow(s.session);
+  assert.deepEqual(s.session.queue.map((c) => c.slug), ["c"]);
+  s.session.queue = [];
+  for (const slug of ["d", "e", "a"]) {
+    s.session.current = F.pickNext({ ...s, random: NEVER });
+    assert.ok(F.canSwap(s.session));
+    assert.equal(s.session.current.slug, slug);
+    F.swap(s.session);
+  }
+  s.session.current = F.pickNext({ ...s, random: NEVER });
+  assert.equal(F.canSwap(s.session), false);
+});
+
+test("practice outside the feed counts, once", () => {
+  const s = setup(), path = "/math/c/u1/l/e/b";
+  const r = { slug: "b", path, title: "B", startedAt: NOW - 9, updatedAt: NOW - 5, right: 2, answered: 2 };
+  F.importHistory(s.skills, [r, { ...r, slug: "short", path: "/e/short" }]);
+  F.importHistory(s.skills, [r]);
+  assert.deepEqual(s.skills, { b: { path, title: "B", course: "/math/c", sets: [{ at: NOW - 5, right: 2, total: 4 }] } });
+  assert.equal(F.pickNext({ ...s, random: NEVER }).slug, "b");
+});
+
+test("courses take turns, courses turned off stay out, and no skill repeats", () => {
+  const s = setup();
+  s.courses.n = course("n", [skill("x", "u1"), skill("y", "u1")]);
+  s.courses.off = course("off", [skill("q", "u1")], { on: false });
+  const got = [];
+  for (let i = 0; i < 7; i++) { const c = F.pickNext({ ...s, random: NEVER }); got.push(c.slug); F.finishSet(s, c, { right: 4, total: 4, at: NOW + i }); }
+  assert.equal(new Set(got).size, 7);
+  assert.notEqual(got[0] < "f", got[1] < "f");
+  assert.ok(!got.includes("q"));
+  assert.equal(F.pickNext({ ...s, random: NEVER }), null);
+});
+
+test("numbers and mistakes", () => {
+  assert.deepEqual(["\u22125", "3/4", "1 1/2", "-1 1/2", "12%", "1,200", ".5", "x+1", ""].map(F.toNumber), [-5, 0.75, 1.5, -1.5, 0.12, 1200, 0.5, null, null]);
+  const cases = { "-14|14": /sign/, "4/3|3/4": /reciprocal/, "0.12|12": /2 places/, "1.5|15": /1 place off/, "31|13": /swapped/, "13|14": /one/, "28|14": /factor of 2/, "0.333|0.3333": /rounding/ };
+  for (const [k, re] of Object.entries(cases)) assert.match(F.diagnose(...k.split("|")), re, k);
+  for (const k of ["22|14", "x|14", "14|14", "0|5"]) assert.equal(F.diagnose(...k.split("|")), null, k);
+});
+
+test("stats", () => {
+  const c = (slug, right, at, reason = "new") => ({ slug, right, total: 4, at, reason });
+  const s = F.stats([{ cards: [c("a", 4, 1), c("b", 1, 2)] }, { cards: [c("b", 4, 3), c("a", 3, 4, "review")] }, { cards: [] }]);
+  assert.deepEqual(s, { stopAfterBad: { n: 1, of: 1 }, stopAfterGood: { n: 1, of: 3 }, recovered: { n: 1, of: 1 }, recall: { n: 3, of: 4 } });
+});
+
+test("time is up at the target plus any extra", () => {
+  assert.equal(F.timeUp(session({ activeMs: 10 * 60e3 }), 10), true);
+  assert.equal(F.timeUp(session({ activeMs: 10 * 60e3, extraMin: 5 }), 10), false);
+});

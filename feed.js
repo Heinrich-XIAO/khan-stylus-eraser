@@ -1,0 +1,460 @@
+// The problem feed: one set of problems after another on Khan Academy's own
+// exercise pages, so mastery, the scratchpad, focus mode and the question
+// history all work as usual. feed-core.js decides what comes next; this drives
+// the page and shows the bar on top and the sheet between sets. feed.html has
+// the settings and results.
+(() => {
+  if (window !== window.top || location.hostname !== "www.khanacademy.org" || !chrome.storage?.local) return;
+  const Core = KaFeedCore;
+  const log = (...a) => localStorage.getItem("kaStylusEraserDebug") === "1" && console.log("[ka-feed]", ...a);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const visible = (el) => el.getClientRects().length > 0;
+  const find = (sel, test = () => true) => [...document.querySelectorAll(sel)].find((el) => visible(el) && test(el));
+  const slugHere = () => location.pathname.match(/\/e\/([^/?#]+)/)?.[1];
+
+  // ---- State, shared with feed.html through chrome.storage ----
+
+  const state = { courses: {}, skills: {}, session: null, log: [], minutes: 10 };
+  const KEYS = Object.keys(state);
+  const ME = crypto.randomUUID(); // this tab, in the session it saves
+  function save(...keys) {
+    if (state.session) state.session.by = ME;
+    return chrome.storage.local.set(Object.fromEntries(keys.map((k) => [k, state[k]])));
+  }
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (kaLifetime.aborted || area !== "local") return;
+    for (const k of KEYS) {
+      // What this tab saved comes back as a copy, maybe an older one by then.
+      if (!changes[k] || (k === "session" && changes[k].newValue?.by === ME)) continue;
+      state[k] = changes[k].newValue ?? (k === "session" ? null : state[k]);
+    }
+    if (changes.session || changes.minutes) render();
+  });
+
+  // ---- Going to another page without a reload ----
+
+  // Khan Academy's router takes a popstate for a link followed. It keeps the
+  // page (and its fullscreen), and takes well under a second against several
+  // for a load. recorder.js hears about it through the events, and focus mode
+  // stays on when another question is coming.
+  const leaving = (coming) => document.dispatchEvent(new CustomEvent("ka-stylus-eraser:leave", { detail: { coming } }));
+  async function route(path, { coming = false, arrived, ms = 15000 }) {
+    const old = question();
+    leaving(coming);
+    history.pushState(null, "", path);
+    dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    // Khan Academy shows the old question a little longer.
+    const found = await until(() => !old?.isConnected && arrived(), ms);
+    document.dispatchEvent(new Event("ka-stylus-eraser:arrived"));
+    return found;
+  }
+
+  async function until(test, ms) {
+    for (const end = Date.now() + ms; Date.now() < end && !kaLifetime.aborted; await sleep(60)) {
+      const found = test();
+      if (found) return found;
+    }
+    return null;
+  }
+
+  const question = () => find(".perseus-renderer");
+  const checkButton = () => find('[data-testid="exercise-check-answer"]');
+
+  const label = (el) => el?.textContent.trim() ?? "";
+  // Exercises this page has shown. Khan Academy keeps their old set in memory
+  // and rejects answers to it, so going back to one takes a page load, as its
+  // own Try again does.
+  const opened = new Set();
+
+  let moving = false; // between two exercises: the page still shows the old one
+  async function open(card) {
+    moving = true;
+    render();
+    const ready = () => {
+      find("button, a", (el) => /^let['’]s go!?$/i.test(label(el)))?.click();
+      const set = question() && checkButton() && readSet();
+      return slugHere() === card.slug && set && set.answered < set.total;
+    };
+    // End the set the way Khan Academy does, on its summary.
+    const summary = nextButton();
+    if (/summary/i.test(label(summary))) {
+      leaving(true); // or focus mode takes the summary for the end
+      summary.click();
+      await sleep(150);
+    }
+    const there = !opened.has(card.slug) && await route(card.path, { coming: true, arrived: ready });
+    if (kaLifetime.aborted) return;
+    if (!there) { leaving(true); location.assign(card.path); return; }
+    moving = false;
+    document.querySelector(".bibliotron-exercise")?.parentElement.scrollTo(0, 0);
+    watchSet();
+    render();
+  }
+
+  // ---- The set on the page ----
+
+  // The row of dots: a question's first try decides its dot.
+  function readSet() {
+    const dots = new Map();
+    for (const el of document.querySelectorAll('[data-testid^="exercise-progress-"]')) {
+      const m = el.getAttribute("data-testid").match(/^exercise-progress-(\d+)-([a-z]+)/);
+      if (m) dots.set(m[1], m[2]);
+    }
+    if (!dots.size) return null;
+    const all = [...dots.values()];
+    return { right: all.filter((s) => s === "correct").length, answered: all.filter((s) => s !== "incomplete").length, total: all.length };
+  }
+
+  const onCard = () => !moving && state.session?.current && state.session.current.slug === slugHere();
+  const nextButton = () => find('[data-testid*="next-question"], [data-testid*="show-summary"]');
+
+  let cardMs = 0; // active time on this card
+  function watchSet() {
+    if (!onCard() || sheet) return;
+    const cur = state.session.current, shown = readSet();
+    if (!shown) return;
+    // After a set with one miss comes a bonus question, a set of its own on the
+    // page. Right, it still makes the skill proficient: it counts with the set.
+    if (shown.total === 1 && cur.set?.total > 1 && !cur.main) cur.main = cur.set;
+    const set = cur.main ? { right: cur.main.right + shown.right, answered: cur.main.answered + shown.answered, total: cur.main.total + 1 } : shown;
+    if (JSON.stringify(set) !== JSON.stringify(cur.set)) { cur.set = set; save("session"); render(); }
+    // Done once the last question is right too, not at its first miss.
+    const next = nextButton();
+    if (set.answered === set.total && next && !/bonus|next question/i.test(label(next))) finish(cur, set);
+  }
+
+  function finish(card, set) {
+    const result = Core.finishSet(state, card, { ...set, ms: cardMs });
+    cardMs = 0;
+    state.session.lastAt = Date.now();
+    save("session", "skills");
+    log("finished", card.slug, set, result);
+    showSheet(result === "bad" ? "bad" : Core.timeUp(state.session, state.minutes) ? "end" : "good", card, set);
+  }
+
+  // ---- Naming mistakes ----
+
+  // Compare each wrong answer with the right one that follows it.
+  let entered = "", wrong = "", mistakes = [];
+  const answerNow = () => {
+    const fields = [...document.querySelectorAll('.perseus-renderer input:not([type="radio"], [type="checkbox"]), .perseus-renderer .mq-editable-field .mq-root-block')].filter(visible);
+    return fields.length === 1 ? fields[0].value ?? fields[0].textContent : "";
+  };
+  addEventListener("click", (e) => {
+    if (onCard() && e.target instanceof Element && e.target.closest('[data-testid="exercise-check-answer"]')) entered = answerNow() || entered;
+  }, { capture: true, signal: kaLifetime });
+  document.addEventListener("ka-stylus-eraser:graded", ({ detail }) => {
+    if (!onCard()) return;
+    if (detail === "incorrect") { wrong ||= entered; return; }
+    const name = wrong && Core.diagnose(wrong, entered);
+    wrong = "";
+    if (!name) return;
+    mistakes.push(name);
+    note(name);
+    render();
+  }, { signal: kaLifetime });
+
+  // ---- Time ----
+
+  const IDLE_MS = 2 * 60e3, TICK_MS = 5000;
+  let lastInput = Date.now(), ticks = 0;
+  for (const t of ["pointerdown", "pointermove", "keydown"]) addEventListener(t, () => { lastInput = Date.now(); }, { capture: true, passive: true, signal: kaLifetime });
+  const timer = setInterval(() => {
+    if (!onCard() || sheet || document.hidden || Date.now() - lastInput > IDLE_MS) return;
+    state.session.activeMs += TICK_MS;
+    cardMs += TICK_MS;
+    state.session.lastAt = Date.now();
+    if (++ticks % 3 === 0) save("session");
+    render();
+  }, TICK_MS);
+
+  // ---- Courses ----
+
+  // The skills of the course on this page, in order, with the levels shown for
+  // them. A level is told by the word after the skill's name ("...: familiar"),
+  // there once anything is practised, or by the legend's icon with the same look.
+  function readCourse() {
+    const items = [...document.querySelectorAll('[data-testid="m8z-skill-item"]')];
+    const id = location.pathname.match(/^\/[^/]+\/[^/]+/)?.[0];
+    if (!items.length || !id) return null;
+    const icon = (el) => el?.getAttribute("class")?.split(" ")[0];
+    const legend = new Map([...document.querySelectorAll('main div[role="img"][aria-labelledby]')].map((el) =>
+      [icon(el), Core.LEVELS.indexOf(document.getElementById(el.getAttribute("aria-labelledby"))?.textContent.trim().toLowerCase())]).filter(([, l]) => l >= 0));
+    const skills = new Map();
+    for (const item of items) {
+      const a = item.querySelector('a[href*="/e/"]');
+      const path = a && new URL(a.href).pathname, at = path && Core.parseSkillPath(path);
+      if (!at || at.course !== id || skills.has(at.slug)) continue;
+      const [, title, word] = (a.querySelector("span")?.textContent.trim() || at.slug).match(/^(.*?)(?::\s*(mastered|proficient|familiar|unfamiliar|attempted|not started).*)?$/is);
+      const said = Core.LEVELS.indexOf(word?.toLowerCase());
+      const level = said >= 0 ? said : [...item.querySelectorAll("div")].map((el) => legend.get(icon(el))).find((l) => l !== undefined) ?? 0;
+      skills.set(at.slug, { slug: at.slug, path, title, unit: at.unit, level });
+    }
+    if (!skills.size) return null;
+    const title = document.title.split("|")[0].trim() || id;
+    return { id, path: id, title, skills: [...skills.values()] };
+  }
+
+  // Keep a feed course's skills and levels up to date whenever its page shows.
+  let readFrom = "";
+  function refreshCourse() {
+    const id = location.pathname;
+    if (!state.courses[id]) return;
+    const seen = readCourse(), key = JSON.stringify(seen);
+    if (!seen || key === readFrom) return;
+    readFrom = key;
+    state.courses[id] = Core.mergeCourse(state.courses[id], seen, Date.now());
+    save("courses");
+  }
+
+  async function addCourse(id) {
+    const seen = location.pathname === id ? readCourse() : await route(id, { arrived: readCourse, ms: 12000 });
+    if (seen) state.courses[id] = Core.mergeCourse(state.courses[id], seen, Date.now());
+    return seen;
+  }
+
+  // ---- The session ----
+
+  const STALE_MS = 30 * 60e3; // left alone this long, a session is over
+  const closeStale = () => {
+    if (state.session && Date.now() - state.session.lastAt > STALE_MS) { Core.endSession(state, state.session.lastAt); save("session", "skills", "log"); }
+  };
+
+  async function start() {
+    closeStale();
+    if (state.session) return state.session.current ? open(state.session.current) : next();
+    busy = true; render();
+    const results = await chrome.runtime.sendMessage({ type: "history:results" }).catch(() => null);
+    if (Array.isArray(results)) Core.importHistory(state.skills, results);
+    // On a course page, that course; else the one practised last.
+    const here = readCourse()?.id;
+    const known = Object.values(state.courses).some((c) => c.on);
+    const last = Object.values(state.skills).sort((a, b) => b.sets.at(-1).at - a.sets.at(-1).at)[0]?.course;
+    if (here) { await addCourse(here); state.courses[here].on = true; }
+    else if (!known && last) await addCourse(last);
+    busy = false;
+    if (!Object.values(state.courses).some((c) => c.on)) return showSheet("empty");
+    state.session = Core.newSession(Date.now());
+    save("courses", "skills", "session");
+    next();
+  }
+
+  function next(card = Core.pickNext(state)) {
+    closeSheet();
+    mistakes = []; wrong = ""; cardMs = 0;
+    if (!card) return showSheet("end");
+    state.session.current = { ...card, set: null };
+    state.session.lastAt = Date.now();
+    save("session");
+    log("next", card);
+    return open(state.session.current);
+  }
+
+  function end() {
+    const course = state.session.current?.course ?? state.session.cards.at(-1)?.course;
+    Core.endSession(state, Date.now());
+    save("session", "skills", "log");
+    closeSheet();
+    // The course page: a clear stop, and it brings the new levels.
+    if (course) route(course, { arrived: readCourse });
+    render();
+  }
+
+  // ---- What shows on the page ----
+
+  const host = document.createElement("div");
+  host.setAttribute("data-ka-feed", "");
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = `<style>
+    :host { all: initial; position: fixed; inset: 0; z-index: 2147483646; pointer-events: none; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #21242c; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    button { font: 600 15px/1.2 inherit; font-family: inherit; cursor: pointer; border: 0; background: none; color: #1865f2; border-radius: 8px; }
+    button:focus-visible { outline: 2px solid #1865f2; outline-offset: 2px; }
+    .bar { pointer-events: auto; position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: min(760px, calc(100vw - 32px));
+      height: 40px; padding: 0 8px 0 14px; background: #fff; border: 1px solid #e3e5ea; border-radius: 20px; box-shadow: 0 2px 10px rgba(10, 42, 102, .12); white-space: nowrap; overflow: hidden; }
+    .bar .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+    .bar .left { color: #5f6368; font-size: 13px; font-variant-numeric: tabular-nums; }
+    .bar button { font-size: 13px; padding: 7px 10px; color: #5f6368; }
+    .bar button:hover { color: #21242c; background: #f1f2f5; }
+    .time { position: absolute; left: 0; bottom: 0; height: 3px; background: #1865f2; transition: width .4s; }
+    .tag { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 10px; background: #e8effd; color: #0a4fc4; white-space: nowrap; }
+    .tag.unfinished, .tag.return { background: #fdf0dc; color: #8a5200; }
+    .tag.easier, .tag.review { background: #e3f4e8; color: #1f7a3d; }
+    .tag.wildcard { background: #efe6fb; color: #6a3bb5; }
+    .note { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); padding: 7px 14px; border-radius: 16px; background: #21242c; color: #fff; font-size: 14px; white-space: nowrap; }
+    .sheet { pointer-events: auto; position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #e3e5ea; box-shadow: 0 -6px 24px rgba(10, 42, 102, .14); animation: up .18s ease-out; }
+    .sheet .in { max-width: 1040px; margin: 0 auto; padding: 20px 24px; display: flex; gap: 24px; align-items: flex-end; flex-wrap: wrap; }
+    .sheet .say { flex: 1 1 380px; }
+    .sheet h2 { margin: 0 0 4px; font-size: 20px; line-height: 1.3; }
+    .sheet p { margin: 4px 0 0; }
+    .sheet .do { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+    .sheet .do button { padding: 13px 16px; }
+    .sheet .do button:hover { background: #f1f5fe; }
+    .sheet .do .quiet { color: #5f6368; }
+    .sheet .do [data-primary], .launch { background: #1865f2; color: #fff; }
+    .sheet .do [data-primary] { padding: 13px 22px; }
+    .sheet .do [data-primary]:hover, .launch:hover { background: #0f52cc; }
+    .launch { pointer-events: auto; position: absolute; right: 16px; bottom: 24px; padding: 13px 20px; border-radius: 24px; box-shadow: 0 2px 10px rgba(0, 0, 0, .22); }
+    @keyframes up { from { transform: translateY(100%); } }
+    @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } .time { transition: none; } }
+  </style>
+  <div class="bar" hidden><span class="tag"></span><span class="title"></span><span class="left"></span><button class="swap" type="button">Swap</button><button class="stop" type="button">Stop</button><span class="time"></span></div>
+  <div class="note" role="status" hidden></div>
+  <section class="sheet" aria-label="Problem feed" hidden><div class="in"><div class="say"></div><div class="do"></div></div></section>
+  <button class="launch" type="button" hidden></button>`;
+  const $ = (sel) => root.querySelector(sel);
+  const TAGS = { unfinished: "Unfinished", return: "Back to this", new: "New", review: "Review", wildcard: "Something different", easier: "Easier first" };
+  const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
+  const tagged = (card) => el("p", {}, el("span", { className: `tag ${card.reason}`, textContent: TAGS[card.reason] }), ` ${card.title}`);
+
+  let busy = false, sheet = null, noteTimer = 0;
+
+  function note(text) {
+    $(".note").textContent = text;
+    $(".note").hidden = false;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => { $(".note").hidden = true; }, 4000);
+  }
+
+  // Pages where starting makes sense: not in the middle of an exercise, a
+  // video or an account form.
+  const launchable = () => !slugHere() && !/^\/(login|signup|settings|donate)\b|\/[va]\//.test(location.pathname);
+
+  function render() {
+    if (kaLifetime.aborted) return;
+    if (!host.isConnected) document.body.append(host);
+    const { session } = state;
+    const cur = session?.current;
+    const bar = onCard() || (moving && cur);
+    $(".bar").hidden = !bar || !!sheet;
+    if (bar) {
+      const goal = (state.minutes + session.extraMin) * 60e3, left = Math.ceil((goal - session.activeMs) / 60e3);
+      $(".bar .tag").className = `tag ${cur.reason}`;
+      $(".bar .tag").textContent = TAGS[cur.reason];
+      $(".bar .title").textContent = cur.title;
+      $(".bar .left").textContent = moving ? "Loading…" : left > 0 ? `${left} min left` : "last set";
+      $(".time").style.width = `${Math.min(100, (100 * session.activeMs) / goal)}%`;
+      $(".swap").hidden = moving || !Core.canSwap(session);
+    }
+    $(".launch").hidden = !!sheet || moving || bar || !(session ? true : launchable());
+    $(".launch").disabled = busy;
+    $(".launch").textContent = busy ? "Finding your next problem…" : session ? "Continue the feed" : "Start the problem feed";
+  }
+
+  const list = (titles) => titles.length < 2 ? titles.join("") : `${titles.slice(0, -1).join(", ")} and ${titles.at(-1)}`;
+
+  // kind: "good" or "bad" after a set, "end" at the end or on Stop, "empty"
+  // with no course to take problems from.
+  function showSheet(kind, card, set) {
+    sheet = kind;
+    $(".note").hidden = true;
+    const { session } = state;
+    const say = [], actions = []; // actions: [label, run], the first one primary
+    const stop = ["Stop here", () => showSheet("end")];
+    if (kind === "good") {
+      const upNext = Core.pickNext(state);
+      say.push(el("h2", { textContent: `${set.right} of ${set.total}. ${Core.accuracy(set) >= Core.GOOD ? "You can do this one." : "Close: it comes back next time."}` }));
+      if (upNext) say.push(tagged(upNext));
+      actions.push(upNext ? ["Next", () => next(upNext)] : ["Finish", () => showSheet("end")]);
+      if (upNext) actions.push(stop);
+    } else if (kind === "bad") {
+      const over = Core.timeUp(session, state.minutes);
+      const [first] = session.queue, easier = first?.reason === "easier" ? first : null;
+      const again = session.queue.find((c) => c.reason === "return");
+      const slips = mistakes.length * 2 >= set.total - set.right && mistakes.length > 0;
+      say.push(el("h2", { textContent: `${set.right} of ${set.total} on ${card.title}` }));
+      if (mistakes.length) say.push(el("p", { textContent: `What went wrong: ${list([...new Set(mistakes)].map((m) => m[0].toLowerCase() + m.slice(1)))}.` }));
+      say.push(el("p", { textContent: again && !over ? (easier ? "Take one easier skill first, then come back to it." : "Give it one more go.")
+        : `${over ? "Time's up." : "That's enough of it for today."} It's saved as your first problem next time.` }));
+      if (easier) actions.push([over ? "Finish on an easier one" : "Easier one first", () => next()]);
+      if (again && !over) actions[slips ? "unshift" : "push"]([easier ? "Just slips: try again" : "Try again", () => { Core.retryNow(session); next(); }]);
+      if (!actions.length && !over) actions.push(["Next", () => next()]);
+      actions.push(stop);
+    } else if (kind === "end") {
+      const over = Core.timeUp(session, state.minutes);
+      const last = new Map(session.cards.map((c) => [c.title, c]));
+      const good = [...last.values()].filter((c) => Core.accuracy(c) >= Core.GOOD).map((c) => c.title);
+      const open = [...last.values()].filter((c) => Core.accuracy(c) < Core.GOOD).map((c) => c.title);
+      const cur = session.current;
+      if (cur?.set?.answered) open.push(cur.title);
+      const mins = Math.round(session.activeMs / 60e3);
+      const upNext = !session.current && Core.pickNext(state);
+      say.push(el("h2", { textContent: !session.current && !upNext ? "That's every problem for now." : over ? `${mins} minutes. Done for today.` : mins ? `Stop after ${mins} minute${mins === 1 ? "" : "s"}?` : "Stop here?" }));
+      if (good.length) say.push(el("p", { textContent: `You can now do ${list(good)}.` }));
+      if (open.length) say.push(el("p", { textContent: `Still open: ${list(open)}. ${open.length === 1 ? "It comes" : "They come"} first next time.` }));
+      actions.push(["Done", end]);
+      if (session.current) actions.push(["Keep going", closeSheet]);
+      else if (upNext) actions.push(over ? ["5 more minutes", () => { session.extraMin += 5; next(); }] : ["Keep going", () => next()]);
+    } else {
+      say.push(el("h2", { textContent: "Pick a course first" }),
+        el("p", { textContent: "Open the page of a course you're studying, then start the feed there." }));
+      actions.push(["OK", closeSheet]);
+    }
+    $(".say").replaceChildren(...say);
+    // The primary button sits at the right end, where Khan Academy's own is.
+    const buttons = actions.map(([label, run], i) => {
+      const b = el("button", { type: "button", textContent: label, className: label === stop[0] ? "quiet" : "" });
+      if (!i) b.setAttribute("data-primary", "");
+      b.addEventListener("click", run);
+      return b;
+    });
+    $(".do").replaceChildren(...buttons.reverse());
+    $(".sheet").hidden = false;
+    render();
+    liftPopover();
+    $("[data-primary]").focus({ preventScroll: true });
+  }
+
+  // Khan Academy's popover on the last answer, with its step-by-step solution,
+  // sits where its own, lower bar ends: keep it clear of the sheet.
+  function liftPopover() {
+    const box = find('[data-testid="popover-close-btn"]')?.closest('[style*="transform"], [style*="top:"]');
+    if (!sheet || !box) return;
+    box.style.translate = "";
+    // The sheet's place once it has slid in.
+    const over = box.getBoundingClientRect().bottom + 8 - (innerHeight - $(".sheet").offsetHeight);
+    if (over > 0) box.style.translate = `0 ${-over}px`;
+  }
+
+  function closeSheet() {
+    sheet = null;
+    $(".sheet").hidden = true;
+    // Or Enter would press the feed's last button again instead of Check.
+    root.activeElement?.blur();
+    render();
+  }
+
+  $(".launch").addEventListener("click", start);
+  $(".stop").addEventListener("click", () => showSheet("end"));
+  $(".swap").addEventListener("click", () => { Core.swap(state.session); next(); });
+  // Holding Enter on the last Check must not run on through the sheet.
+  host.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.repeat) e.preventDefault(); });
+  // Typing in the feed isn't an answer, nor a page shortcut.
+  for (const t of ["keydown", "keyup", "keypress"]) host.addEventListener(t, (e) => e.stopPropagation());
+
+  // ---- Start up ----
+
+  chrome.storage.local.get(KEYS).then(async (stored) => {
+    if (kaLifetime.aborted) return;
+    Object.assign(state, stored);
+    closeStale();
+    let queued = false;
+    const watch = () => {
+      queued = false;
+      if (kaLifetime.aborted) return;
+      if (!moving && question()) opened.add(slugHere());
+      watchSet();
+      refreshCourse();
+      render();
+      liftPopover();
+    };
+    // Loaded on the card (from feed.html, or a reload partway): start it.
+    if (onCard()) until(() => { find("button, a", (el) => /^let['’]s go!?$/i.test(label(el)))?.click(); return checkButton(); }, 15000);
+    watch();
+    kaObserve(() => { if (!queued) { queued = true; setTimeout(watch, 150); } });
+    if (location.hash === "#ka-feed") { history.replaceState(history.state, "", location.pathname + location.search); start(); }
+  });
+
+  kaLifetime.addEventListener("abort", () => { clearInterval(timer); clearTimeout(noteTimer); host.remove(); });
+})();

@@ -10,6 +10,21 @@ While you're answering practice questions, focus mode is on: the left content li
 
 The tablet's **bottom express key** presses the exercise's confirm button (Check, Next question, Try again, ...), and so does **Enter** on the keyboard. The **top express key** opens or closes the scratchpad, and the **second express key** turns focus mode on or off (on, it makes the whole window fullscreen, since a key press can't make the page fullscreen). macOS ignores the tablet's four express keys, so a small native helper (`native/tablet_buttons.swift`) reads them over HID and passes each press to the extension through native messaging.
 
+## Problem feed
+
+One set of problems after another, picked for you, that stops by itself after 10 minutes. Press **Start the problem feed** on a course's page, or anywhere on Khan Academy once it knows your courses. Everything happens on the normal exercise pages, so mastery, the scratchpad, focus mode, the express keys and the question history work as usual. A bar on top shows what this set is and the time left.
+
+- **What comes next:** the skill you left unfinished last time, then the next one in your course. After that, some sets are a **review** of a skill you haven't touched for a week, or **something different** from a later unit. **Swap** skips a set you haven't started, up to three times a session.
+- **After a set under 70%:** it offers one easier skill from the same unit, then the missed one again. If the misses were slips, go straight back to it instead. Missed twice, it waits and opens the next session.
+- **Naming mistakes:** when you correct a wrong number, the feed compares the two and says what happened if it's clear: wrong sign, decimal point off, upside down, digits swapped, off by one, a factor of 2, or rounding.
+- **At the end:** it lists what you can now do and what's still open.
+
+Between two sets, the bottom express key and Enter press the feed's main button. The next skill opens without a page load, so fullscreen stays; going back to a skill you've already opened loads the page.
+
+The **Problem feed** page (linked from the question history) has the courses, the length, and whether it's working: how often you stop right after a bad set, how many of those you put right later, and how much you remember a week on. All of it stays in the browser.
+
+`feed-core.js` holds the decisions and has tests: `node --test`.
+
 ## Question history
 
 Every question you answer is kept, as it looked when you answered it: the question, your answer, whether each try was right or wrong, and your scratchpad drawing on top. On your [progress page](https://www.khanacademy.org/profile/me/progress), activity rows that have recorded questions get a **Questions** button that opens that practice. If you practised the exercise more than once that day, the row gets one button per practice, labelled with its start time. Click the extension's toolbar icon to see every recorded session.

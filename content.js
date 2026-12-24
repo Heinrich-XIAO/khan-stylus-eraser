@@ -189,7 +189,9 @@ const kaSamples = new WeakSet();
     '[role="button"], [role="radio"], [role="checkbox"], [role="textbox"], [role="link"], [role="menuitem"], ' +
     '[role="option"], [role="slider"], [role="tab"], .mq-editable-field, ' +
     // A multiple-choice option selects on a click anywhere in its row, text included.
-    '[data-widget="radio"] li';
+    '[data-widget="radio"] li, ' +
+    // The problem feed's bar and buttons (feed.js).
+    '[data-ka-feed]';
 
   const synthetic = new WeakSet();
   let stroke = null; // { pointerId, target, ready, queue }
@@ -260,8 +262,9 @@ const kaSamples = new WeakSet();
 })();
 
 // Tablet express keys (relayed by background.js): the bottom one presses the
-// exercise's confirm button (Check, Next question, Try again, ...), the top one
-// opens or closes the scratchpad. Enter does the same as the bottom one.
+// exercise's confirm button (Check, Next question, Try again, ...) or, between
+// two sets of the problem feed, the feed's; the top one opens or closes the
+// scratchpad. Enter does the same as the bottom one.
 (() => {
   if (!chrome.runtime?.onMessage) return;
   const TEST_IDS = /check-answer|next-question|try-again|show-summary|submit/i;
@@ -269,11 +272,13 @@ const kaSamples = new WeakSet();
 
   const usable = (el) => el.getClientRects().length > 0 && !el.disabled && el.getAttribute("aria-disabled") !== "true";
 
-  function findConfirm() {
+  const findFeedConfirm = () => document.querySelector("[data-ka-feed]")?.shadowRoot.querySelector(".sheet:not([hidden]) [data-primary]");
+  function findExerciseConfirm() {
     const buttons = [...document.querySelectorAll('button, [role="button"]')].filter(usable);
     return buttons.findLast((el) => TEST_IDS.test(el.getAttribute("data-testid") || el.getAttribute("data-test-id") || "")) ||
       buttons.findLast((el) => LABELS.test(el.textContent.trim()));
   }
+  const findConfirm = () => findFeedConfirm() ?? findExerciseConfirm();
 
   const label = (el) =>
     [el.getAttribute("aria-label"), el.getAttribute("title"), el.getAttribute("data-testid"), el.textContent].join(" ");
@@ -300,7 +305,7 @@ const kaSamples = new WeakSet();
   function enterConfirms(el, button) {
     if (!el || el === document.body || el === document.documentElement || el === button) return true;
     // The result of a Check pops up from the button and takes the focus.
-    const popover = document.getElementById(button.getAttribute("aria-controls"));
+    const popover = document.getElementById(findExerciseConfirm()?.getAttribute("aria-controls"));
     if (popover?.contains(el)) return true;
     if (!el.closest("#content-library-content-panel")) return false;
     return !!el.closest(".mq-editable-field") || !el.closest(OWN_ENTER);
@@ -497,6 +502,9 @@ html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile
   const GRACE_MS = 2000;
   let lastQuestionAt = 0, queued = false, recheck = 0;
   window.addEventListener("click", (e) => { if (isLetsGo(e.target)) lastQuestionAt = Date.now() + 3000; }, capture);
+  // The problem feed (feed.js) is on its way to another exercise.
+  document.addEventListener("ka-stylus-eraser:leave", (e) => { if (active && e.detail.coming) lastQuestionAt = Date.now() + 15000; }, { signal: kaLifetime });
+  document.addEventListener("ka-stylus-eraser:arrived", () => { lastQuestionAt = Math.min(lastQuestionAt, Date.now()); }, { signal: kaLifetime });
 
   // Khan Academy keeps the scroll position on "Next question", so the new
   // question would open with its top scrolled out of view.

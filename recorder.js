@@ -132,9 +132,11 @@
     return session;
   }
 
+  let moving = false; // the problem feed is switching exercises: the page still shows the old one
+
   function ensureProblem() {
     const progress = currentProgress();
-    if (!exerciseSlug() || !progress) return null;
+    if (moving || !exerciseSlug() || !progress) return null;
     ensureSession(progress);
     if (!problem || problem.index !== progress.index || problem.left) {
       // Shapes still showing belong to the question before.
@@ -224,6 +226,7 @@
       clearInterval(poll);
       if (!p || !status) return;
       p.attempts.push({ at: Date.now(), status });
+      document.dispatchEvent(new CustomEvent("ka-stylus-eraser:graded", { detail: status })); // for feed.js
       track("result", { status }, p);
       if (p === problem) save("result"); else send(p);
     }, 150);
@@ -237,6 +240,10 @@
     if (problem) problem.left = true;
     forgetShapes();
   }
+
+  // The problem feed (feed.js) goes from one exercise to the next without a reload.
+  document.addEventListener("ka-stylus-eraser:leave", () => { if (!moving && problem && !problem.left) leave(); moving = true; }, { signal: kaLifetime });
+  document.addEventListener("ka-stylus-eraser:arrived", () => { moving = false; if (exerciseSlug()) ensureProblem(); }, { signal: kaLifetime });
 
   const describe = (el) =>
     el.getAttribute("data-testid") || el.getAttribute("aria-label") || el.textContent.trim().replace(/\s+/g, " ").slice(0, 80) || el.tagName.toLowerCase();

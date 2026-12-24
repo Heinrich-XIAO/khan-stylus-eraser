@@ -34,6 +34,24 @@ async function latestSession(slug) {
   return session ? { session, problems: await HistoryDB.problems(session.id) } : null;
 }
 
+// Each exercise's last recorded practice of the past month, with its first
+// tries, for the problem feed to know what's done and what isn't.
+async function latestResults() {
+  const latest = new Map();
+  for (const s of (await HistoryDB.sessions()).sort((a, b) => a.startedAt - b.startedAt)) {
+    if (Date.now() - s.startedAt < 30 * 864e5) latest.set(s.slug, s);
+  }
+  const results = [];
+  for (const { id, slug, path, title, startedAt, updatedAt } of latest.values()) {
+    const first = new Map(); // question index -> first try
+    for (const p of (await HistoryDB.problems(id)).sort((a, b) => a.startedAt - b.startedAt)) {
+      if (p.attempts.length && !first.has(p.index)) first.set(p.index, p.attempts[0].status);
+    }
+    results.push({ slug, path, title, startedAt, updatedAt, answered: first.size, right: [...first.values()].filter((s) => s === "correct").length });
+  }
+  return results;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const handlers = {
     "history:save": () => HistoryDB.save(msg.session, msg.problem),
@@ -41,6 +59,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     "history:events": () => HistoryDB.appendEvents(msg.batch),
     "history:sessions": () => HistoryDB.sessions(),
     "history:latest": () => latestSession(msg.slug),
+    "history:results": () => latestResults(),
     "history:open": () => openViewer(`?ids=${encodeURIComponent(msg.ids.join(","))}`),
     "focus:window-fullscreen": () => sender.tab && setWindowFullscreen(sender.tab.windowId, msg.on),
   };
@@ -83,7 +102,7 @@ chrome.windows.onRemoved.addListener((id) => fullscreened.delete(id));
 // content.js tells the copies from before the reload to stop.
 const WATCHED = () => {
   const m = chrome.runtime.getManifest();
-  return ["manifest.json", m.background.service_worker, "history-db.js", "viewer.html", "viewer.js",
+  return ["manifest.json", m.background.service_worker, "history-db.js", "viewer.html", "viewer.js", "feed.html", "feed-page.js",
     ...m.content_scripts.flatMap((c) => c.js)];
 };
 
