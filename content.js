@@ -261,7 +261,7 @@ const kaSamples = new WeakSet();
 
 // Tablet express keys (relayed by background.js): the bottom one presses the
 // exercise's confirm button (Check, Next question, Try again, ...), the top one
-// opens or closes the scratchpad.
+// opens or closes the scratchpad. Enter does the same as the bottom one.
 (() => {
   if (!chrome.runtime?.onMessage) return;
   const TEST_IDS = /check-answer|next-question|try-again|show-summary|submit/i;
@@ -292,6 +292,29 @@ const kaSamples = new WeakSet();
     if (localStorage.getItem("kaStylusEraserDebug") === "1") console.log("[ka-stylus-eraser]", msg.tabletButton, button);
     button?.click();
   });
+
+  // Enter keeps its own job where it has one: new lines in text boxes (a math
+  // field is also a textarea, but has no lines), open menus, dialogs, and
+  // anything focused outside the exercise, such as the search box.
+  const OWN_ENTER = 'textarea, [contenteditable]:not([contenteditable="false"]), select, [aria-expanded="true"], [role="listbox"], [role="menu"], [role="dialog"]';
+  function enterConfirms(el, button) {
+    if (!el || el === document.body || el === document.documentElement || el === button) return true;
+    // The result of a Check pops up from the button and takes the focus.
+    const popover = document.getElementById(button.getAttribute("aria-controls"));
+    if (popover?.contains(el)) return true;
+    if (!el.closest("#content-library-content-panel")) return false;
+    return !!el.closest(".mq-editable-field") || !el.closest(OWN_ENTER);
+  }
+
+  window.addEventListener("keydown", (e) => {
+    if (!e.isTrusted || e.key !== "Enter" || e.isComposing || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+    const button = findConfirm();
+    if (!button || !enterConfirms(document.activeElement, button)) return;
+    // Or Enter would also press the focused answer choice.
+    e.preventDefault(); e.stopPropagation();
+    // Holding Enter must not run on from Check into Next question.
+    if (!e.repeat) button.click();
+  }, { capture: true, signal: kaLifetime });
 })();
 
 // Hide Khan Academy's recurring "In 2027 we're updating our practice
