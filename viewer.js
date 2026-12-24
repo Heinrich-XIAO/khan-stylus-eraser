@@ -50,7 +50,7 @@ function withDrawing(html, drawing, replayable) {
 
 function frame(problem, styles, drawing, onLoad, replayable) {
   const attr = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-  const sheets = (styles?.sheets || []).map((s) => {
+  const sheets = (styles?.loads?.[problem.load] ?? styles?.sheets ?? []).map((s) => {
     const media = s.media ? ` media="${attr(s.media)}"` : "";
     return s.href ? `<link rel="stylesheet" href="${attr(s.href)}"${media}>` : `<style${media}>${s.css.replace(/<\/style/gi, "<\\/style")}</style>`;
   }).join("");
@@ -92,8 +92,10 @@ const LABELS = { correct: "Correct", incorrect: "Incorrect", unanswered: "Not ch
 function analyze(events) {
   const ev = [...events].sort((a, b) => a.t - b.t);
   const hidden = [];
-  for (const e of ev) {
+  for (const [i, e] of ev.entries()) {
     if (e.type === "hidden") hidden.push([e.t, Infinity]);
+    // Back on a question left for another page: away since the last thing done on it.
+    else if (e.type === "reload" && i && hidden.at(-1)?.[1] !== Infinity) hidden.push([ev[i - 1].t, e.t]);
     // A reload records "hidden" as the page unloads, and no "visible": anything
     // the user does shows the tab is back.
     else if (!["shape", "result"].includes(e.type) && hidden.at(-1)?.[1] === Infinity) hidden.at(-1)[1] = e.t;
@@ -116,7 +118,7 @@ function analyze(events) {
   const strokes = ev.filter((e) => e.type === "stroke");
   const erasing = (s) => /eras/i.test(s.tool || "");
   return {
-    ev, hidden, tries, start, end: ev.at(-1)?.t ?? start,
+    ev, hidden, tries, start, end: ev.at(-1)?.t ?? start, active: active(start, ev.at(-1)?.t ?? start),
     strokes, drawingMs: strokes.reduce((ms, s) => ms + s.end - s.t, 0),
     erases: strokes.filter(erasing).length,
     shapes: ev.filter((e) => e.type === "shape"),
@@ -139,7 +141,7 @@ function shapesAt(shapes, t) {
 }
 
 const EVENT_LABELS = {
-  shown: "Question shown", reload: "Page reloaded", hidden: "Tab hidden", visible: "Tab shown",
+  shown: "Question shown", reload: "Question reopened", hidden: "Tab hidden", visible: "Tab shown",
   check: "Check", hint: "Hint", skip: "Skip", next: "Next question", "start-over": "Start over",
 };
 function eventLabel(e) {
@@ -188,7 +190,7 @@ function timelineView(a, setDrawing) {
     ? `${a.strokes.length} stroke${a.strokes.length === 1 ? "" : "s"} (${a.erases} erasing), ${duration(a.drawingMs)} with the pen down`
     : "No scratchpad strokes";
   const summary = el("div", { className: "tl-summary" }, ...lines,
-    el("div", { className: "meta", textContent: `${draw} · ${duration(a.end - a.start)} on the question` }));
+    el("div", { className: "meta", textContent: `${draw} · ${duration(a.active)} on the question` }));
 
   const slider = el("input", { type: "range", min: a.start, max: a.end, value: a.end, step: "any", className: "tl-slider" });
   const at = el("span", { className: "meta tl-at" });

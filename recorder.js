@@ -91,25 +91,37 @@
       html = wrap;
     }
     const attrs = (el) => Object.fromEntries([...el.attributes].filter((a) => a.name !== "style").map((a) => [a.name, a.value]));
-    return { html: html.outerHTML, htmlAttrs: attrs(document.documentElement), bodyAttrs: attrs(document.body),
+    return { load: loadId, html: html.outerHTML, htmlAttrs: attrs(document.documentElement), bodyAttrs: attrs(document.body),
       width: Math.round(root.getBoundingClientRect().width), viewportWidth: innerWidth };
   }
 
-  // A reload mid-practice keeps Khan Academy's progress but empties this
-  // script: carry on the session recorded before it, and the question with its
-  // tries, instead of starting over with a copy of the question and no tries.
+  // Khan Academy keeps a half-done set over a reload, or when its exercise is
+  // opened again: carry on the session recorded before, and the question with
+  // its tries, instead of starting over with a copy of the question and no
+  // tries. So every exercise that opens first asks for its last session.
   let stored = null; // { session, problems } of this exercise's last session
-  const loaded = exerciseSlug() ? chrome.runtime.sendMessage({ type: "history:latest", slug: exerciseSlug() })
-    .then((r) => { stored = r; }).catch((e) => log("latest failed", e)) : Promise.resolve();
+  let asked = "", recalled = ""; // the exercise asked for, and answered
+  async function recall(slug) {
+    asked = slug;
+    const last = await chrome.runtime.sendMessage({ type: "history:latest", slug }).catch((e) => log("latest failed", e));
+    if (kaLifetime.aborted || asked !== slug) return;
+    stored = last;
+    recalled = slug;
+    ensureProblem();
+  }
 
   function resume(slug, progress) {
     const prev = stored;
     stored = null;
-    if (session || !prev || prev.session.slug !== slug || !progress) return false;
+    if (session?.slug === slug || !prev?.session || !progress) return false;
     if (progress.index < Math.max(...prev.problems.map((p) => p.index))) return false;
+    const last = prev.problems.filter((p) => p.index === progress.index).sort((a, b) => a.startedAt - b.startedAt).at(-1) ?? null;
+    // Tried before, but untried on the page: this is a new set.
+    if (last?.attempts.length && progress.status === "incomplete") return false;
+    if (problem) { settleShapes(); forgetShapes(); } // another exercise's
     session = prev.session;
     lastIndex = progress.index;
-    problem = prev.problems.filter((p) => p.index === progress.index).sort((a, b) => a.startedAt - b.startedAt).at(-1) ?? null;
+    problem = last && { ...last, left: false };
     log("resumed", session.id, problem?.id);
     if (problem) track("reload");
     return true;
@@ -135,8 +147,9 @@
   let moving = false; // the problem feed is switching exercises: the page still shows the old one
 
   function ensureProblem() {
-    const progress = currentProgress();
-    if (moving || !exerciseSlug() || !progress) return null;
+    const progress = currentProgress(), slug = exerciseSlug();
+    if (moving || !slug || !progress) return null;
+    if (recalled !== slug) { if (asked !== slug) recall(slug); return null; }
     ensureSession(progress);
     if (!problem || problem.index !== progress.index || problem.left) {
       // Shapes still showing belong to the question before.
@@ -163,7 +176,7 @@
     send(problem);
   }
 
-  const send = (p) => chrome.runtime.sendMessage({ type: "history:save", session: { ...session, styles: { sheets: pageStyles() } }, problem: p })
+  const send = (p) => chrome.runtime.sendMessage({ type: "history:save", session: { ...session, styles: { load: loadId, sheets: pageStyles() } }, problem: p })
     .catch((e) => log("save failed", e));
 
   // One message of a kind in flight per question; what comes meanwhile goes in
@@ -188,7 +201,7 @@
     ({ batch: { problemId, sessionId, events: [...(prev?.batch.events ?? []), event] } }));
 
   // The question's timeline, every event with its time (ms):
-  //   shown                 the question appeared; reload: the page was reloaded on it
+  //   shown                 the question appeared; reload: it came back, after a reload or later on
   //   hidden, visible       the tab was hidden, then shown again
   //   scratchpad {open}     the scratchpad was opened or closed
   //   tool {name, value}    a scratchpad tool, Undo, or a color ("Color", value) was picked
@@ -397,18 +410,15 @@
   kaLifetime.addEventListener("abort", () => { drawingObserver.disconnect(); clearTimeout(drawTimer); });
 
   // A new question starts its timeline when it shows, not at the first thing
-  // done on it. Waits for the last session, so a reload carries it on.
-  loaded.then(() => {
-    if (kaLifetime.aborted) return;
-    let queued = false;
-    const watch = () => {
-      queued = false;
-      const progress = currentProgress();
-      if (progress && (!problem || problem.index !== progress.index)) ensureProblem();
-    };
-    watch();
-    kaObserve(() => { if (!queued) { queued = true; setTimeout(watch, 200); } });
-  });
+  // done on it.
+  let queued = false;
+  const watch = () => {
+    queued = false;
+    const progress = currentProgress();
+    if (progress && (!problem || problem.index !== progress.index)) ensureProblem();
+  };
+  watch();
+  kaObserve(() => { if (!queued) { queued = true; setTimeout(watch, 200); } });
 
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) return track("visible");

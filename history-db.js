@@ -1,7 +1,9 @@
 // IndexedDB for the question history, shared by background.js and viewer.js.
 //   sessions: { id, slug, path, title, startedAt, updatedAt }
-//   styles:   { sessionId, sheets: [{ href } | { css }] }   the exercise page's CSS, in order
-//   problems: { id, sessionId, index, startedAt, updatedAt, attempts, html, width }
+//   styles:   { sessionId, loads: { load: [{ href } | { css }] } }   the exercise page's CSS, in order, for each
+//             page load the set was done in: the page adds rules as it goes, such as one for each math
+//             character it draws, so no load has them all. Older ones have one list, sheets
+//   problems: { id, sessionId, index, startedAt, updatedAt, attempts, html, width, load }
 //   drawings: { problemId, sessionId, shapes }   the scratchpad's SVG shapes, kept apart from the page
 //             snapshot so each stroke is stored as it lands
 //   timelines: { problemId, sessionId, events: [{ t, type, ... }] }   everything that happened on the
@@ -40,7 +42,10 @@ const HistoryDB = (() => {
     save: (session, problem) => tx(["sessions", "styles", "problems"], "readwrite", (sessions, styles, problems) => {
       const { styles: css, ...rest } = session;
       sessions.put(rest);
-      if (css) styles.put({ sessionId: session.id, ...css });
+      if (css) {
+        const get = styles.get(session.id);
+        get.onsuccess = () => styles.put({ ...get.result, sessionId: session.id, loads: { ...get.result?.loads, [css.load]: css.sheets } });
+      }
       problems.put(problem);
     }),
     saveDrawing: (drawing) => tx(["drawings"], "readwrite", (d) => d.put(drawing)),

@@ -114,9 +114,10 @@
     const cur = state.session.current, shown = readSet();
     if (!shown) return;
     // After a set with one miss comes a bonus question, a set of its own on the
-    // page. Right, it still makes the skill proficient: it counts with the set.
+    // page. Right, it still makes the skill proficient.
     if (shown.total === 1 && cur.set?.total > 1 && !cur.main) cur.main = cur.set;
-    const set = cur.main ? { right: cur.main.right + shown.right, answered: cur.main.answered + shown.answered, total: cur.main.total + 1 } : shown;
+    const set = cur.main ? Core.withBonus(cur.main, shown) : shown;
+    if (!cur.set) cur.before = set.answered;
     if (JSON.stringify(set) !== JSON.stringify(cur.set)) { cur.set = set; save("session"); render(); }
     // Done once the last question is right too, not at its first miss.
     const next = nextButton();
@@ -296,6 +297,7 @@
     .sheet .do [data-primary] { padding: 13px 22px; }
     .sheet .do [data-primary]:hover, .launch:hover { background: #0f52cc; }
     .launch { pointer-events: auto; position: absolute; right: 16px; bottom: 24px; padding: 13px 20px; border-radius: 24px; box-shadow: 0 2px 10px rgba(0, 0, 0, .22); }
+    .launch.top { top: 10px; bottom: auto; right: auto; left: 50%; transform: translateX(-50%); }
     @keyframes up { from { transform: translateY(100%); } }
     @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } .time { transition: none; } }
   </style>
@@ -317,9 +319,16 @@
     noteTimer = setTimeout(() => { $(".note").hidden = true; }, 4000);
   }
 
-  // Pages where starting makes sense: not in the middle of an exercise, a
-  // video or an account form.
-  const launchable = () => !slugHere() && !/^\/(login|signup|settings|donate)\b|\/[va]\//.test(location.pathname);
+  // Where the launch button goes. Khan Academy's own main button (Check, Let's
+  // go, Up next) is in the bottom right corner of exercises, videos and
+  // articles: there it only shows to go on with an open session, on top. Never
+  // in a quiz or test, or on an account form.
+  function launchPlace() {
+    const path = location.pathname;
+    if (/^\/(login|signup|settings|donate)\b|\/(quiz|test)\//.test(path)) return null;
+    if (/\/[eva]\//.test(path)) return state.session && "top";
+    return question() ? null : "corner";
+  }
 
   function render() {
     if (kaLifetime.aborted) return;
@@ -337,7 +346,9 @@
       $(".time").style.width = `${Math.min(100, (100 * session.activeMs) / goal)}%`;
       $(".swap").hidden = moving || !Core.canSwap(session);
     }
-    $(".launch").hidden = !!sheet || moving || bar || !(session ? true : launchable());
+    const place = launchPlace();
+    $(".launch").hidden = !!sheet || moving || bar || !place;
+    $(".launch").classList.toggle("top", place === "top");
     $(".launch").disabled = busy;
     $(".launch").textContent = busy ? "Finding your next problem…" : session ? "Continue the feed" : "Start the problem feed";
   }
@@ -377,7 +388,7 @@
       const good = [...last.values()].filter((c) => Core.accuracy(c) >= Core.GOOD).map((c) => c.title);
       const open = [...last.values()].filter((c) => Core.accuracy(c) < Core.GOOD).map((c) => c.title);
       const cur = session.current;
-      if (cur?.set?.answered) open.push(cur.title);
+      if (Core.started(cur)) open.push(cur.title);
       const mins = Math.round(session.activeMs / 60e3);
       const upNext = !session.current && Core.pickNext(state);
       say.push(el("h2", { textContent: !session.current && !upNext ? "That's every problem for now." : over ? `${mins} minutes. Done for today.` : mins ? `Stop after ${mins} minute${mins === 1 ? "" : "s"}?` : "Stop here?" }));

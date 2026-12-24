@@ -116,6 +116,26 @@ test("stopping partway leaves the skill to open the next session; an untouched c
   assert.equal(s.log.length, 1);
 });
 
+test("a set that comes half done: only what's answered on the card counts as started", () => {
+  const s = { ...setup(), log: [] };
+  const c = { ...s.courses.m.skills[2], course: "m", reason: "new", before: 2, set: { right: 1, answered: 2, total: 4 } };
+  s.session.current = c;
+  assert.ok(F.canSwap(s.session));
+  F.endSession(s, NOW);
+  assert.deepEqual([s.log.length, s.skills], [0, {}]);
+  s.session = session({ current: { ...c, set: { right: 2, answered: 3, total: 4 } } });
+  assert.equal(F.canSwap(s.session), false);
+  F.endSession(s, NOW);
+  assert.equal(s.log[0].left.answered, 3);
+});
+
+test("the bonus question can only help", () => {
+  const main = { right: 3, answered: 4, total: 4 };
+  assert.deepEqual(F.withBonus(main, { right: 0, answered: 0, total: 1 }), { right: 3, answered: 4, total: 5 });
+  assert.deepEqual(F.withBonus(main, { right: 1, answered: 1, total: 1 }), { right: 4, answered: 5, total: 5 });
+  assert.deepEqual(F.withBonus(main, { right: 0, answered: 1, total: 1 }), main);
+});
+
 test("slips go straight back to the skill; swaps run out", () => {
   const s = setup();
   F.finishSet(s, { ...s.courses.m.skills[2], course: "m", reason: "new" }, { right: 1, total: 4, at: NOW });

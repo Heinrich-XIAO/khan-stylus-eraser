@@ -8,7 +8,8 @@
 //   skills   { slug: { path, title, course, sets: [{ at, right, total }] } }   latest set last
 //   session  { id, startedAt, lastAt, activeMs, extraMin, current: card | null, queue: [card],
 //              cards: [{ slug, title, course, reason, at, ms, right, total }], fails: { slug: n }, skipped: [slug] }
-//   card     { slug, path, title, course, reason, set: { right, answered, total } }
+//   card     { slug, path, title, course, reason, set: { right, answered, total }, before }
+//            before is how much of the set was answered already when it was dealt
 //   log      [{ startedAt, endedAt, activeMs, cards, left }]   finished sessions; left is the set stopped partway
 const KaFeedCore = (() => {
   const BAD = 0.7;    // under this, the set went badly: step back before trying again
@@ -160,7 +161,7 @@ const KaFeedCore = (() => {
       session.queue = [];
     } else {
       const easier = easierThan(card.slug, card.course, courses, skills);
-      const { set, main, ...again } = { ...card, reason: "return" };
+      const { set, main, before, ...again } = { ...card, reason: "return" };
       // Missed twice in one sitting: a third go rarely helps, so it waits.
       session.queue = [...(easier ? [easier] : []), ...(fails < 2 ? [again] : [])];
     }
@@ -172,8 +173,16 @@ const KaFeedCore = (() => {
     session.queue = session.queue.filter((c) => c.reason === "return");
   }
 
+  // A set with the bonus question Khan Academy offers after a single miss.
+  // Right, it counts with the set; missed, it doesn't make the set worse.
+  const withBonus = (main, bonus) => bonus.answered && !bonus.right ? main
+    : { right: main.right + bonus.right, answered: main.answered + bonus.answered, total: main.total + 1 };
+
+  // Answered something on this card? A set can come half done from earlier.
+  const started = (card) => (card?.set?.answered ?? 0) > (card?.before ?? 0);
+
   // Swap a card before starting it. Only a few: skipping freely makes people more bored, not less.
-  const canSwap = (session) => session.skipped.length < MAX_SKIPS && !session.current?.set?.answered;
+  const canSwap = (session) => session.skipped.length < MAX_SKIPS && !started(session.current);
   function swap(session) {
     const { slug } = session.current;
     session.skipped.push(slug);
@@ -186,7 +195,7 @@ const KaFeedCore = (() => {
   function endSession(state, now) {
     const { session, skills, log } = state;
     const cur = session.current, set = cur?.set;
-    const left = set?.answered ? { slug: cur.slug, title: cur.title, ...set } : null;
+    const left = started(cur) ? { slug: cur.slug, title: cur.title, ...set } : null;
     if (left) addSet(skills, cur, { at: now, right: set.right, total: set.total });
     if (session.cards.length || left) {
       const { startedAt, activeMs, cards } = session;
@@ -258,7 +267,7 @@ const KaFeedCore = (() => {
   }
 
   return { GOOD, LEVELS, parseSkillPath, accuracy, isBad, isDone, mergeCourse, unfinished, pickNext, newSession, finishSet, retryNow,
-    canSwap, swap, endSession, importHistory, timeUp, toNumber, diagnose, stats };
+    withBonus, started, canSwap, swap, endSession, importHistory, timeUp, toNumber, diagnose, stats };
 })();
 
 if (typeof module !== "undefined") module.exports = KaFeedCore;
