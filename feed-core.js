@@ -41,8 +41,10 @@ const KaFeedCore = (() => {
   // The course as its page shows it now, over what was known of it. A level
   // that went up, but not to proficient, is what a set just earned: only a
   // drop, or getting to proficient, says more than the learner's own sets.
+  // Signed out, it shows no levels at all, which says nothing.
   function mergeCourse(old, seen, now) {
     const before = new Map(old?.skills.map((s) => [s.slug, s]));
+    if (seen.skills.every((s) => !s.level)) seen = { ...seen, skills: seen.skills.map((s) => ({ ...s, level: before.get(s.slug)?.level ?? 0 })) };
     return { on: true, ...old, ...seen, seenAt: now, skills: seen.skills.map((s) => {
       const was = before.get(s.slug);
       const old = was?.level ?? 0, news = s.level < old || (s.level > old && s.level >= PROFICIENT);

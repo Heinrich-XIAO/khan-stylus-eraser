@@ -3,7 +3,8 @@
 //   styles:   { sessionId, loads: { load: [{ href } | { css }] } }   the exercise page's CSS, in order, for each
 //             page load the set was done in: the page adds rules as it goes, such as one for each math
 //             character it draws, so no load has them all. Older ones have one list, sheets
-//   problems: { id, sessionId, index, startedAt, updatedAt, attempts, html, width, load }
+//   problems: { id, sessionId, index, startedAt, updatedAt, attempts, html, width, load, by, seenAt }
+//             by: the page load that stored it; seenAt: how new the copy was that load carried on from
 //   drawings: { problemId, sessionId, shapes }   the scratchpad's SVG shapes, kept apart from the page
 //             snapshot so each stroke is stored as it lands
 //   timelines: { problemId, sessionId, events: [{ t, type, ... }] }   everything that happened on the
@@ -46,7 +47,13 @@ const HistoryDB = (() => {
         const get = styles.get(session.id);
         get.onsuccess = () => styles.put({ ...get.result, sessionId: session.id, loads: { ...get.result?.loads, [css.load]: css.sheets } });
       }
-      problems.put(problem);
+      // Two tabs can have the same question. One that hasn't seen what the
+      // other stored since must not put its older copy over it.
+      const get = problems.get(problem.id);
+      get.onsuccess = () => {
+        const was = get.result, newer = was && was.by !== problem.by && was.updatedAt > (problem.seenAt ?? 0);
+        if (!newer || was.attempts.length < problem.attempts.length) problems.put(problem);
+      };
     }),
     saveDrawing: (drawing) => tx(["drawings"], "readwrite", (d) => d.put(drawing)),
     appendEvents: ({ problemId, sessionId, events }) => tx(["timelines"], "readwrite", (tl) => {

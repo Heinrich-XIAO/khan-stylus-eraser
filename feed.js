@@ -28,6 +28,8 @@
       if (!changes[k] || (k === "session" && changes[k].newValue?.by === ME)) continue;
       state[k] = changes[k].newValue ?? (k === "session" ? null : state[k]);
     }
+    // Ended in another tab: the sheet's buttons have nothing to go on with.
+    if (sheet && sheet !== "empty" && !state.session) closeSheet();
     if (changes.session || changes.minutes) render();
   });
 
@@ -77,12 +79,15 @@
   async function open(card) {
     moving = true;
     render();
-    // Stopped, or gone on in another tab, while this one was still loading.
-    const dropped = () => state.session?.current?.slug !== card.slug;
+    // Stopped, gone on in another tab, or left by a link, while this one was
+    // still loading.
+    let routed = false;
+    const dropped = () => state.session?.current?.slug !== card.slug || (routed && slugHere() !== card.slug);
     const ready = () => {
+      if (slugHere() !== card.slug) return false;
       find("button, a", (el) => /^let['’]s go!?$/i.test(label(el)))?.click();
       const set = question() && checkButton() && readSet();
-      return slugHere() === card.slug && set && set.answered < set.total;
+      return set && set.answered < set.total;
     };
     // End the set the way Khan Academy does, on its summary.
     const summary = nextButton();
@@ -91,7 +96,7 @@
       summary.click();
       await sleep(150);
     }
-    const there = !dropped() && !opened.has(card.slug) && await route(card.path, { coming: true, arrived: ready, given: dropped });
+    const there = !dropped() && !opened.has(card.slug) && await route(card.path, { coming: true, arrived: ready, given: () => { routed = true; return dropped(); } });
     if (kaLifetime.aborted) return;
     if (dropped()) { moving = false; render(); return; }
     if (!there) { leaving(true); location.assign(card.path); return; }
@@ -360,6 +365,7 @@
   const tagged = (card) => el("p", {}, el("span", { className: `tag ${card.reason}`, textContent: TAGS[card.reason] }), ` ${card.title}`);
 
   let busy = false, sheet = null, noteTimer = 0;
+  let sheetAt = ""; // the page the sheet came up on
 
   function note(text) {
     $(".note").textContent = text;
@@ -409,6 +415,7 @@
   // with no course to take problems from.
   function showSheet(kind, card, set) {
     sheet = kind;
+    sheetAt = location.pathname;
     $(".note").hidden = true;
     const { session } = state;
     const say = [], actions = []; // actions: [label, run], the first one primary
@@ -505,6 +512,8 @@
     const watch = () => {
       queued = false;
       if (kaLifetime.aborted) return;
+      // Left by a link: on another exercise it would cover, and take, its Check.
+      if (sheet && !moving && location.pathname !== sheetAt) closeSheet();
       if (!moving && question()) sawExercise();
       watchSet();
       refreshCourse();

@@ -90,7 +90,7 @@
       const row = rowOf(el);
       if (!hits.has(row)) hits.set(row, { el, candidates });
     };
-    for (const a of document.querySelectorAll('a[href*="/e/"]')) consider(a, bySlug.get(a.pathname.match(/\/e\/([^/?#]+)/)?.[1]));
+    for (const a of document.querySelectorAll('a[href*="/e/"], a[href*="/quiz/"], a[href*="/test/"]')) consider(a, bySlug.get(a.pathname.match(/\/(?:e|quiz|test)\/([^/?#]+)/)?.[1]));
     const walker = document.createTreeWalker(document.getElementById("app-shell-root") || document.body, NodeFilter.SHOW_TEXT);
     for (let n; (n = walker.nextNode());) {
       const t = norm(n.data);

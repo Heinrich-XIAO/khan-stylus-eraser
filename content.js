@@ -66,7 +66,11 @@ const kaSamples = new WeakMap(); // event -> when the pen was there: a dispatche
   const toolEls = () =>
     [...document.querySelectorAll('button, [role="button"], [role="radio"], [role="tab"]')].filter(visible);
 
-  const findEraser = () => toolEls().find((el) => /eras/i.test(label(el)) && !/clear|all/i.test(label(el)));
+  // By its name, or on the site in another language by its place: the last of
+  // the scratchpad's tools (pen, text, eraser).
+  const TOOLS = '[role="toolbar"] [role="radio"], [data-testid="drawing-area"] [role="radio"]';
+  const findEraser = () => toolEls().find((el) => /eras/i.test(label(el)) && !/clear|all/i.test(label(el))) ??
+    toolEls().filter((el) => el.matches(TOOLS) && !el.closest(".perseus-renderer")).at(-1);
 
   const isActive = (el) =>
     ["aria-pressed", "aria-checked", "aria-selected"].some((a) => el.getAttribute(a) === "true") ||
@@ -181,8 +185,9 @@ const kaSamples = new WeakMap(); // event -> when the pen was there: a dispatche
 
 // Starting a pen stroke on the exercise while the scratchpad is closed opens
 // it, then replays the stroke onto the scratchpad so the first line isn't lost.
-// In focus mode a mouse or touch press outside an input or button does the
-// same.
+// In focus mode a mouse or touch press on the exercise, outside an input or
+// button, does the same; but a finger on a question taller than the screen
+// scrolls it.
 (() => {
   const log = (...a) => localStorage.getItem("kaStylusEraserDebug") === "1" && console.log("[ka-stylus-eraser]", ...a);
   const INTERACTIVE = 'a, button, input, textarea, select, label, [contenteditable=""], [contenteditable="true"], ' +
@@ -204,7 +209,9 @@ const kaSamples = new WeakMap(); // event -> when the pen was there: a dispatche
     [el.getAttribute("aria-label"), el.getAttribute("title"), el.getAttribute("data-testid"), el.textContent].join(" ");
   const buttons = () =>
     [...document.querySelectorAll('button, [role="button"], [role="radio"], [role="tab"]')].filter((el) => el.getClientRects().length > 0);
-  const scratchpadOpen = () => buttons().some((el) => /eras/i.test(label(el)) && !/clear|all/i.test(label(el)));
+  const pad = () => document.querySelector('[data-testid="drawing-area"]');
+  const scratchpadOpen = () => !!pad()?.getClientRects().length;
+  const exerciseEl = () => pad()?.closest(".bibliotron-exercise") ?? pad()?.parentElement;
   // Khan Academy's toggle is the "Draw on exercise" button.
   const findOpenScratchpad = () =>
     buttons().find((el) => el.matches('[data-testid="toggle-drawing-area"]') || /draw on exercise|scratch ?pad/i.test(label(el)));
@@ -238,6 +245,10 @@ const kaSamples = new WeakMap(); // event -> when the pen was there: a dispatche
     if (e.type === "pointerdown") {
       if (e.pointerType !== "pen" && !(e.isTrusted && document.documentElement.classList.contains("ka-stylus-focus"))) return;
       if (e.button !== 0 || !(e.target instanceof Element) || e.target.closest(INTERACTIVE)) return;
+      // Not its scrollbar, nor the space around a dialog over it.
+      const exercise = exerciseEl(), scroller = exercise?.parentElement;
+      if (exercise && !exercise.contains(e.target)) return;
+      if (e.pointerType === "touch" && scroller && scroller.scrollHeight > scroller.clientHeight + 1) return;
       const onPad = !!e.target.closest('[data-testid="drawing-area"]');
       if (!onPad && draggable(e.target)) return;
       if (stroke) {
@@ -286,7 +297,18 @@ const kaSamples = new WeakMap(); // event -> when the pen was there: a dispatche
   const TEST_IDS = /check-answer|next-question|try-again|show-summary|submit/i;
   const LABELS = /^(check|check answer|next question|next|try again|show summary|submit|continue|let['’]s go|start|done|confirm|got it)$/i;
 
-  const usable = (el) => el.getClientRects().length > 0 && !el.disabled && el.getAttribute("aria-disabled") !== "true";
+  // Khan Academy's dialogs, such as "Don't give up yet!", lie over the exercise
+  // with a backdrop: what's behind isn't meant to be pressed.
+  const DIALOG = '[role="dialog"], [aria-modal="true"]';
+  function behindDialog(el) {
+    const r = el.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    if (!top || el.contains(top) || top.contains(el)) return false;
+    const dialog = top.closest(DIALOG) ?? [...top.querySelectorAll(DIALOG)].find((d) => d.getClientRects().length);
+    // The result of a Check is one too, by its own button.
+    const own = document.getElementById(el.getAttribute("aria-controls"));
+    return !!dialog && !dialog.contains(el) && !own?.contains(dialog);
+  }
+  const usable = (el) => el.getClientRects().length > 0 && !el.disabled && el.getAttribute("aria-disabled") !== "true" && !behindDialog(el);
 
   const findFeedConfirm = () => document.querySelector("[data-ka-feed]")?.shadowRoot.querySelector(".sheet:not([hidden]) [data-primary]");
   function findExerciseConfirm() {
@@ -482,8 +504,13 @@ html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile
     if (windowFullscreen) setWindowFullscreen(false);
   }
 
-  // Tablet key: turn focus mode off (the Focus button then shows) or on.
+  // Tablet key: turn focus mode off (the Focus button then shows) or on. It's
+  // for answering questions: elsewhere the key only gives the window back.
   function toggle() {
+    if (!active && !inQuestion() && Date.now() > lastQuestionAt + GRACE_MS) {
+      if (windowFullscreen) setWindowFullscreen(false);
+      return;
+    }
     if (active) { exit(); optedOut = true; }
     else {
       optedOut = false;
@@ -533,27 +560,38 @@ html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile
   let lastQuestionAt = 0, queued = false, recheck = 0;
   window.addEventListener("click", (e) => { if (isLetsGo(e.target)) lastQuestionAt = Date.now() + 3000; }, capture);
   // The problem feed (feed.js) is on its way to another exercise.
-  document.addEventListener("ka-stylus-eraser:leave", (e) => { if (active && e.detail.coming) lastQuestionAt = Date.now() + 15000; }, { signal: kaLifetime });
+  document.addEventListener("ka-stylus-eraser:leave", (e) => { if (e.detail.coming) lastQuestionAt = Date.now() + 15000; }, { signal: kaLifetime });
   document.addEventListener("ka-stylus-eraser:arrived", () => { lastQuestionAt = Math.min(lastQuestionAt, Date.now()); }, { signal: kaLifetime });
 
   // Khan Academy keeps the scroll position on "Next question", so the new
-  // question would open with its top scrolled out of view.
+  // question would open with its top scrolled out of view. An exercise it opens
+  // scrolled past the title, which focus mode hides: that hides the first lines.
   let toTop = false;
+  const exerciseEl = () => document.querySelector(".bibliotron-exercise");
+  // Not for a copy started by hot reload: the learner may have scrolled.
+  const reloaded = document.readyState !== "loading";
+  let topOf = reloaded ? { el: exerciseEl(), path: location.pathname } : {};
   window.addEventListener("click", (e) => {
     if (active && e.target instanceof Element && e.target.closest('[data-testid="exercise-next-question"]')) toTop = true;
   }, capture);
 
   function update() {
     queued = false;
-    if (toTop && visible(document.querySelector('[data-testid="exercise-check-answer"]'))) {
-      toTop = false;
-      document.querySelector(".bibliotron-exercise")?.parentElement.scrollTo(0, 0);
-    }
     clearTimeout(recheck);
     const asking = inQuestion();
     if (asking && optedOut) { addStyle(); if (!button.isConnected) document.body.append(button); }
     else button.remove();
-    if (asking) { lastQuestionAt = Math.max(lastQuestionAt, Date.now()); enter(); return; }
+    if (asking) { 
+      lastQuestionAt = Math.max(lastQuestionAt, Date.now());
+      enter();
+      if (visible(document.querySelector('[data-testid="exercise-check-answer"]'))) {
+        const now = { el: exerciseEl(), path: location.pathname };
+        if (active && (now.el !== topOf.el || now.path !== topOf.path)) toTop = true;
+        topOf = now;
+        if (toTop) { toTop = false; now.el?.parentElement.scrollTo(0, 0); }
+      }
+      return;
+    }
     const left = lastQuestionAt + GRACE_MS - Date.now();
     if (left > 0) { recheck = setTimeout(update, left + 50); return; }
     exit();

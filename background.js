@@ -1,9 +1,13 @@
-// Relays tablet button presses from the native helper to the active tab.
+// Relays tablet button presses from the native helper to the active tab. The
+// helper hears the keys whatever app is in front, so only with a browser window
+// in front: a key pressed for a drawing app mustn't press Check.
 const HOST = "org.khanstylus.tablet_buttons";
 
 async function onPress({ press }) {
   if (!press) return;
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const win = await chrome.windows.getLastFocused().catch(() => null);
+  if (!win?.focused || win.state === "minimized") return;
+  const [tab] = await chrome.tabs.query({ active: true, windowId: win.id });
   if (tab) chrome.tabs.sendMessage(tab.id, { tabletButton: press }).catch(() => {});
 }
 
@@ -26,12 +30,12 @@ const openViewer = (query = "") => chrome.tabs.create({ url: chrome.runtime.getU
 
 chrome.action.onClicked.addListener(() => openViewer());
 
-// The exercise's session recorded in the last hour, with its problems, for a
-// page reloaded mid-practice to carry on.
+// The exercise's session recorded in the last hour, with its problems and
+// drawings, for a page reloaded mid-practice to carry on.
 async function latestSession(slug) {
   const recent = (await HistoryDB.sessions()).filter((s) => s.slug === slug && Date.now() - s.updatedAt < 3600e3);
   const session = recent.sort((a, b) => b.updatedAt - a.updatedAt)[0];
-  return session ? { session, problems: await HistoryDB.problems(session.id) } : null;
+  return session ? { session, problems: await HistoryDB.problems(session.id), drawings: await HistoryDB.drawings(session.id) } : null;
 }
 
 // Each exercise's last recorded practice of the past month, with its first
@@ -39,6 +43,7 @@ async function latestSession(slug) {
 async function latestResults() {
   const bySlug = new Map(); // slug -> its sessions, latest first
   for (const s of (await HistoryDB.sessions()).sort((a, b) => b.startedAt - a.startedAt)) {
+    if (/\/(quiz|test)\//.test(s.path)) continue; // several skills at once
     if (Date.now() - s.startedAt < 30 * 864e5) bySlug.set(s.slug, [...(bySlug.get(s.slug) ?? []), s]);
   }
   const results = [];
@@ -97,7 +102,12 @@ let fullscreened; // Promise of Map: windowId -> { prev: state before, at }
 const madeFullscreen = () => fullscreened ??= chrome.storage.local.get("fullscreened").then((s) => new Map(s.fullscreened));
 const keepFullscreened = (made) => chrome.storage.local.set({ fullscreened: [...made] });
 
-async function setWindowFullscreen(windowId, on) {
+// One at a time: on and off right after each other would both see the window as
+// it was before the first, and leave it fullscreen with nothing to take it back.
+let fullscreenTurn = Promise.resolve();
+const setWindowFullscreen = (windowId, on) =>
+  fullscreenTurn = fullscreenTurn.then(() => changeWindowFullscreen(windowId, on)).catch((e) => console.warn("fullscreen:", e));
+async function changeWindowFullscreen(windowId, on) {
   const win = await chrome.windows.get(windowId), made = await madeFullscreen();
   if (on && win.state !== "fullscreen") {
     made.set(windowId, { prev: win.state, at: Date.now() });

@@ -3,11 +3,18 @@
 // and the popstate router. window.CFG (set by the test) changes its behavior.
 if (typeof window !== "undefined") (() => {
   const CFG = Object.assign({ skills: ["a", "b", "c", "d"], units: {}, total: 4, answer: "7", gradeMs: 30, routeMs: 80, openMs: 30,
-    bonus: false, letsGo: false, question: "", iframe: "" }, window.CFG);
+    bonus: false, letsGo: false, question: "", iframe: "",
+    // Labels in another language; the real page's layout (a scrolling panel with a 600 px column in the middle, the
+    // buttons below it); the Text tool; Try again on the summary loading the page; how long an emptied scratchpad shows before the next question.
+    names: {}, panel: 0, tall: 0, text: false, againLoads: false, skipGapMs: 0,
+    // The elements as nested on the real page: title, then the padded box and the scratchpad side by side in one positioned element. Khan
+    // Academy scrolls past the title when the exercise opens, and moves the drawing along when the question moves sideways.
+    real: 0, startOver: false }, window.CFG);
   const F = window.__fixture = { log: [], strokes: [], loadedAt: Date.now() };
   const app = document.getElementById("app");
   const $ = (s) => document.querySelector(s);
-  const slugOf = (p) => p.match(/\/e\/([^/?#]+)/)?.[1];
+  const slugOf = (p) => p.match(/\/(?:e|quiz)\/([^/?#]+)/)?.[1];
+  const T = Object.assign({ pen: "Pen Tool", text: "Text Tool", eraser: "Eraser Tool", draw: "Draw on exercise", check: "Check", again: "Try again", next: "Next question", summary: "Show summary", skip: "Skip" }, CFG.names);
   const inMemory = {};
 
   // ---- scratchpad: draws a path per press, a point per move ----
@@ -15,7 +22,7 @@ if (typeof window !== "undefined") (() => {
   area.dataset.testid = "drawing-area";
   area.style.cssText = "position:absolute;inset:0;display:none;z-index:5;touch-action:none";
   area.innerHTML = `<div role="radiogroup" style="position:absolute;right:0;top:0;z-index:2">
-      <button role="radio" aria-label="Pen Tool" aria-checked="true">P</button><button role="radio" aria-label="Eraser Tool" aria-checked="false">E</button></div>
+      <button role="radio" aria-label="${T.pen}" aria-checked="true">P</button>${CFG.text ? `<button role="radio" aria-label="${T.text}" aria-checked="false">T</button>` : ""}<button role="radio" aria-label="${T.eraser}" aria-checked="false">E</button></div>
     <svg width="100%" height="100%" style="display:block"><g id="drawing-area-shapes-group"></g></svg>`;
   const svg = area.querySelector("svg"), group = area.querySelector("g");
   let live = null;
@@ -23,14 +30,25 @@ if (typeof window !== "undefined") (() => {
     area.querySelectorAll("[role=radio]").forEach((o) => o.setAttribute("aria-checked", String(o === b)))));
   svg.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return F.log.push("rawdown" + e.button);
-    live = { points: [[e.clientX, e.clientY]], el: document.createElementNS("http://www.w3.org/2000/svg", "path") };
+    if (e.target.closest("foreignObject")) return;
+    if (area.querySelector(`[aria-label="${T.text}"]`)?.getAttribute("aria-checked") === "true") {
+      // As on the real scratchpad: the note's text is the textarea's value, not markup.
+      const r = svg.getBoundingClientRect();
+      group.insertAdjacentHTML("beforeend", `<foreignObject width="200" height="100" x="${e.clientX - r.left}" y="${e.clientY - r.top}"><div><textarea placeholder="Add text here"></textarea></div></foreignObject>`);
+      return;
+    }
+    live = { points: [at(e)], el: document.createElementNS("http://www.w3.org/2000/svg", "path") };
     F.strokes.push(live.points);
     group.append(live.el);
     draw();
   });
   const draw = () => live.el.setAttribute("d", "M" + live.points.map((p) => p.join(" ")).join("L"));
-  addEventListener("pointermove", (e) => { if (live) { live.points.push([e.clientX, e.clientY]); draw(); } });
-  addEventListener("pointerup", (e) => { if (live) { live.points.push([e.clientX, e.clientY]); draw(); live = null; } });
+  addEventListener("pointermove", (e) => { if (live) { live.points.push(at(e)); draw(); } });
+  addEventListener("pointerup", (e) => { if (live) { live.points.push(at(e)); draw(); live = null; } });
+  let homeLeft = null;
+  const shift = () => (CFG.real && homeLeft !== null && $(".perseus-renderer") ? $(".perseus-renderer").getBoundingClientRect().left - homeLeft : 0);
+  const at = (e) => { if (!CFG.real) return [e.clientX, e.clientY]; homeLeft ??= $(".perseus-renderer").getBoundingClientRect().left; const r = svg.getBoundingClientRect(); return [e.clientX - r.left - shift(), e.clientY - r.top]; };
+  addEventListener("resize", () => { if (CFG.real) group.setAttribute("transform", `matrix(1,0,0,1,${shift()},0)`); });
   const openPad = (on) => { area.style.display = on ? "block" : "none"; };
 
   // ---- exercise ----
@@ -54,12 +72,34 @@ if (typeof window !== "undefined") (() => {
       <div class="bibliotron-exercise" style="position:relative;height:420px" id="ex">
         <div class="perseus-renderer"><p id="text">Question ${index + 1} of ${set.slug}. Work it out.</p>${CFG.question || `<input type="text" id="answer">`}</div></div>
       <div>${dots.map((s, i) => `<span data-testid="exercise-progress-${i}-${s}${i === index ? "-current" : ""}">o</span>`).join("")}</div>
-      <button data-testid="toggle-drawing-area" aria-pressed="false">Draw on exercise</button>
-      <button id="hint">Get a hint</button><button data-testid="exercise-skip-button">Skip</button>
+      <button data-testid="toggle-drawing-area" aria-pressed="false">${T.draw}</button>
+      <button id="hint">Get a hint</button><button data-testid="exercise-skip-button">${T.skip}</button>
       <span id="main"></span></div></div></div>${CFG.iframe}`;
     $("#ex").append(area);
+    if (CFG.real) {
+      const content = $("#content-library-content-panel"), renderer = $(".perseus-renderer"), foot = [...$("#ex").parentElement.children].filter((c) => c.id !== "ex"), title = content.querySelector("header");
+      content.innerHTML = `<div id="panel" style="height:${CFG.real}px;overflow-y:auto"><div class="bibliotron-exercise" style="position:relative"><div id="ex" style="position:relative">
+        <div class="exercise-chrome-content-for-mobile-zoom"><div id="box" style="min-height:${CFG.tall || CFG.real}px"></div></div></div></div></div>`;
+      title.style.cssText = "display:block;height:160px"; $("#ex").before(title);
+      renderer.style.cssText = "max-width:600px;margin:0 auto"; $("#box").append(renderer); $("#ex").append(area); content.append(...foot);
+      if (!F.opened) { F.opened = true; $("#panel").scrollTop = 160; }
+    }
+    if (CFG.startOver) {
+      $("#main").insertAdjacentHTML("beforebegin", `<button data-testid="start-over-button" aria-label="Start over">o</button>`);
+      $("[data-testid=start-over-button]").onclick = () => {
+        document.body.insertAdjacentHTML("beforeend", `<div id="modal" style="position:fixed;inset:0;background:rgba(33,36,44,.5);z-index:99"><div role="dialog" style="position:absolute;inset:200px 300px;background:#fff"><h2>Don't give up yet!</h2><p>You can still reach “Proficient” by completing this exercise.</p><button id="keep">Keep going</button></div></div>`);
+        $("#keep").onclick = () => $("#modal").remove();
+      };
+    }
+    if (CFG.panel) {
+      $("#ex").parentElement.id = "panel";
+      $("#panel").style.cssText = `height:${CFG.panel}px;overflow-y:auto`;
+      $("#ex").style.height = `${CFG.tall || CFG.panel}px`;
+      $(".perseus-renderer").style.cssText = "max-width:600px;margin:0 auto";
+      $("#panel").after(...[...$("#panel").children].filter((c) => c.id !== "ex"));
+    }
     $("#hint").onclick = () => F.log.push("hint");
-    $("[data-testid=exercise-skip-button]").onclick = F.skip = () => { F.log.push("skip"); mark("skipped"); after(); next(); };
+    $("[data-testid=exercise-skip-button]").onclick = F.skip = () => { F.log.push("skip"); mark("skipped"); const go = () => { after(); next(); }; if (!CFG.skipGapMs) return go(); group.replaceChildren(); setTimeout(go, CFG.skipGapMs); };
     $("[data-testid=toggle-drawing-area]").onclick = () => setTimeout(() => openPad(area.style.display === "none"), CFG.openMs);
     check();
   }
@@ -69,14 +109,14 @@ if (typeof window !== "undefined") (() => {
   const dots = () => document.querySelectorAll("[data-testid^=exercise-progress-]").forEach((el, i) =>
     el.setAttribute("data-testid", `exercise-progress-${i}-${set.dots[i]}${i === set.index ? "-current" : ""}`));
   function check() {
-    main("exercise-check-answer", "Check", () => {
+    main("exercise-check-answer", T.check, () => {
       F.log.push("check " + value());
       if (CFG.incomplete && !value()) return;
       setTimeout(() => {
         const right = value() === CFG.answer;
         mark(right ? "correct" : "incorrect");
         if (right) after(); else {
-          main("exercise-check-answer", "Try again", check);
+          main("exercise-check-answer", T.again, check);
           const hints = $("[data-testid=exercise-skip-button]"); // Skip turns into this
           hints.textContent = "Hints";
           hints.onclick = () => F.log.push("hints");
@@ -87,7 +127,7 @@ if (typeof window !== "undefined") (() => {
   function after() {
     const last = set.index === set.dots.length - 1;
     const bonus = last && CFG.bonus && !set.bonus && set.dots.filter((d) => d !== "correct").length === 1;
-    main("exercise-next-question", !last ? "Next question" : bonus ? "Bonus question" : "Show summary", bonus ? () => {
+    main("exercise-next-question", !last ? T.next : bonus ? "Bonus question" : T.summary, bonus ? () => {
       set = { slug: set.slug, index: 0, dots: ["incomplete"], bonus: true }; keep(); question();
     } : next);
   }
@@ -97,20 +137,21 @@ if (typeof window !== "undefined") (() => {
     sessionStorage.removeItem(key(set.slug));
     F.log.push("summary");
     app.innerHTML = `<h1>Summary</h1><button id="again">Try again</button>`;
-    $("#again").onclick = () => { F.log.push("again"); exercise(set.slug); };
+    $("#again").onclick = () => { F.log.push("again"); if (CFG.againLoads) location.assign(`/math/c/${unitOf(set.slug)}/l/e/${set.slug}`); else exercise(set.slug); };
   }
 
   // ---- course and unit pages ----
   const unitOf = (s) => CFG.units[s] || "u1";
   function list(unit) {
     const items = CFG.skills.filter((s) => !unit || unitOf(s) === unit)
-      .map((s) => `<div data-testid="m8z-skill-item"><a href="/math/c/${unitOf(s)}/l/e/${s}"><span>Skill ${s}: ${CFG.levels?.[s] || "not started"}</span></a></div>`);
+      .map((s) => `<div data-testid="m8z-skill-item"><a href="/math/c/${unitOf(s)}/l/e/${s}"><span>Skill ${s}${CFG.signedOut ? "" : `: ${CFG.levels?.[s] || "not started"}`}</span></a></div>`);
     app.innerHTML = `<main><h1>${unit ? "Unit " + unit : "Course"}</h1>${items.join("")}</main>`;
   }
   function show() {
     const path = location.pathname, slug = slugOf(path);
     F.log.push("page " + path);
     if (slug) { if (inMemory[slug]) F.log.push("stale-set " + slug); inMemory[slug] = true; return exercise(slug); }
+    F.opened = false;
     const m = path.match(/^\/math\/c(?:\/([^/]+))?$/);
     if (m) return list(m[1]);
     if (path.startsWith("/profile/")) {

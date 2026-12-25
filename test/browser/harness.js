@@ -27,7 +27,7 @@ const COURSE = "/math/c";
 const skill = (slug, unit = "u1", level = 0) => ({ slug, unit, level, levelAt: 0, title: `Skill ${slug}`, path: `${COURSE}/${unit}/l/e/${slug}` });
 const course = (skills) => ({ [COURSE]: { id: COURSE, path: COURSE, title: "Course", on: true, seenAt: 1, skills } });
 
-async function launch({ cfg = {}, storage = {}, at = "https://www.khanacademy.org/", html } = {}) {
+async function launch({ cfg = {}, storage = {}, at = "https://www.khanacademy.org/", html, scrollbars = false, realWindow = false } = {}) {
   const tmp = fs.mkdtempSync(path.join(process.env.KA_TMP || os.tmpdir(), "ka-review-"));
   const ext = path.join(tmp, "ext");
   for (const f of FILES) fs.cpSync(path.join(ROOT, f), path.join(ext, f), { recursive: true });
@@ -35,13 +35,16 @@ async function launch({ cfg = {}, storage = {}, at = "https://www.khanacademy.or
   fs.mkdirSync(path.join(tmp, "profile/Default"), { recursive: true });
   fs.writeFileSync(path.join(tmp, "profile/Default/Preferences"), JSON.stringify({ extensions: { ui: { developer_mode: true } } }));
   const context = await playwright().chromium.launchPersistentContext(path.join(tmp, "profile"), {
-    executablePath: chrome(), headless: true, viewport: { width: 1100, height: 760 }, ignoreDefaultArgs: ["--disable-extensions"],
-    args: ["--headless=new", `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--host-resolver-rules=MAP * ~NOTFOUND", "--no-first-run"],
+    executablePath: chrome(), headless: true, viewport: realWindow ? null : { width: 1100, height: 760 }, ignoreDefaultArgs: ["--disable-extensions", ...(scrollbars ? ["--hide-scrollbars"] : [])],
+    args: ["--headless=new", `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--host-resolver-rules=MAP * ~NOTFOUND", "--no-first-run",
+      // A 1100 px window on a 1600 px screen, so going fullscreen changes the page's size as it does for the user.
+      ...(realWindow ? ["--window-size=1100,760", "--screen-info={1600x900}"] : [])],
   });
   const state = { cfg, requests: [], html };
   await context.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    if (url.hostname !== "www.khanacademy.org") return route.abort();
+    if (url.protocol === "chrome-extension:") return route.continue();
+    if (!/^(www|es)\.khanacademy\.org$/.test(url.hostname)) return route.abort();
     state.requests.push(url.pathname);
     if (state.html) { const body = await state.html(url); if (body) return route.fulfill({ contentType: "text/html", body }); }
     const body = `<!DOCTYPE html><html><head><title>Course | Khan</title><style>body{margin:0;font:16px sans-serif} #app{height:700px}</style></head><body><div id="app"></div>
@@ -74,6 +77,12 @@ async function launch({ cfg = {}, storage = {}, at = "https://www.khanacademy.or
     tablet: async (press) => (await worker()).evaluate((press) => onPress({ press }), press),
     pen: (type, x, y, { force = 0.6, button = "left", buttons = type === "mouseReleased" ? 0 : button === "right" ? 2 : 1, pointerType = "pen" } = {}) =>
       cdp.send("Input.dispatchMouseEvent", { type, x, y, button, buttons, force, pointerType, clickCount: type === "mouseMoved" ? 0 : 1 }),
+    // Tell the extension's scripts in a tab that it was hidden or shown (Playwright keeps every tab "visible").
+    hide: async (page, hidden) => (await worker()).evaluate(async ([url, hidden]) => {
+      const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [hidden], func: (hidden) => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden }); document.dispatchEvent(new Event("visibilitychange")); } });
+    }, [page.url(), hidden]),
     // Answer the question showing, then press the button that follows.
     answer: async (value) => { await page.fill("#answer", value); await page.click('[data-testid="exercise-check-answer"]'); },
     // Do the whole set; wrong is how many questions are missed first.

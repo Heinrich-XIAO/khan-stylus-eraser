@@ -64,7 +64,8 @@ function frame(problem, styles, drawing, onLoad, replayable) {
   iframe.style.height = "400px";
   const attrs = (o = {}) => Object.entries(o).map(([k, v]) => ` ${k.replace(/[^\w:-]/g, "")}="${attr(v)}"`).join("");
   iframe.srcdoc = `<!DOCTYPE html><html${attrs(problem.htmlAttrs)}><head><meta charset="utf-8"><base href="https://www.khanacademy.org/">${sheets}` +
-    `<style>html,body{margin:0;background:#fff;overflow:hidden}</style></head><body${attrs(problem.bodyAttrs)}>${withDrawing(problem.html, drawing, replayable)}</body></html>`;
+    // Focus mode's room above the question (content.js), which snapshots from before the panel's id was kept miss.
+    `<style>html,body{margin:0;background:#fff;overflow:hidden}html.ka-stylus-focus .exercise-chrome-content-for-mobile-zoom{padding-top:62px!important}</style></head><body${attrs(problem.bodyAttrs)}>${withDrawing(problem.html, drawing, replayable)}</body></html>`;
   const crop = el("div", { className: "frame-crop" }, iframe);
   crop.style.width = `${width}px`;
   const wrap = el("div", { className: "frame-wrap" }, crop);
@@ -131,15 +132,24 @@ const duration = (ms) => {
 };
 
 // The drawing as it was at time t: the shape events up to t, replayed. After a
-// reload, what is still drawn is added anew.
+// reload, what is still on the page is added anew; what it lost is before.
 function shapesAt(shapes, t) {
   const now = new Map();
+  let before = "";
   for (const e of shapes) {
     if (e.t > t) break;
-    if (e.type === "reload") now.clear();
+    if (e.type === "reload") { now.clear(); before = e.shapes ?? ""; }
     else if (e.op === "remove") now.delete(e.id); else now.set(e.id, e.html);
   }
-  return [...now.values()].join("");
+  return { before, shapes: [...now.values()].join("") };
+}
+
+// The replayed drawing at its place: Khan Academy moves a drawing along with
+// the question (see recorder.js), and the timeline has the shapes unmoved.
+function replayed({ before, shapes }, drawing) {
+  const all = drawing?.shapes ?? "", at = all.lastIndexOf('<g class="ka-moved"');
+  const move = at >= 0 && all.endsWith("</g>") ? all.slice(at).match(/^<g [^>]*>/)[0] : "";
+  return before + (move ? `${move}${shapes}</g>` : shapes);
 }
 
 const EVENT_LABELS = {
@@ -250,7 +260,7 @@ async function show(id) {
     const setDrawing = (shapes) => {
       pending = shapes;
       const g = doc?.querySelector('[data-testid="drawing-area"] svg > g');
-      if (g) g.innerHTML = shapes ?? drawing?.shapes ?? "";
+      if (g) g.innerHTML = shapes ? replayed(shapes, drawing) : drawing?.shapes ?? "";
     };
     const events = timelineOf.get(p.id)?.events;
     section.append(el("div", { className: "problem" },

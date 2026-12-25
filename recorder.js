@@ -8,7 +8,8 @@
   const log = (...a) => localStorage.getItem("kaStylusEraserDebug") === "1" && console.log("[ka-history]", ...a);
 
   const q = (sel, root = document) => root.querySelector(sel);
-  const exerciseSlug = () => location.pathname.match(/\/e\/([^/?#]+)/)?.[1];
+  // An exercise, quiz, unit test or course challenge.
+  const exerciseSlug = () => location.pathname.match(/\/(?:e|quiz|test)\/([^/?#]+)/)?.[1];
 
   let session = null; // { id, slug, path, title, startedAt, updatedAt }
   let problem = null; // { id, sessionId, index, startedAt, updatedAt, attempts, html, width, left }
@@ -80,11 +81,11 @@
     clone.style.position = "relative";
     clone.style.width = `${root.getBoundingClientRect().width}px`;
     // Wrap it in bare copies of its ancestors so CSS rules that depend on
-    // them (".framework-perseus ...") still match, without their layout.
+    // them (".framework-perseus ...", focus mode's by the panel's id) still
+    // match, without their layout.
     let html = clone;
     for (let a = root.parentElement; a && a !== document.body; a = a.parentElement) {
       const wrap = a.cloneNode(false);
-      wrap.removeAttribute("id");
       const vars = [...a.style].filter((k) => k.startsWith("--")).map((k) => `${k}:${a.style.getPropertyValue(k)};`).join("");
       wrap.style.cssText = vars + "display:block;position:static;margin:0;padding:0;border:0;width:auto;height:auto;max-width:none;overflow:visible;transform:none";
       wrap.append(html);
@@ -123,16 +124,22 @@
     if (problem) { settleShapes(); forgetShapes(); } // another exercise's
     session = prev.session;
     lastIndex = progress.index;
-    problem = last && { ...last, left: false };
+    problem = last && { ...last, left: false, by: loadId, seenAt: last.updatedAt };
     log("resumed", session.id, problem?.id);
-    if (problem) track("reload");
+    // A page load brings the question back with an empty scratchpad, a hot
+    // reload with what was drawn since the last one: the rest is kept from before.
+    const had = prev.drawings?.find((d) => d.problemId === problem?.id)?.shapes ?? "", now = drawingShapes();
+    drawnBefore = had.endsWith(now) ? had.slice(0, had.length - now.length) : "";
+    if (problem) track("reload", drawnBefore ? { shapes: drawnBefore } : {});
     return true;
   }
 
   function ensureSession(progress) {
     const slug = exerciseSlug();
     if (resume(slug, progress)) return session;
-    const restart = progress && progress.index < lastIndex;
+    // Back at an earlier question, or at the first one with its try taken back.
+    const restart = progress && (progress.index < lastIndex ||
+      (problem?.attempts.length > 0 && emptying?.by === "start-over" && emptying.problem === problem && progress.index === problem.index && progress.status === "incomplete"));
     if (!session || session.slug !== slug || restart) {
       const now = Date.now();
       session = {
@@ -146,6 +153,7 @@
     return session;
   }
 
+  let shownIn = null; // the question's element when it was last recorded on
   let moving = false; // the problem feed is switching exercises: the page still shows the old one
 
   function ensureProblem() {
@@ -153,13 +161,15 @@
     if (moving || !slug || !progress) return null;
     if (recalled !== slug) { if (asked !== slug) recall(slug); return null; }
     ensureSession(progress);
+    shownIn = q(".perseus-renderer");
     if (!problem || problem.index !== progress.index || problem.left) {
       // Shapes still showing belong to the question before.
       if (problem) settleShapes();
       forgetShapes();
       const now = Date.now();
       problem = { id: `${session.id}:${progress.index}:${now}`, sessionId: session.id, index: progress.index,
-        startedAt: now, updatedAt: now, attempts: [], html: "", width: 0 };
+        startedAt: now, updatedAt: now, attempts: [], html: "", width: 0, by: loadId };
+      drawnBefore = "";
       log("new problem", problem.id);
       track("shown");
     }
@@ -208,6 +218,7 @@
   //   scratchpad {open}     the scratchpad was opened or closed
   //   tool {name, value}    a scratchpad tool, Undo, or a color ("Color", value) was picked
   //   stroke {end, tool, pointerType, button}   a press on the scratchpad, from t to end
+  //                         after a reload, shapes: the drawing from before it that the page no longer has
   //   shape {op, id, html}  a drawn shape was added, changed (its state once the pen
   //                         lifted) or removed; t is when the change began
   //   answer {how, target, value}   the answer was clicked, typed ("input") or dragged ("press")
@@ -219,15 +230,29 @@
     storeEvent(p.id, { problemId: p.id, sessionId: p.sessionId, event });
   }
 
-  // Check: the buttons tell the result. "Try again" means wrong, "Next
-  // question" (or another label replacing "Check") means right.
+  // Check: the buttons tell the result. The next question's button means right,
+  // another label on Check's own ("Try again") wrong. Not by their words: the
+  // site comes in many languages.
   const visibleButton = (id) => [...document.querySelectorAll(`[data-testid="${id}"]`)].find((el) => el.getClientRects().length);
 
-  function gradedStatus() {
+  const textOf = (el) => el?.textContent.trim() ?? "";
+  let checkLabel = "", againLabel = "";
+
+  // "Almost correct, but it needs to be simplified", a missing %: Khan Academy
+  // says so and lets you try again without counting it. The question's dot stays
+  // empty; after a miss, only the message tells.
+  function uncounted(p) {
+    if (currentProgress()?.status === "incomplete") return true;
+    const said = document.getElementById(visibleButton("exercise-check-answer")?.getAttribute("aria-controls"));
+    return p?.attempts.length > 0 && /almost there|please check your answer/i.test(textOf(said));
+  }
+
+  function gradedStatus(p) {
     if (visibleButton("exercise-next-question")) return "correct";
-    const label = visibleButton("exercise-check-answer")?.textContent.trim();
-    if (!label || /^check/i.test(label)) return null;
-    return /try again/i.test(label) ? "incorrect" : "correct";
+    const label = textOf(visibleButton("exercise-check-answer"));
+    if (!label || label === checkLabel) return null;
+    againLabel = label;
+    return uncounted(p) ? null : "incorrect";
   }
 
   let grading = null; // { look, stop } while waiting for a Check's result
@@ -243,8 +268,10 @@
     let tries = 0;
     const stop = () => { clearInterval(poll); grading = null; };
     const look = () => {
-      const status = gradedStatus();
-      if (!status && ++tries < 40) return;
+      // Moved on without this script hearing of it: what shows is another question's.
+      const elsewhere = p && (session?.slug !== exerciseSlug() || (currentProgress()?.index ?? p.index) !== p.index);
+      const status = elsewhere ? null : gradedStatus(p);
+      if (!status && !elsewhere && ++tries < 40) return;
       stop();
       if (!p || !status) return;
       p.attempts.push({ at: Date.now(), status });
@@ -282,31 +309,53 @@
   const inDrawing = (el) => !!el.closest('[data-testid="drawing-area"]');
   // The question and its answer fields, without the scratchpad.
   const inQuestion = (el) => !inDrawing(el) && !!captureRoot()?.root.contains(el);
-  const isTool = (el) => /\bTool$|^Undo$|^Drawing controls$/.test(el.getAttribute("aria-label") || "") || el.matches('input[type="color"]');
-  const activeTool = () => [...document.querySelectorAll('[role="radio"][aria-checked="true"]')]
-    .map((el) => el.getAttribute("aria-label")).find((l) => /\bTool$/.test(l || ""));
+  // The scratchpad's tools: pen, text and eraser, in that order. Recorded by
+  // their English names, whatever the site's language.
+  const tools = () => [...document.querySelectorAll('[role="toolbar"] [role="radio"], [data-testid="drawing-area"] [role="radio"]')]
+    .filter((el) => !el.closest(".perseus-renderer"));
+  function toolName(el) {
+    const name = el.getAttribute("aria-label") || "", all = tools(), i = all.indexOf(el);
+    if (i < 0 || /\bTool$/.test(name)) return name;
+    return i === 0 ? "Pen Tool" : i === all.length - 1 ? "Eraser Tool" : "Text Tool";
+  }
+  const isTool = (el) => tools().includes(el) || /\bTool$|^Undo$|^Drawing controls$/.test(el.getAttribute("aria-label") || "") || el.matches('input[type="color"]');
+  const activeTool = () => {
+    const el = tools().find((el) => el.getAttribute("aria-checked") === "true");
+    return el && toolName(el);
+  };
 
   window.addEventListener("click", (e) => {
     if (!(e.target instanceof Element)) return;
     const btn = e.target.closest('button, a, [role="button"], [role="radio"], [role="checkbox"]');
     const id = btn?.getAttribute("data-testid");
-    if (id === "exercise-check-answer" && /^check/i.test(btn.textContent.trim())) {
+    if (id === "exercise-check-answer") {
+      const text = textOf(btn);
+      if (/^try again/i.test(text) || text === againLabel || (grading && text !== checkLabel)) return settleGrading();
+      checkLabel = text;
       onCheck();
-    } else if (id === "exercise-check-answer") {
-      settleGrading(); // Try again
-    } else if (id === "exercise-next-question" || id === "start-over-button") {
-      track(id === "start-over-button" ? "start-over" : "next");
+    } else if (id === "exercise-next-question") {
+      track("next");
       leave();
-      if (id === "start-over-button") lastIndex = Infinity;
+    } else if (id === "start-over-button") {
+      // It asks first ("Don't give up yet!"): the page tells whether it did.
+      flushDrawingChange();
+      save(id);
+      track("start-over");
+      emptying = { problem, by: "start-over" };
     } else if (id === "toggle-drawing-area" || id === "exercise-skip-button") {
       // Skip asks "Are you sure?" first, so it doesn't end the question. After a
       // miss the same button is Hints.
-      settleGrading();
+      if (id === "exercise-skip-button") {
+        grading?.look();
+        flushDrawingChange();
+        emptying = { problem, by: "skip" };
+      }
       save(id);
       if (id === "exercise-skip-button") track(/hint/i.test(btn.textContent) ? "hint" : "skip", { target: describe(btn) });
       else track("scratchpad", { open: btn.getAttribute("aria-pressed") !== "true" });
     } else if (btn && isTool(btn)) {
-      if (!btn.matches('input[type="color"]')) track("tool", { name: btn.getAttribute("aria-label") });
+      emptying = null;
+      if (!btn.matches('input[type="color"]')) track("tool", { name: toolName(btn) });
     } else if (inDrawing(e.target)) {
       // A stroke: the pointer handlers record it.
     } else if (btn && /hint|help/i.test(describe(btn))) {
@@ -322,7 +371,9 @@
 
   window.addEventListener("input", (e) => {
     const el = e.target;
-    if (!(el instanceof Element) || inDrawing(el)) return;
+    if (!(el instanceof Element)) return;
+    // A note's text is no change to the page's elements, so the observer misses it.
+    if (inDrawing(el)) { if (el.matches("textarea")) drawTimer ||= setTimeout(flushDrawingChange, 300); return; }
     const value = el.isContentEditable ? el.textContent : el.value;
     if (el.matches('input[type="color"]')) track("tool", { name: "Color", value });
     else if (inQuestion(el) && ensureProblem()) track("answer", { how: "input", target: describe(el), value });
@@ -335,6 +386,7 @@
   window.addEventListener("pointerdown", (e) => {
     if (!(e.target instanceof Element)) return;
     if (inDrawing(e.target)) {
+      emptying = null;
       if (!ensureProblem()) return;
       stroke = { pointerId: e.pointerId, t: Date.now(), tool: activeTool(), pointerType: e.pointerType, button: e.button };
     } else if (e.target.closest("svg, canvas") && !e.target.closest("button, a, label, input") && inQuestion(e.target) && ensureProblem()) {
@@ -356,10 +408,29 @@
   // click handler above has marked that question left by then, so the
   // emptying isn't taken for an erase.
   const shapesGroup = () => q('[data-testid="drawing-area"] #drawing-area-shapes-group');
-  const drawingShapes = () => shapesGroup()?.innerHTML ?? "";
+  // A shape's HTML, with what was typed into a note: that's no part of its HTML.
+  function shapeHtml(el) {
+    const typed = el.querySelectorAll("textarea");
+    if (!typed.length) return el.outerHTML;
+    const copy = el.cloneNode(true);
+    copy.querySelectorAll("textarea").forEach((t, i) => { t.textContent = typed[i].value; });
+    return copy.outerHTML;
+  }
+  // Khan Academy moves the whole drawing along when the question moves, as when
+  // the window gets wider. viewer.js knows the wrapper by its class.
+  function drawingShapes() {
+    const group = shapesGroup();
+    if (!group?.children.length) return "";
+    const shapes = [...group.children].map(shapeHtml).join(""), move = group.getAttribute("transform");
+    return move ? `<g class="ka-moved" transform="${move}">${shapes}</g>` : shapes;
+  }
   let seenShapes = "";
+  let drawnBefore = ""; // this question's drawing from before a page load, no longer on the scratchpad
+  // { problem, by } after Skip or Start over: if confirmed, the scratchpad
+  // empties with the old question still showing. Drawing on means it wasn't.
+  let emptying = null;
 
-  const isCurrent = () => problem && !problem.left && problem.index === currentProgress()?.index;
+  const isCurrent = () => problem && !problem.left && session?.slug === exerciseSlug() && problem.index === currentProgress()?.index;
 
   // Each shape element's id and last HTML, for the timeline's shape events.
   // A shape's add or change is held until the pen lifts, so a stroke is one
@@ -368,7 +439,7 @@
   const forgotten = new WeakSet(); // shapes of a question already left
   const known = new Map(); // element -> html
   const unsettled = new Map(); // element -> { t, op }
-  const loadId = Date.now().toString(36);
+  const loadId = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   let shapeCount = 0;
   const shapeId = (el) => shapeIds.get(el) ?? shapeIds.set(el, `${loadId}.${shapeCount++}`).get(el);
 
@@ -378,7 +449,7 @@
     for (const el of shapesGroup()?.children ?? []) {
       if (forgotten.has(el)) continue;
       present.add(el);
-      const html = el.outerHTML;
+      const html = shapeHtml(el);
       if (known.get(el) === html) continue;
       if (!unsettled.has(el)) unsettled.set(el, { t: now, op: known.has(el) ? "change" : "add" });
       known.set(el, html);
@@ -408,11 +479,16 @@
   function onDrawingChange() {
     const shapes = drawingShapes();
     if (shapes === seenShapes) return;
+    if (!shapes && emptying && emptying.problem === problem) {
+      // Starting over: what comes next, even at the same question, is a new practice.
+      if (emptying.by === "start-over" && problem) { problem.left = true; lastIndex = Infinity; forgetShapes(); }
+      return;
+    }
     seenShapes = shapes;
     if (!isCurrent() && !shapes) return;
     if (!isCurrent() || !problem.html) save("draw");
     if (!isCurrent()) return;
-    storeDrawing(problem.id, { problemId: problem.id, sessionId: problem.sessionId, shapes });
+    storeDrawing(problem.id, { problemId: problem.id, sessionId: problem.sessionId, shapes: drawnBefore + shapes });
     diffShapes();
   }
 
@@ -429,7 +505,7 @@
   const drawingObserver = new MutationObserver(() => {
     drawTimer ||= setTimeout(flushDrawingChange, 300);
   });
-  drawingObserver.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["d"] });
+  drawingObserver.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["d", "transform"] });
   kaLifetime.addEventListener("abort", () => { drawingObserver.disconnect(); clearTimeout(drawTimer); });
 
   // A new question starts its timeline when it shows, not at the first thing
@@ -438,7 +514,9 @@
   const watch = () => {
     queued = false;
     const progress = currentProgress();
-    if (progress && (!problem || problem.index !== progress.index)) ensureProblem();
+    // Another exercise by a link, once its own question has come.
+    const other = problem && session.slug !== exerciseSlug() && q(".perseus-renderer") !== shownIn;
+    if (progress && (!problem || problem.index !== progress.index || other)) ensureProblem();
   };
   watch();
   kaObserve(() => { if (!queued) { queued = true; setTimeout(watch, 200); } });
