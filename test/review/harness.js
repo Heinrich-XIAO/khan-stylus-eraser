@@ -1,0 +1,109 @@
+// Runs the real extension in a throwaway Chromium profile against
+// khan-fixture.js. Nothing reaches the network: every request is answered here
+// or refused. Needs playwright-core and a Chromium build:
+//   PLAYWRIGHT_CORE  path of the playwright-core package (default: a normal require)
+//   CHROME           path of the browser (default: newest in ~/.cache/ms-playwright)
+//   KA_TMP           where the throwaway profiles go (default: the system temp folder)
+const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+const ROOT = path.join(__dirname, "../..");
+const FILES = ["manifest.json", "background.js", "history-db.js", "content.js", "recorder.js", "progress.js", "feed-core.js", "feed.js",
+  "feed.html", "feed-page.js", "viewer.html", "viewer.js", "icons"];
+
+function playwright() {
+  const known = path.join(os.homedir(), ".local/share/playwright-mcp/node_modules/playwright-core");
+  for (const p of [process.env.PLAYWRIGHT_CORE, "playwright-core", known]) {
+    try { if (p) return require(p); } catch { /* next */ }
+  }
+  throw new Error("playwright-core not found: set PLAYWRIGHT_CORE");
+}
+function chrome() {
+  if (process.env.CHROME) return process.env.CHROME;
+  const dir = path.join(os.homedir(), ".cache/ms-playwright");
+  const builds = fs.readdirSync(dir).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => b.split("-")[1] - a.split("-")[1]);
+  return builds.map((b) => path.join(dir, b, "chrome-linux64/chrome")).find(fs.existsSync);
+}
+
+const COURSE = "/math/c";
+const skill = (slug, unit = "u1", level = 0) => ({ slug, unit, level, levelAt: 0, title: `Skill ${slug}`, path: `${COURSE}/${unit}/l/e/${slug}` });
+const course = (skills) => ({ [COURSE]: { id: COURSE, path: COURSE, title: "Course", on: true, seenAt: 1, skills } });
+
+async function launch({ cfg = {}, storage = {}, at = "https://www.khanacademy.org/", html } = {}) {
+  const tmp = fs.mkdtempSync(path.join(process.env.KA_TMP || os.tmpdir(), "ka-review-"));
+  const ext = path.join(tmp, "ext");
+  for (const f of FILES) fs.cpSync(path.join(ROOT, f), path.join(ext, f), { recursive: true });
+  // Developer mode on, as in the user's browser: an unpacked extension can't reload without it.
+  fs.mkdirSync(path.join(tmp, "profile/Default"), { recursive: true });
+  fs.writeFileSync(path.join(tmp, "profile/Default/Preferences"), JSON.stringify({ extensions: { ui: { developer_mode: true } } }));
+  const context = await playwright().chromium.launchPersistentContext(path.join(tmp, "profile"), {
+    executablePath: chrome(), headless: true, viewport: { width: 1100, height: 760 }, ignoreDefaultArgs: ["--disable-extensions"],
+    args: ["--headless=new", `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--host-resolver-rules=MAP * ~NOTFOUND", "--no-first-run"],
+  });
+  const state = { cfg, requests: [], html };
+  await context.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.hostname !== "www.khanacademy.org") return route.abort();
+    state.requests.push(url.pathname);
+    if (state.html) { const body = await state.html(url); if (body) return route.fulfill({ contentType: "text/html", body }); }
+    const body = `<!DOCTYPE html><html><head><title>Course | Khan</title><style>body{margin:0;font:16px sans-serif} #app{height:700px}</style></head><body><div id="app"></div>
+      <script>window.CFG=${JSON.stringify(state.cfg)}</script><script>${fs.readFileSync(path.join(__dirname, "khan-fixture.js"), "utf8")}</script></body></html>`;
+    return route.fulfill({ contentType: "text/html", body });
+  });
+  const worker = async () => {
+    for (let i = 0; i < 100; i++) {
+      for (const w of context.serviceWorkers().reverse()) {
+        try { if (await w.evaluate(() => !!chrome.storage && typeof HistoryDB === "object")) return w; } catch { /* gone */ }
+      }
+      await sleep(100);
+    }
+    throw new Error("no service worker");
+  };
+  const sw = await worker();
+  await sleep(300); // the install event injects into open tabs; let it pass
+  await sw.evaluate((s) => chrome.storage.local.set(s), storage);
+  const page = context.pages()[0] ?? await context.newPage();
+  page.setDefaultTimeout(8000);
+  await page.goto(at);
+  await sleep(300);
+  const cdp = await context.newCDPSession(page);
+  const h = {
+    context, page, cdp, ext, worker, state,
+    feed: (sel) => page.locator(`[data-ka-feed] ${sel}`),
+    storage: async (k) => (await (await worker()).evaluate((k) => chrome.storage.local.get(k), k))[k],
+    log: () => page.evaluate(() => window.__fixture.log),
+    strokes: () => page.evaluate(() => window.__fixture.strokes.map((s) => s.map((p) => [...p]))),
+    tablet: async (press) => (await worker()).evaluate((press) => onPress({ press }), press),
+    pen: (type, x, y, { force = 0.6, button = "left", buttons = type === "mouseReleased" ? 0 : button === "right" ? 2 : 1, pointerType = "pen" } = {}) =>
+      cdp.send("Input.dispatchMouseEvent", { type, x, y, button, buttons, force, pointerType, clickCount: type === "mouseMoved" ? 0 : 1 }),
+    // Answer the question showing, then press the button that follows.
+    answer: async (value) => { await page.fill("#answer", value); await page.click('[data-testid="exercise-check-answer"]'); },
+    // Do the whole set; wrong is how many questions are missed first.
+    async doSet(wrong = 0, total = 4) {
+      for (let i = 0; i < total; i++) {
+        if (i < wrong) { await h.answer("1"); await page.click('button:text-is("Try again")'); }
+        await h.answer("7");
+        await page.waitForSelector('[data-testid="exercise-next-question"]');
+        if (i < total - 1) { await sleep(220); await page.click('button:text-is("Next question")'); }
+      }
+    },
+    // What git pull does: the extension's files change, and the watcher reloads it.
+    async hotReload() {
+      const old = await worker();
+      const gone = new Promise((r) => old.once("close", r));
+      await sleep(1200); // the watcher's first read
+      fs.appendFileSync(path.join(ext, "feed-core.js"), `\n// ${Date.now()}\n`);
+      await Promise.race([gone, sleep(8000).then(() => { throw new Error("extension did not reload"); })]);
+      await worker();
+      await sleep(900);
+    },
+    async close() { await context.close().catch(() => {}); fs.rmSync(tmp, { recursive: true, force: true }); },
+  };
+  return h;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(test, ms = 5000, what = "condition") {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) { const v = await test(); if (v) return v; }
+  throw new Error(`timed out: ${what}`);
+}
+
+module.exports = { launch, sleep, until, skill, course, COURSE, ROOT };
