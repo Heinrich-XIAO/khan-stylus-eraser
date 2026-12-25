@@ -23,11 +23,11 @@ run("the last Check pressed twice quickly still ends the set", {}, async (h) => 
   await start(h);
   for (let i = 0; i < 3; i++) { await h.answer("7"); await sleep(250); await h.page.click('button:text-is("Next question")'); }
   await h.page.fill("#answer", "7");
+  // The second press comes as soon as Check turns into "Show summary", before the feed has seen that.
+  await h.page.evaluate(() => { const o = new MutationObserver(() => { const b = [...document.querySelectorAll("button")].find((b) => b.textContent === "Show summary"); if (b) { o.disconnect(); b.click(); } }); o.observe(document.querySelector("#main"), { childList: true }); });
   await h.tablet("bottom");
-  await sleep(70);
-  await h.tablet("bottom"); // now "Show summary"
   await sleep(1500);
-  assert.ok((await h.log()).includes("summary"));
+  assert.ok((await h.log()).includes("summary"), (await h.log()).join("; "));
   assert.ok(await h.feed(".sheet").isVisible(), "the feed says how the set went and what's next");
 });
 

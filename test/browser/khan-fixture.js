@@ -11,7 +11,14 @@ if (typeof window !== "undefined") (() => {
     // Academy scrolls past the title when the exercise opens, and moves the drawing along when the question moves sideways.
     real: 0, startOver: false,
     // The course page shows its skills this long before their levels; the bonus question takes this long to load.
-    levelsMs: 0, bonusMs: 0 }, window.CFG);
+    levelsMs: 0, bonusMs: 0,
+    // As in Khan Academy's code (read 2026-12-24). loadDots: a missed question that comes back after a load is shown
+    // with the next question's dot as the current one; on the last one the row moves up by one, its last dot empty.
+    // hints: the height the solution adds under the question; the scratchpad then moves the drawing by half of what
+    // its box grew. postMs: how long Check is a spinner, without its test id, while the answer is sent.
+    // nextGapMs: how long the next question takes to load after Next has emptied the scratchpad.
+    // wording: the same words for every question, and Next comes with the solution.
+    loadDots: false, wording: "", hints: 0, postMs: 0, nextGapMs: 0 }, window.CFG);
   const F = window.__fixture = { log: [], strokes: [], loadedAt: Date.now() };
   const app = document.getElementById("app");
   const $ = (s) => document.querySelector(s);
@@ -49,16 +56,31 @@ if (typeof window !== "undefined") (() => {
   addEventListener("pointerup", (e) => { if (live) { live.points.push(at(e)); draw(); live = null; } });
   let homeLeft = null;
   const shift = () => (CFG.real && homeLeft !== null && $(".perseus-renderer") ? $(".perseus-renderer").getBoundingClientRect().left - homeLeft : 0);
-  const at = (e) => { if (!CFG.real) return [e.clientX, e.clientY]; homeLeft ??= $(".perseus-renderer").getBoundingClientRect().left; const r = svg.getBoundingClientRect(); return [e.clientX - r.left - shift(), e.clientY - r.top]; };
+  const moved = [0, 0];
+  if (CFG.hints) {
+    let was = null;
+    const watcher = new ResizeObserver(() => {
+      const { width, height } = area.parentElement.getBoundingClientRect(), before = was;
+      was = { width, height };
+      if (!before || !group.children.length || (before.width === width && before.height === height)) return;
+      moved[0] += (width - before.width) / 2; moved[1] += (height - before.height) / 2;
+      group.setAttribute("transform", `matrix(1,0,0,1,${moved})`);
+    });
+    addEventListener("fixture:question", () => { was = null; watcher.disconnect(); watcher.observe(area.parentElement); });
+  }
+  const at = (e) => { if (CFG.hints) { const r = svg.getBoundingClientRect(); return [e.clientX - r.left - moved[0], e.clientY - r.top - moved[1]]; } if (!CFG.real) return [e.clientX, e.clientY]; homeLeft ??= $(".perseus-renderer").getBoundingClientRect().left; const r = svg.getBoundingClientRect(); return [e.clientX - r.left - shift(), e.clientY - r.top]; };
   addEventListener("resize", () => { if (CFG.real) group.setAttribute("transform", `matrix(1,0,0,1,${shift()},0)`); });
   const openPad = (on) => { area.style.display = on ? "block" : "none"; };
 
   // ---- exercise ----
-  let set = null;
+  let set = null, cameBack = false;
+  const current = () => Math.min(set.index + (cameBack ? 1 : 0), set.dots.length - 1); // the dot shown as the current one
+  const shownDots = () => cameBack && set.index === set.dots.length - 1 ? [...set.dots.slice(1), "incomplete"] : set.dots;
   const key = (slug) => "set:" + slug;
   const keep = () => sessionStorage.setItem(key(set.slug), JSON.stringify(set));
   function exercise(slug) {
     const old = sessionStorage.getItem(key(slug));
+    cameBack = CFG.loadDots && !!old && JSON.parse(old).dots[JSON.parse(old).index] === "incorrect";
     set = old ? JSON.parse(old) : { slug, index: 0, dots: Array(CFG.total).fill("incomplete"), bonus: false };
     if (CFG.letsGo && !old) {
       app.innerHTML = `<button id="go">Let's go</button>`;
@@ -72,8 +94,8 @@ if (typeof window !== "undefined") (() => {
     app.innerHTML = `<div id="content-library-content-panel"><header><h1 data-testid="content-library-content-title">Skill ${set.slug}</h1></header>
       <div class="exercise-chrome-content-for-mobile-zoom"><div>
       <div class="bibliotron-exercise" style="position:relative;height:420px" id="ex">
-        <div class="perseus-renderer"><p id="text">Question ${index + 1} of ${set.slug}. Work it out.</p>${CFG.question || `<input type="text" id="answer">`}</div></div>
-      <div>${dots.map((s, i) => `<span data-testid="exercise-progress-${i}-${s}${i === index ? "-current" : ""}">o</span>`).join("")}</div>
+        <div class="perseus-renderer"><div class="deprecated-perseus-container" id="text">${CFG.wording || `Question ${index + 1} of ${set.slug}. Work it out.`}</div>${CFG.question || `<input type="text" id="answer">`}</div></div>
+      <div>${shownDots().map((s, i) => `<span data-testid="exercise-progress-${i}-${s}${i === current() ? "-current" : ""}">o</span>`).join("")}</div>
       <button data-testid="toggle-drawing-area" aria-pressed="false">${T.draw}</button>
       <button id="hint">Get a hint</button><button data-testid="exercise-skip-button">${T.skip}</button>
       <span id="main"></span></div></div></div>${CFG.iframe}`;
@@ -104,16 +126,18 @@ if (typeof window !== "undefined") (() => {
     $("[data-testid=exercise-skip-button]").onclick = F.skip = () => { F.log.push("skip"); mark("skipped"); const go = () => { after(); next(); }; if (!CFG.skipGapMs) return go(); group.replaceChildren(); setTimeout(go, CFG.skipGapMs); };
     $("[data-testid=toggle-drawing-area]").onclick = () => setTimeout(() => openPad(area.style.display === "none"), CFG.openMs);
     check();
+    dispatchEvent(new Event("fixture:question"));
   }
   const main = (id, label, run) => { $("#main").innerHTML = `<button data-testid="${id}">${label}</button>`; $("#main button").onclick = run; };
   const value = () => CFG.read ? CFG.read() : $("#answer").value;
   const mark = (s) => { if (set.dots[set.index] === "incomplete") set.dots[set.index] = s; dots(); keep(); };
   const dots = () => document.querySelectorAll("[data-testid^=exercise-progress-]").forEach((el, i) =>
-    el.setAttribute("data-testid", `exercise-progress-${i}-${set.dots[i]}${i === set.index ? "-current" : ""}`));
+    el.setAttribute("data-testid", `exercise-progress-${i}-${shownDots()[i]}${i === current() ? "-current" : ""}`));
   function check() {
     main("exercise-check-answer", T.check, () => {
       F.log.push("check " + value());
       if (CFG.incomplete && !value()) return;
+      if (CFG.postMs) $("#main").innerHTML = `<button disabled>Loading</button>`;
       setTimeout(() => {
         const right = value() === CFG.answer;
         mark(right ? "correct" : "incorrect");
@@ -121,9 +145,9 @@ if (typeof window !== "undefined") (() => {
           main("exercise-check-answer", T.again, check);
           const hints = $("[data-testid=exercise-skip-button]"); // Skip turns into this
           hints.textContent = "Hints";
-          hints.onclick = () => F.log.push("hints");
+          hints.onclick = () => { F.log.push("hints"); if (CFG.wording) after(); if (CFG.hints) $(".perseus-renderer").insertAdjacentHTML("beforeend", `<div class="perseus-hint-renderer last-hint" style="height:${CFG.hints}px">The solution</div>`); };
         }
-      }, CFG.gradeMs);
+      }, CFG.postMs || CFG.gradeMs);
     });
   }
   function after() {
@@ -137,7 +161,7 @@ if (typeof window !== "undefined") (() => {
   }
   function next() {
     F.log.push("next");
-    if (set.index < set.dots.length - 1) { set.index++; keep(); return question(); }
+    if (set.index < set.dots.length - 1) { set.index++; cameBack = false; keep(); if (!CFG.nextGapMs) return question(); group.replaceChildren(); return void setTimeout(question, CFG.nextGapMs); }
     sessionStorage.removeItem(key(set.slug));
     F.log.push("summary");
     app.innerHTML = `<h1>Summary</h1><button id="again">Try again</button>`;

@@ -157,8 +157,8 @@ function shapesAt(shapes, t) {
   return { before, shapes: [...now.values()].join("") };
 }
 
-// The replayed drawing at its place: Khan Academy moves a drawing along with
-// the question (see recorder.js), and the timeline has the shapes unmoved.
+// The replayed drawing at its place: Khan Academy moves a drawing sideways with
+// the question (see recorder.js), and the timeline has the shapes without that.
 function replayed({ before, shapes }, drawing) {
   const all = drawing?.shapes ?? "", at = all.lastIndexOf('<g class="ka-moved"');
   const move = at >= 0 && all.endsWith("</g>") ? all.slice(at).match(/^<g [^>]*>/)[0] : "";

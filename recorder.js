@@ -19,7 +19,31 @@
   function currentProgress() {
     const el = q('[data-testid^="exercise-progress-"][data-testid$="-current"]');
     const m = el?.getAttribute("data-testid").match(/^exercise-progress-(\d+)-([a-z-]+?)-current$/);
-    return m ? { index: +m[1], status: m[2] } : null;
+    if (!m) return null;
+    // Skipped, so another question shows now, maybe at the same dot.
+    if (reopened && emptying?.by === "skip" && emptying.text !== questionText()) reopened = null;
+    if (reopened && reopened.slug === exerciseSlug() && reopened.shown === +m[1]) return { index: reopened.index, status: "incorrect" };
+    return { index: +m[1], status: m[2] };
+  }
+
+  // The question's words, without its answer fields and pictures: those load
+  // later and change with the answer.
+  function questionText(root = document) {
+    const el = root.querySelector(".perseus-renderer")?.cloneNode(true);
+    el?.querySelectorAll(".perseus-widget-container, .perseus-hint-renderer").forEach((x) => x.remove());
+    return el?.textContent.replace(/\s+/g, " ").trim() ?? "";
+  }
+
+  // A question missed before a page load comes back with the next one's dot as
+  // the current one, or on the last question with an empty dot of its own.
+  let reopened = null; // { slug, shown, index }: the dot it shows, and its real one
+  function findReopened(slug, problems, progress) {
+    const last = [...problems].sort((a, b) => a.startedAt - b.startedAt).at(-1);
+    if (progress.status !== "incomplete" || last?.attempts.at(-1)?.status !== "incorrect" || last.done || ![0, 1].includes(progress.index - last.index)) return null;
+    const t = document.createElement("template");
+    t.innerHTML = last.html;
+    const text = questionText();
+    return text && text === questionText(t.content) ? { slug, shown: progress.index, index: last.index } : null;
   }
 
   const pageTitle = () => q('[data-testid="content-library-content-title"]')?.textContent.trim();
@@ -117,6 +141,8 @@
     const prev = stored;
     stored = null;
     if (session?.slug === slug || !prev?.session || !progress) return false;
+    reopened = findReopened(slug, prev.problems, progress);
+    if (reopened) progress = currentProgress();
     if (progress.index < Math.max(...prev.problems.map((p) => p.index))) return false;
     const last = prev.problems.filter((p) => p.index === progress.index).sort((a, b) => a.startedAt - b.startedAt).at(-1) ?? null;
     // Tried before, but untried on the page: this is a new set.
@@ -128,10 +154,17 @@
     log("resumed", session.id, problem?.id);
     // A page load brings the question back with an empty scratchpad, a hot
     // reload with what was drawn since the last one: the rest is kept from before.
-    const had = prev.drawings?.find((d) => d.problemId === problem?.id)?.shapes ?? "", now = drawingShapes();
-    drawnBefore = had.endsWith(now) ? had.slice(0, had.length - now.length) : "";
-    if (problem) track("reload", drawnBefore ? { shapes: drawnBefore } : {});
+    if (problem) broughtBack(prev.drawings?.find((d) => d.problemId === problem.id)?.shapes ?? "");
     return true;
+  }
+
+  // The question is back, with had stored of its drawing: what the page no
+  // longer has of it is kept from before.
+  function broughtBack(had) {
+    const now = drawingShapes();
+    drawnBefore = had.endsWith(now) ? had.slice(0, had.length - now.length) : emptied ? had : "";
+    emptied = null;
+    track("reload", drawnBefore ? { shapes: drawnBefore } : {});
   }
 
   function ensureSession(progress) {
@@ -157,10 +190,12 @@
   let moving = false; // the problem feed is switching exercises: the page still shows the old one
 
   function ensureProblem() {
-    const progress = currentProgress(), slug = exerciseSlug();
+    let progress = currentProgress();
+    const slug = exerciseSlug();
     if (moving || !slug || !progress) return null;
     if (recalled !== slug) { if (asked !== slug) recall(slug); return null; }
     ensureSession(progress);
+    progress = currentProgress(); // the session may show it to be an earlier question, reopened
     shownIn = q(".perseus-renderer");
     if (!problem || problem.index !== progress.index || problem.left) {
       // Shapes still showing belong to the question before.
@@ -263,6 +298,7 @@
     // try in a new one, rather than not at all.
     if (!moving && exerciseSlug()) recalled = asked = exerciseSlug();
     save("check");
+    emptying = null; // still the same question, so it wasn't started over or skipped
     track("check");
     const p = problem;
     let tries = 0;
@@ -297,6 +333,7 @@
     settleShapes();
     save("leave");
     if (problem) problem.left = true;
+    emptying = reopened = null;
     forgetShapes();
   }
 
@@ -335,6 +372,7 @@
       onCheck();
     } else if (id === "exercise-next-question") {
       track("next");
+      if (problem) problem.done = true; // stored with it: it won't come back
       leave();
     } else if (id === "start-over-button") {
       // It asks first ("Don't give up yet!"): the page tells whether it did.
@@ -348,7 +386,7 @@
       if (id === "exercise-skip-button") {
         grading?.look();
         flushDrawingChange();
-        emptying = { problem, by: "skip" };
+        emptying = { problem, by: "skip", text: questionText() };
       }
       save(id);
       if (id === "exercise-skip-button") track(/hint/i.test(btn.textContent) ? "hint" : "skip", { target: describe(btn) });
@@ -408,24 +446,41 @@
   // click handler above has marked that question left by then, so the
   // emptying isn't taken for an erase.
   const shapesGroup = () => q('[data-testid="drawing-area"] #drawing-area-shapes-group');
+  // Khan Academy moves the whole drawing by half of what the exercise's box
+  // grew. Sideways that keeps it with the question, which is centered: the
+  // stored drawing is moved along. Downwards (hints or the solution opened) the
+  // question stays at the top: each shape is stored as far down as when it was
+  // drawn. That's marked on it, for the copy a hot reload starts.
+  function moved(group = shapesGroup()) {
+    const list = group?.transform.baseVal, all = [0, 0];
+    for (let i = 0; i < (list?.numberOfItems ?? 0); i++) { const { e, f } = list.getItem(i).matrix; all[0] += e; all[1] += f; }
+    return { x: all[0], y: all[1] };
+  }
+  const DOWN = "data-ka-down";
+  const places = new WeakMap(); // shape -> its own place and form, as last seen
+  function downOf(el) {
+    const place = ["d", "x", "y", "width", "height", "transform"].map((a) => el.getAttribute(a)).join("|"), was = places.get(el);
+    if (!el.hasAttribute(DOWN) || (was !== undefined && was !== place)) el.setAttribute(DOWN, moved().y);
+    places.set(el, place);
+    return +el.getAttribute(DOWN);
+  }
   // A shape's HTML, with what was typed into a note: that's no part of its HTML.
   function shapeHtml(el) {
-    const typed = el.querySelectorAll("textarea");
-    if (!typed.length) return el.outerHTML;
-    const copy = el.cloneNode(true);
+    const down = downOf(el), typed = el.querySelectorAll("textarea"), copy = el.cloneNode(true);
+    copy.removeAttribute(DOWN);
     copy.querySelectorAll("textarea").forEach((t, i) => { t.textContent = typed[i].value; });
-    return copy.outerHTML;
+    return down ? `<g transform="translate(0 ${down})">${copy.outerHTML}</g>` : copy.outerHTML;
   }
-  // Khan Academy moves the whole drawing along when the question moves, as when
-  // the window gets wider. viewer.js knows the wrapper by its class.
+  // viewer.js knows the wrapper by its class.
   function drawingShapes() {
     const group = shapesGroup();
     if (!group?.children.length) return "";
-    const shapes = [...group.children].map(shapeHtml).join(""), move = group.getAttribute("transform");
-    return move ? `<g class="ka-moved" transform="${move}">${shapes}</g>` : shapes;
+    return `<g class="ka-moved" transform="translate(${moved(group).x} 0)">${[...group.children].map(shapeHtml).join("")}</g>`;
   }
   let seenShapes = "";
   let drawnBefore = ""; // this question's drawing from before a page load, no longer on the scratchpad
+  let storedLast = null; // { id, shapes }: the question's drawing as stored last
+  let emptied = null;    // the same, once the scratchpad emptied because another page showed, such as a video
   // { problem, by } after Skip or Start over: if confirmed, the scratchpad
   // empties with the old question still showing. Drawing on means it wasn't.
   let emptying = null;
@@ -485,10 +540,15 @@
       return;
     }
     seenShapes = shapes;
-    if (!isCurrent() && !shapes) return;
+    if (!isCurrent() && !shapes) {
+      if (problem && !problem.left && storedLast?.id === problem.id) { settleShapes(); forgetShapes(); emptied = storedLast; }
+      return;
+    }
     if (!isCurrent() || !problem.html) save("draw");
     if (!isCurrent()) return;
-    storeDrawing(problem.id, { problemId: problem.id, sessionId: problem.sessionId, shapes: drawnBefore + shapes });
+    if (emptied?.id === problem.id) broughtBack(emptied.shapes);
+    storedLast = { id: problem.id, shapes: drawnBefore + shapes };
+    storeDrawing(problem.id, { problemId: problem.id, sessionId: problem.sessionId, shapes: storedLast.shapes });
     diffShapes();
   }
 

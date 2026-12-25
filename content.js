@@ -503,7 +503,8 @@ html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile
   });
 
   const visible = (el) => el && el.getClientRects().length > 0;
-  const QUESTION_BUTTONS = '[data-testid="exercise-check-answer"], [data-testid="exercise-next-question"]';
+  // The dots, too: while an answer is sent, Check is a spinner without a name.
+  const QUESTION_BUTTONS = '[data-testid="exercise-check-answer"], [data-testid="exercise-next-question"], [data-testid^="exercise-progress-"]';
   const inQuestion = () => [...document.querySelectorAll(QUESTION_BUTTONS)].some(visible);
   const isLetsGo = (el) => {
     const button = el instanceof Element && el.closest('button, a, [role="button"]');
