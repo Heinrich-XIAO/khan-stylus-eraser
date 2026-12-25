@@ -9,7 +9,9 @@ if (typeof window !== "undefined") (() => {
     names: {}, panel: 0, tall: 0, text: false, againLoads: false, skipGapMs: 0,
     // The elements as nested on the real page: title, then the padded box and the scratchpad side by side in one positioned element. Khan
     // Academy scrolls past the title when the exercise opens, and moves the drawing along when the question moves sideways.
-    real: 0, startOver: false }, window.CFG);
+    real: 0, startOver: false,
+    // The course page shows its skills this long before their levels; the bonus question takes this long to load.
+    levelsMs: 0, bonusMs: 0 }, window.CFG);
   const F = window.__fixture = { log: [], strokes: [], loadedAt: Date.now() };
   const app = document.getElementById("app");
   const $ = (s) => document.querySelector(s);
@@ -128,7 +130,9 @@ if (typeof window !== "undefined") (() => {
     const last = set.index === set.dots.length - 1;
     const bonus = last && CFG.bonus && !set.bonus && set.dots.filter((d) => d !== "correct").length === 1;
     main("exercise-next-question", !last ? T.next : bonus ? "Bonus question" : T.summary, bonus ? () => {
-      set = { slug: set.slug, index: 0, dots: ["incomplete"], bonus: true }; keep(); question();
+      set = { slug: set.slug, index: 0, dots: ["incomplete"], bonus: true }; keep();
+      if (!CFG.bonusMs) return question();
+      app.innerHTML = "<p>Loading</p>"; setTimeout(question, CFG.bonusMs);
     } : next);
   }
   function next() {
@@ -142,9 +146,10 @@ if (typeof window !== "undefined") (() => {
 
   // ---- course and unit pages ----
   const unitOf = (s) => CFG.units[s] || "u1";
-  function list(unit) {
+  function list(unit, levels = !CFG.levelsMs) {
+    if (!levels) setTimeout(() => { if ($("[data-testid=m8z-skill-item]")) list(unit, true); }, CFG.levelsMs);
     const items = CFG.skills.filter((s) => !unit || unitOf(s) === unit)
-      .map((s) => `<div data-testid="m8z-skill-item"><a href="/math/c/${unitOf(s)}/l/e/${s}"><span>Skill ${s}${CFG.signedOut ? "" : `: ${CFG.levels?.[s] || "not started"}`}</span></a></div>`);
+      .map((s) => `<div data-testid="m8z-skill-item"><a href="/math/c/${unitOf(s)}/l/e/${s}"><span>Skill ${s}${CFG.signedOut || !levels ? "" : `: ${CFG.levels?.[s] || "not started"}`}</span></a></div>`);
     app.innerHTML = `<main><h1>${unit ? "Unit " + unit : "Course"}</h1>${items.join("")}</main>`;
   }
   function show() {

@@ -87,7 +87,7 @@
       if (slugHere() !== card.slug) return false;
       find("button, a", (el) => /^let['’]s go!?$/i.test(label(el)))?.click();
       const set = question() && checkButton() && readSet();
-      return set && set.answered < set.total;
+      return !!set; // all answered, too: the last one missed and not yet corrected
     };
     // End the set the way Khan Academy does, on its summary.
     const summary = nextButton();
@@ -137,7 +137,8 @@
       goneAt ||= Date.now();
       if (Date.now() - goneAt < SUMMARY_MS) { setTimeout(watchSet, SUMMARY_MS); return; }
       onLast = false;
-      finish(cur, { ...cur.set, answered: cur.set.total });
+      const set = Core.kept(cur); // a skipped bonus question is left out
+      finish(cur, { ...set, answered: set.total });
       return;
     }
     goneAt = 0;
@@ -156,7 +157,11 @@
   // Next, Show summary or Skip, pressed before the feed has seen the question it leaves.
   const LEAVES = '[data-testid*="next-question"], [data-testid*="show-summary"], [data-testid="exercise-skip-button"]';
   addEventListener("click", (e) => {
-    if (e.target instanceof Element && e.target.closest(LEAVES)) watchSet();
+    const leaves = e.target instanceof Element && e.target.closest(LEAVES);
+    if (!leaves) return;
+    watchSet();
+    // The bonus question is still to come, however long it loads.
+    if (/bonus/i.test(label(leaves))) onLast = false;
   }, { capture: true, signal: kaLifetime });
 
   const UNSEEN_MS = 500;
@@ -251,13 +256,15 @@
   }
 
   // Keep a feed course's skills and levels up to date whenever its page shows.
-  let readFrom = "";
+  // What was read is kept on the page: to the copy a hot reload starts, an old
+  // tab's levels are no news.
+  let readFrom = html.dataset.kaFeedCourse ?? "";
   function refreshCourse() {
     const id = location.pathname;
     if (!state.courses[id]) return;
     const seen = readCourse(), key = JSON.stringify(seen);
     if (!seen || key === readFrom) return;
-    readFrom = key;
+    readFrom = html.dataset.kaFeedCourse = key;
     state.courses[id] = Core.mergeCourse(state.courses[id], seen, Date.now());
     save("courses");
   }

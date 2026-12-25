@@ -5,8 +5,9 @@
 //
 //   courses  { id: { id, title, path, on, seenAt, skills: [{ slug, path, title, unit, level, levelAt }] } }
 //            in course order; levelAt is when the course page first showed this level
-//   skills   { slug: { path, title, course, sets: [{ at, right, total, aside }] } }   latest set last;
-//            aside: a surprise or a review, away from where the learner is in the course
+//   skills   { slug: { path, title, course, sets: [{ at, right, total, aside, partial }] } }   latest set last;
+//            aside: a surprise or a review, away from where the learner is in the course;
+//            partial: how many were answered, if the feed was stopped on it
 //   session  { id, startedAt, lastAt, activeMs, extraMin, current: card | null, queue: [card],
 //              cards: [{ slug, title, course, reason, at, ms, right, total }], fails: { slug: n }, skipped: [slug] }
 //   card     { slug, path, title, course, reason, aside, set: { right, answered, total }, before }
@@ -187,6 +188,9 @@ const KaFeedCore = (() => {
   const withBonus = (main, bonus) => bonus.answered && !bonus.right ? main
     : { right: main.right + bonus.right, answered: main.answered + bonus.answered, total: main.total + 1 };
 
+  // The set as it's kept: without a bonus question that wasn't answered.
+  const kept = (card) => card.main && card.set.answered < card.set.total ? card.main : card.set;
+
   // Answered something on this card? A set can come half done from earlier.
   const started = (card) => (card?.set?.answered ?? 0) > (card?.before ?? 0);
 
@@ -203,9 +207,9 @@ const KaFeedCore = (() => {
   // (its unanswered questions as not right), so the next session opens on it.
   function endSession(state, now) {
     const { session, skills, log } = state;
-    const cur = session.current, set = cur?.set;
+    const cur = session.current, set = cur?.set && kept(cur);
     const left = started(cur) ? { slug: cur.slug, title: cur.title, ...set } : null;
-    if (left) addSet(skills, cur, { at: now, right: set.right, total: set.total });
+    if (left) addSet(skills, cur, { at: now, right: set.right, total: set.total, ...(set.answered < set.total && { partial: set.answered }) });
     if (session.cards.length || left) {
       const { startedAt, activeMs, cards } = session;
       state.log = [...log, { startedAt, endedAt: now, activeMs, cards, left }].slice(-KEEP_LOG);
@@ -218,8 +222,12 @@ const KaFeedCore = (() => {
   function importHistory(skills, results) {
     for (const r of [...results].sort((a, b) => a.startedAt - b.startedAt)) {
       const at = parseSkillPath(r.path);
-      if (!at || !r.answered || r.startedAt <= (lastSet(skills, r.slug)?.at ?? 0)) continue;
-      addSet(skills, { slug: r.slug, path: r.path, title: r.title, course: at.course }, { at: r.updatedAt, right: r.right, total: Math.max(r.answered, SET_SIZE) });
+      const last = lastSet(skills, r.slug);
+      // The set the feed was stopped on, taken further since.
+      const further = last?.partial && r.updatedAt > last.at && r.answered > last.partial;
+      if (!at || !r.answered || (r.startedAt <= (last?.at ?? 0) && !further)) continue;
+      if (further) skills[r.slug].sets.pop();
+      addSet(skills, { slug: r.slug, path: r.path, title: r.title, course: at.course, aside: further && last.aside }, { at: r.updatedAt, right: r.right, total: Math.max(r.answered, SET_SIZE) });
     }
   }
 
@@ -276,7 +284,7 @@ const KaFeedCore = (() => {
   }
 
   return { GOOD, LEVELS, parseSkillPath, accuracy, isBad, isDone, mergeCourse, unfinished, pickNext, newSession, finishSet, retryNow,
-    withBonus, started, canSwap, swap, endSession, importHistory, timeUp, toNumber, diagnose, stats };
+    withBonus, kept, started, canSwap, swap, endSession, importHistory, timeUp, toNumber, diagnose, stats };
 })();
 
 if (typeof module !== "undefined") module.exports = KaFeedCore;

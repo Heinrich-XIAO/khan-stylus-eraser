@@ -30,12 +30,16 @@ const openViewer = (query = "") => chrome.tabs.create({ url: chrome.runtime.getU
 
 chrome.action.onClicked.addListener(() => openViewer());
 
-// The exercise's session recorded in the last hour, with its problems and
-// drawings, for a page reloaded mid-practice to carry on.
+// The exercise's last session, with its problems and drawings, for a page
+// reloaded mid-practice to carry on: from the last hour, or after a longer
+// break if it was really begun (recorder.js checks that the page is as far).
 async function latestSession(slug) {
-  const recent = (await HistoryDB.sessions()).filter((s) => s.slug === slug && Date.now() - s.updatedAt < 3600e3);
+  const recent = (await HistoryDB.sessions()).filter((s) => s.slug === slug && Date.now() - s.updatedAt < 12 * 3600e3);
   const session = recent.sort((a, b) => b.updatedAt - a.updatedAt)[0];
-  return session ? { session, problems: await HistoryDB.problems(session.id), drawings: await HistoryDB.drawings(session.id) } : null;
+  if (!session) return null;
+  const problems = await HistoryDB.problems(session.id);
+  if (Date.now() - session.updatedAt > 3600e3 && !problems.some((p) => p.attempts.length)) return null;
+  return { session, problems, drawings: await HistoryDB.drawings(session.id) };
 }
 
 // Each exercise's last recorded practice of the past month, with its first

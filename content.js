@@ -195,12 +195,15 @@ const kaSamples = new WeakMap(); // event -> when the pen was there: a dispatche
     '[role="option"], [role="slider"], [role="tab"], .mq-editable-field, ' +
     // A multiple-choice option selects on a click anywhere in its row, text included.
     '[data-widget="radio"] li, ' +
+    // A number line puts its dot wherever it is pressed.
+    '.perseus-widget-interactive-number-line .graphie, ' +
     // The problem feed's bar and buttons (feed.js).
     '[data-ka-feed]';
 
   // Graph points, number lines, bars and sorting cards are bare elements with
-  // no role: their cursor tells that they can be dragged or clicked.
-  const draggable = (el) => /grab|move|pointer|resize/.test(getComputedStyle(el).cursor);
+  // no role: their cursor tells that they can be dragged or clicked, or that a
+  // press adds a point (crosshair).
+  const draggable = (el) => /grab|move|pointer|resize|crosshair/.test(getComputedStyle(el).cursor);
 
   const synthetic = new WeakSet();
   let stroke = null; // { pointerId, target, ready, queue }
@@ -240,8 +243,61 @@ const kaSamples = new WeakMap(); // event -> when the pen was there: a dispatche
     await new Promise(requestAnimationFrame);
   }
 
+  // Open the scratchpad and replay onto it the stroke these events began.
+  function openWith(toggle, events) {
+    const s = stroke = { pointerId: events[0].pointerId, target: null, ready: false, queue: events, ended: false };
+    log("opening scratchpad", toggle);
+    toggle.click();
+    waitForScratchpad().then(() => {
+      s.ready = true;
+      s.queue.splice(0).forEach(replay);
+      if (s.ended && stroke === s) stroke = null;
+    });
+  }
+
+  // A picture (under a button that zooms it) and an answer choice take a tap;
+  // a line drawn across them with the pen is a line. Which one it is shows
+  // once the pen has moved, so the page has had the press by then: what
+  // follows of it, the click above all, is kept from the page.
+  const LINE_PX = 8;
+  const tappable = (el) => {
+    const button = el.closest(".perseus-renderer button");
+    return !!el.closest('[data-widget="radio"] li') || (!!button && getComputedStyle(button).cursor === "zoom-in");
+  };
+  let press = null;   // the events of a press on one of them, so far
+  let crossed = null; // { endedAt } the stroke it turned out to be
+  function onPress(e) {
+    if (e.type === "pointerdown") {
+      crossed = null;
+      press = e.pointerType === "pen" && e.button === 0 && !stroke && e.target instanceof Element &&
+        exerciseEl()?.contains(e.target) && !scratchpadOpen() && tappable(e.target) ? [e] : null;
+    } else if (press && e.pointerId === press[0].pointerId) {
+      if (e.type !== "pointermove") { press = null; return; }
+      press.push(e);
+      if (Math.hypot(e.clientX - press[0].clientX, e.clientY - press[0].clientY) <= LINE_PX) return;
+      const events = press, toggle = findOpenScratchpad();
+      press = null;
+      if (!toggle) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      crossed = { endedAt: Infinity };
+      getSelection()?.removeAllRanges();
+      openWith(toggle, events);
+    }
+  }
+  function onPressMouse(e) {
+    if (!(e.isTrusted || kaSamples.has(e))) return; // the pen's own only, not our click on the toggle
+    const selecting = e.type === "selectstart" || e.type === "dragstart";
+    if (selecting ? !press && !crossed : !crossed) return;
+    if (crossed && performance.now() - crossed.endedAt > 300) { crossed = null; return; }
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.type === "click") crossed = null;
+  }
+
   function onPointer(e) {
     if (synthetic.has(e)) return;
+    const had = stroke;
+    onPress(e);
+    if (stroke !== had) return;
     if (e.type === "pointerdown") {
       if (e.pointerType !== "pen" && !(e.isTrusted && document.documentElement.classList.contains("ka-stylus-focus"))) return;
       if (e.button !== 0 || !(e.target instanceof Element) || e.target.closest(INTERACTIVE)) return;
@@ -264,26 +320,21 @@ const kaSamples = new WeakMap(); // event -> when the pen was there: a dispatche
       const toggle = findOpenScratchpad();
       if (!toggle) return;
       e.preventDefault(); e.stopImmediatePropagation();
-      const s = stroke = { pointerId: e.pointerId, target: null, ready: false, queue: [e], ended: false };
-      log("opening scratchpad", toggle);
-      toggle.click();
-      waitForScratchpad().then(() => {
-        s.ready = true;
-        s.queue.splice(0).forEach(replay);
-        if (s.ended && stroke === s) stroke = null;
-      });
+      openWith(toggle, [e]);
       return;
     }
     if (!stroke || stroke.ended || e.pointerId !== stroke.pointerId) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (stroke.ready) replay(e); else stroke.queue.push(e);
     if (e.type === "pointerup" || e.type === "pointercancel") {
+      if (crossed) crossed.endedAt = performance.now();
       stroke.ended = true;
       if (stroke.ready) stroke = null;
     }
   }
 
   const opts = { capture: true, passive: false, signal: kaLifetime };
+  for (const t of ["mousemove", "mouseup", "click", "selectstart", "dragstart"]) window.addEventListener(t, onPressMouse, opts);
   for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(t, onPointer, opts);
 })();
 
@@ -355,6 +406,7 @@ const kaSamples = new WeakMap(); // event -> when the pen was there: a dispatche
     return !!el.closest(".mq-editable-field") || !el.closest(OWN_ENTER);
   }
 
+  let typed = 0; // an Enter waiting for the math field's value
   window.addEventListener("keydown", (e) => {
     if (!e.isTrusted || e.key !== "Enter" || e.isComposing || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
     const button = findConfirm();
@@ -362,7 +414,10 @@ const kaSamples = new WeakMap(); // event -> when the pen was there: a dispatche
     // Or Enter would also press the focused answer choice.
     e.preventDefault(); e.stopPropagation();
     // Holding Enter must not run on from Check into Next question.
-    if (!e.repeat) button.click();
+    if (e.repeat || typed) return;
+    if (!document.activeElement?.closest(".mq-editable-field")) return button.click();
+    // A math field tells the page its value 100 ms after the last change.
+    typed = setTimeout(() => { typed = 0; if (!kaLifetime.aborted) findConfirm()?.click(); }, 150);
   }, { capture: true, signal: kaLifetime });
 })();
 
@@ -662,6 +717,8 @@ html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile
       return;
     }
     if (!stroke || e.pointerId !== stroke.pointerId) return;
+    // Hovering: the lift itself was kept from here (a press turned into a stroke).
+    if (e.type === "pointermove" && !e.buttons) { stroke = null; return; }
 
     if (e.type === "pointermove") {
       const lifting = e.pressure < stroke.peak * LIFT_RATIO &&
