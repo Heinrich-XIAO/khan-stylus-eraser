@@ -43,9 +43,21 @@ function withDrawing(html, drawing, replayable) {
   t.innerHTML = html;
   const area = t.content.querySelector('[data-testid="drawing-area"]');
   if (!area) return html;
-  area.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" style="display:block"><g>${drawing?.shapes ?? ""}</g></svg>`;
+  area.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" style="display:block;overflow:visible"><g>${drawing?.shapes ?? ""}</g></svg>`;
   area.style.display = "block";
+  // Over all of the page: the snapshot has things the page hides while the
+  // scratchpad is open, such as Related content.
+  area.style.zIndex = "1000";
   return t.innerHTML;
+}
+
+// The page stretches an exercise to the window, and the scratchpad with it; the
+// snapshot is as high as its question. Make room for what was drawn below.
+function makeRoom(doc) {
+  const area = doc.querySelector('[data-testid="drawing-area"]'), box = area?.parentElement, g = area?.querySelector("svg > g");
+  if (!g?.childElementCount) return;
+  const missing = g.getBoundingClientRect().bottom + 10 - area.getBoundingClientRect().bottom;
+  if (missing > 0) box.style.minHeight = `${box.getBoundingClientRect().height + missing}px`;
 }
 
 function frame(problem, styles, drawing, onLoad, replayable) {
@@ -73,6 +85,7 @@ function frame(problem, styles, drawing, onLoad, replayable) {
   const fit = () => {
     const doc = iframe.contentDocument;
     if (!doc?.body) return;
+    makeRoom(doc);
     const height = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight);
     const scale = Math.min(1, wrap.clientWidth / width);
     iframe.style.height = `${height}px`;
@@ -81,7 +94,7 @@ function frame(problem, styles, drawing, onLoad, replayable) {
   };
   iframe.addEventListener("load", () => { fit(); setTimeout(fit, 500); setTimeout(fit, 2000); onLoad?.(iframe.contentDocument); });
   addEventListener("resize", fit);
-  return wrap;
+  return { wrap, fit };
 }
 
 const LABELS = { correct: "Correct", incorrect: "Incorrect", unanswered: "Not checked", skipped: "Skipped" };
@@ -256,19 +269,21 @@ async function show(id) {
     if (!tries.length) tries.push(el("span", { className: "badge", textContent: LABELS.unanswered }));
     // The replay swaps the shapes in the snapshot's drawing area; null puts
     // back the drawing as it was stored last.
-    let doc = null, pending;
+    let doc = null, pending, page = null;
     const setDrawing = (shapes) => {
       pending = shapes;
       const g = doc?.querySelector('[data-testid="drawing-area"] svg > g');
       if (g) g.innerHTML = shapes ? replayed(shapes, drawing) : drawing?.shapes ?? "";
+      page?.fit(); // what was erased later can be lower down
     };
     const events = timelineOf.get(p.id)?.events;
+    page = frame(p, styles, drawing, (d) => { doc = d; if (pending !== undefined) setDrawing(pending); }, !!events?.length);
     section.append(el("div", { className: "problem" },
       el("div", { className: "problem-head" },
         el("strong", { textContent: `Question ${p.index + 1}` }), ...tries,
         el("span", { className: "meta", textContent: (drawing?.shapes || p.drawn ? "With scratchpad · " : "") + time(p.startedAt) })),
       events?.length ? timelineView(analyze(events), setDrawing) : null,
-      frame(p, styles, drawing, (d) => { doc = d; if (pending !== undefined) setDrawing(pending); }, !!events?.length)));
+      page.wrap));
   }
   main.append(section);
 }
