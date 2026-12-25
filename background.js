@@ -37,19 +37,38 @@ async function latestSession(slug) {
 // Each exercise's last recorded practice of the past month, with its first
 // tries, for the problem feed to know what's done and what isn't.
 async function latestResults() {
-  const latest = new Map();
-  for (const s of (await HistoryDB.sessions()).sort((a, b) => a.startedAt - b.startedAt)) {
-    if (Date.now() - s.startedAt < 30 * 864e5) latest.set(s.slug, s);
+  const bySlug = new Map(); // slug -> its sessions, latest first
+  for (const s of (await HistoryDB.sessions()).sort((a, b) => b.startedAt - a.startedAt)) {
+    if (Date.now() - s.startedAt < 30 * 864e5) bySlug.set(s.slug, [...(bySlug.get(s.slug) ?? []), s]);
   }
   const results = [];
-  for (const { id, slug, path, title, startedAt, updatedAt } of latest.values()) {
-    const first = new Map(); // question index -> first try
-    for (const p of (await HistoryDB.problems(id)).sort((a, b) => a.startedAt - b.startedAt)) {
-      if (p.attempts.length && !first.has(p.index)) first.set(p.index, p.attempts[0].status);
+  for (const sessions of bySlug.values()) {
+    let bonus = null; // a practice of one question, maybe the bonus after the one before it
+    for (const session of sessions) {
+      const result = await firstTries(session);
+      if (!result.answered) continue; // only opened
+      if (bonus) {
+        // Khan Academy offers it after a set with a single miss. Right, it
+        // counts with the set; missed, it doesn't make the set worse.
+        const follows = result.answered > 1 && result.answered - result.right === 1 && bonus.startedAt - result.updatedAt < 60e3;
+        results.push(!follows ? bonus : { ...result, right: result.right + bonus.right, answered: result.answered + bonus.right });
+        bonus = null;
+        break;
+      }
+      if (result.answered > 1) { results.push(result); break; }
+      bonus = result;
     }
-    results.push({ slug, path, title, startedAt, updatedAt, answered: first.size, right: [...first.values()].filter((s) => s === "correct").length });
+    if (bonus) results.push(bonus);
   }
   return results;
+}
+
+async function firstTries({ id, slug, path, title, startedAt, updatedAt }) {
+  const first = new Map(); // question index -> first try
+  for (const p of (await HistoryDB.problems(id)).sort((a, b) => a.startedAt - b.startedAt)) {
+    if (p.attempts.length && !first.has(p.index)) first.set(p.index, p.attempts[0].status);
+  }
+  return { slug, path, title, startedAt, updatedAt, answered: first.size, right: [...first.values()].filter((s) => s === "correct").length };
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -61,6 +80,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     "history:latest": () => latestSession(msg.slug),
     "history:results": () => latestResults(),
     "history:open": () => openViewer(`?ids=${encodeURIComponent(msg.ids.join(","))}`),
+    "focus:is-window-fullscreen": async () => !!sender.tab && (await madeFullscreen()).has(sender.tab.windowId),
     "focus:window-fullscreen": () => sender.tab && setWindowFullscreen(sender.tab.windowId, msg.on),
   };
   const run = handlers[msg?.type];
@@ -71,30 +91,37 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 // Focus mode from the tablet key (content.js): a key press is no user gesture,
 // so the page can't go fullscreen itself, but the window can. If the user
-// leaves that fullscreen, the tabs are told so focus mode turns off.
-const fullscreened = new Map(); // windowId -> { prev: state before, at }
+// leaves that fullscreen, the tabs are told so focus mode turns off. Stored, so
+// a hot reload doesn't forget it.
+let fullscreened; // Promise of Map: windowId -> { prev: state before, at }
+const madeFullscreen = () => fullscreened ??= chrome.storage.local.get("fullscreened").then((s) => new Map(s.fullscreened));
+const keepFullscreened = (made) => chrome.storage.local.set({ fullscreened: [...made] });
 
 async function setWindowFullscreen(windowId, on) {
-  const win = await chrome.windows.get(windowId);
+  const win = await chrome.windows.get(windowId), made = await madeFullscreen();
   if (on && win.state !== "fullscreen") {
-    fullscreened.set(windowId, { prev: win.state, at: Date.now() });
+    made.set(windowId, { prev: win.state, at: Date.now() });
+    keepFullscreened(made);
     await chrome.windows.update(windowId, { state: "fullscreen" });
-  } else if (!on && fullscreened.has(windowId)) {
-    const { prev } = fullscreened.get(windowId);
-    fullscreened.delete(windowId);
+  } else if (!on && made.has(windowId)) {
+    const { prev } = made.get(windowId);
+    made.delete(windowId);
+    keepFullscreened(made);
     if (win.state === "fullscreen") await chrome.windows.update(windowId, { state: prev });
   }
 }
 
 chrome.windows.onBoundsChanged.addListener(async ({ id }) => {
   // The window passes through other bounds on its way into fullscreen.
-  if (!(Date.now() - fullscreened.get(id)?.at > 1500)) return;
+  const made = await madeFullscreen();
+  if (!(Date.now() - made.get(id)?.at > 1500)) return;
   const win = await chrome.windows.get(id).catch(() => null);
   if (win?.state === "fullscreen") return;
-  fullscreened.delete(id);
+  made.delete(id);
+  keepFullscreened(made);
   for (const tab of await chrome.tabs.query({ windowId: id })) chrome.tabs.sendMessage(tab.id, { type: "focus:left-fullscreen" }).catch(() => {});
 });
-chrome.windows.onRemoved.addListener((id) => fullscreened.delete(id));
+chrome.windows.onRemoved.addListener(async (id) => { const made = await madeFullscreen(); if (made.delete(id)) keepFullscreened(made); });
 
 // Hot reload for an unpacked install: when a file of the extension changes on
 // disk, reload the extension, then inject the content scripts again into the
@@ -106,29 +133,49 @@ const WATCHED = () => {
     ...m.content_scripts.flatMap((c) => c.js)];
 };
 
+const readFile = (f) => fetch(chrome.runtime.getURL(f), { cache: "no-store" }).then((r) => r.text(), () => "");
+const scriptsOf = (m) => [m.background.service_worker, ...m.content_scripts.flatMap((c) => c.js)];
+
+// The files as they are on disk, or null while the extension couldn't load
+// from them: the manifest is half written, or one of its scripts isn't there.
+async function readFiles() {
+  const files = await Promise.all(WATCHED().map(readFile));
+  try {
+    const scripts = await Promise.all(scriptsOf(JSON.parse(files[0])).map(readFile));
+    return scripts.every(Boolean) ? [...files, ...scripts].join("\0") : null;
+  } catch { return null; }
+}
+
+// Reload only once the files have stopped changing: a git pull writes them one
+// by one, and an extension reloaded on half a manifest stays off.
 async function watchFiles() {
-  const read = () => Promise.all(WATCHED().map((f) =>
-    fetch(chrome.runtime.getURL(f), { cache: "no-store" }).then((r) => r.text(), () => "")));
-  const before = (await read()).join("\0");
+  let before = await readFiles(), last = before;
   for (;;) {
     await new Promise((r) => setTimeout(r, 1000));
     // An extension API call also keeps the service worker from going idle.
     await chrome.runtime.getPlatformInfo();
-    if ((await read()).join("\0") !== before) return chrome.runtime.reload();
+    const now = await readFiles();
+    before ??= now;
+    if (now && now !== before && now === last) return chrome.runtime.reload();
+    last = now;
   }
 }
 
 chrome.management.getSelf().then((self) => self.installType === "development" && watchFiles());
-// Start the service worker with the browser, so the watcher runs.
-chrome.runtime.onStartup.addListener(() => {});
+// Start the service worker with the browser, so the watcher runs. The windows
+// from before are gone.
+chrome.runtime.onStartup.addListener(async () => { (await madeFullscreen()).clear(); chrome.storage.local.remove("fullscreened"); });
 
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason !== "install" && reason !== "update") return;
   const groups = chrome.runtime.getManifest().content_scripts;
-  for (const tab of await chrome.tabs.query({ url: [...new Set(groups.flatMap((c) => c.matches))] })) {
+  await Promise.all((await chrome.tabs.query({ url: [...new Set(groups.flatMap((c) => c.matches))] })).map(async (tab) => {
+    // A page loaded since the reload has the new copy already.
+    const [has] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => typeof kaLifetime !== "undefined" }).catch(() => []);
+    if (!has || has.result) return;
     // In manifest order: recorder.js and progress.js use what content.js sets up.
     for (const { js, all_frames } of groups) {
       await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: !!all_frames }, files: js }).catch(() => {});
     }
-  }
+  }));
 });

@@ -26,13 +26,13 @@ function kaObserve(callback, options = { childList: true, subtree: true }) {
 // pointermove per frame, and the scratchpad, which draws a point per event,
 // skips the rest. Dispatch the merged samples first, in order, as their own
 // pointermove + mousemove pairs. The other handlers take these as real input.
-const kaSamples = new WeakSet();
+const kaSamples = new WeakMap(); // event -> when the pen was there: a dispatched event gets the time of dispatch
 (() => {
   function clone(sample, Type, type) {
     const init = {};
     for (const k in sample) if (typeof sample[k] !== "function") init[k] = sample[k];
     const c = new Type(type, { ...init, bubbles: true, cancelable: true, composed: true });
-    kaSamples.add(c);
+    kaSamples.set(c, sample.timeStamp);
     return c;
   }
 
@@ -193,6 +193,10 @@ const kaSamples = new WeakSet();
     // The problem feed's bar and buttons (feed.js).
     '[data-ka-feed]';
 
+  // Graph points, number lines, bars and sorting cards are bare elements with
+  // no role: their cursor tells that they can be dragged or clicked.
+  const draggable = (el) => /grab|move|pointer|resize/.test(getComputedStyle(el).cursor);
+
   const synthetic = new WeakSet();
   let stroke = null; // { pointerId, target, ready, queue }
 
@@ -233,7 +237,18 @@ const kaSamples = new WeakSet();
     if (synthetic.has(e)) return;
     if (e.type === "pointerdown") {
       if (e.pointerType !== "pen" && !(e.isTrusted && document.documentElement.classList.contains("ka-stylus-focus"))) return;
-      if (stroke || e.button !== 0 || !(e.target instanceof Element) || e.target.closest(INTERACTIVE)) return;
+      if (e.button !== 0 || !(e.target instanceof Element) || e.target.closest(INTERACTIVE)) return;
+      const onPad = !!e.target.closest('[data-testid="drawing-area"]');
+      if (!onPad && draggable(e.target)) return;
+      if (stroke) {
+        // The next stroke, with the scratchpad still opening: it follows the first.
+        if (!stroke.ended) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        stroke.pointerId = e.pointerId;
+        stroke.ended = false;
+        stroke.queue.push(e);
+        return;
+      }
       if (scratchpadOpen()) return;
       const toggle = findOpenScratchpad();
       if (!toggle) return;
@@ -248,7 +263,7 @@ const kaSamples = new WeakSet();
       });
       return;
     }
-    if (!stroke || e.pointerId !== stroke.pointerId) return;
+    if (!stroke || stroke.ended || e.pointerId !== stroke.pointerId) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (stroke.ready) replay(e); else stroke.queue.push(e);
     if (e.type === "pointerup" || e.type === "pointercancel") {
@@ -264,9 +279,10 @@ const kaSamples = new WeakSet();
 // Tablet express keys (relayed by background.js): the bottom one presses the
 // exercise's confirm button (Check, Next question, Try again, ...) or, between
 // two sets of the problem feed, the feed's; the top one opens or closes the
-// scratchpad. Enter does the same as the bottom one.
+// scratchpad. Enter does the same as the bottom one. Top frame only: a press
+// reaches every frame, and must not press a button in an embedded one as well.
 (() => {
-  if (!chrome.runtime?.onMessage) return;
+  if (window !== window.top || !chrome.runtime?.onMessage) return;
   const TEST_IDS = /check-answer|next-question|try-again|show-summary|submit/i;
   const LABELS = /^(check|check answer|next question|next|try again|show summary|submit|continue|let['’]s go|start|done|confirm|got it)$/i;
 
@@ -278,7 +294,9 @@ const kaSamples = new WeakSet();
     return buttons.findLast((el) => TEST_IDS.test(el.getAttribute("data-testid") || el.getAttribute("data-test-id") || "")) ||
       buttons.findLast((el) => LABELS.test(el.textContent.trim()));
   }
-  const findConfirm = () => findFeedConfirm() ?? findExerciseConfirm();
+  // While the feed goes to the next set, the page still shows the old one's buttons.
+  const feedMoving = () => !!document.querySelector("[data-ka-feed][data-moving]");
+  const findConfirm = () => feedMoving() ? null : findFeedConfirm() ?? findExerciseConfirm();
 
   const label = (el) =>
     [el.getAttribute("aria-label"), el.getAttribute("title"), el.getAttribute("data-testid"), el.textContent].join(" ");
@@ -299,15 +317,19 @@ const kaSamples = new WeakSet();
   });
 
   // Enter keeps its own job where it has one: new lines in text boxes (a math
-  // field is also a textarea, but has no lines), open menus, dialogs, and
-  // anything focused outside the exercise, such as the search box.
-  const OWN_ENTER = 'textarea, [contenteditable]:not([contenteditable="false"]), select, [aria-expanded="true"], [role="listbox"], [role="menu"], [role="dialog"]';
+  // field is also a textarea, but has no lines), the scratchpad's text boxes,
+  // open menus, dialogs, a button reached with the keyboard (a hint, Skip; one
+  // that was clicked keeps the focus too, but isn't what Enter is meant for),
+  // and anything focused outside the exercise, such as the search box.
+  const OWN_ENTER = 'textarea, [contenteditable]:not([contenteditable="false"]), select, [aria-expanded="true"], [role="listbox"], [role="menu"], [role="dialog"], [class*="drawing-area_textBox"]';
+  const BUTTON = 'button, a[href], [role="button"]';
   function enterConfirms(el, button) {
     if (!el || el === document.body || el === document.documentElement || el === button) return true;
     // The result of a Check pops up from the button and takes the focus.
     const popover = document.getElementById(findExerciseConfirm()?.getAttribute("aria-controls"));
     if (popover?.contains(el)) return true;
     if (!el.closest("#content-library-content-panel")) return false;
+    if (el.matches(BUTTON) && el.matches(":focus-visible") && !el.closest(".perseus-renderer")) return false;
     return !!el.closest(".mq-editable-field") || !el.closest(OWN_ENTER);
   }
 
@@ -411,12 +433,18 @@ html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile
     return !!button && /^let['’]s go!?$/i.test(button.textContent.trim());
   };
 
+  // Whether focus mode made the page fullscreen. Marked on the page, so a copy
+  // started by hot reload takes over the fullscreen of the one before.
+  const OURS = "data-ka-fullscreen";
+  const setOurs = (on) => { ourFullscreen = on; html.toggleAttribute(OURS, on); };
   let active = false;      // focus mode on
   let optedOut = false;    // the user left fullscreen during this practice
   let closedSidebar = false;
-  // A copy started by hot reload takes over the fullscreen of the one before.
-  let ourFullscreen = !!document.fullscreenElement && html.classList.contains(FOCUS);
-  let windowFullscreen = false; // background.js made the window fullscreen
+  let ourFullscreen = html.hasAttribute(OURS);
+  if (ourFullscreen && !document.fullscreenElement) { setOurs(false); optedOut = true; } // left while the extension reloaded
+  // background.js made the window fullscreen, maybe before a hot reload or a page load.
+  let windowFullscreen = false;
+  chrome.runtime?.sendMessage({ type: "focus:is-window-fullscreen" }).then((on) => { windowFullscreen ||= on === true; }, () => {});
   const setWindowFullscreen = (on) => {
     windowFullscreen = on;
     chrome.runtime?.sendMessage({ type: "focus:window-fullscreen", on }).catch(() => {});
@@ -447,8 +475,10 @@ html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile
     html.classList.remove(FOCUS);
     if (closedSidebar) document.querySelector('[data-testid="sidebar-open"]')?.click();
     closedSidebar = false;
-    if (ourFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    ourFullscreen = false;
+    if (ourFullscreen) {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      setOurs(false);
+    }
     if (windowFullscreen) setWindowFullscreen(false);
   }
 
@@ -474,7 +504,7 @@ html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile
 
   function goFullscreen() {
     if (!active || document.fullscreenElement || windowFullscreen || navigator.userActivation?.isActive === false) return;
-    html.requestFullscreen?.().then(() => { ourFullscreen = true; }, () => {});
+    html.requestFullscreen?.().then(() => { setOurs(true); }, () => {});
   }
 
   // Only on click or key press, never pointerdown: going fullscreen resizes
@@ -491,7 +521,7 @@ html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile
 
   document.addEventListener("fullscreenchange", () => {
     if (document.fullscreenElement || !ourFullscreen) return;
-    ourFullscreen = false;
+    setOurs(false);
     if (active) { exit(); optedOut = true; }
     update();
   }, { signal: kaLifetime });
@@ -574,6 +604,8 @@ html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile
     if (mouse) e.target.dispatchEvent(clone(e, MouseEvent, mouse, at));
   };
 
+  const sampledAt = (e) => kaSamples.get(e) ?? e.timeStamp;
+
   function flush() {
     for (const e of stroke.held.splice(0)) { send(e); stroke.last = e; }
   }
@@ -595,7 +627,7 @@ html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile
 
     if (e.type === "pointermove") {
       const lifting = e.pressure < stroke.peak * LIFT_RATIO &&
-        (!stroke.held.length || e.timeStamp - stroke.held[0].timeStamp < MAX_HOLD_MS);
+        (!stroke.held.length || sampledAt(e) - sampledAt(stroke.held[0]) < MAX_HOLD_MS);
       if (lifting) return hold(e);
       flush();
       stroke.swallowMouse = false;

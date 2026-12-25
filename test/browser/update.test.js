@@ -1,11 +1,10 @@
-// Failing tests from the overnight review: the extension updating itself while
-// it is in use, as after a git pull (background.js's file watcher).
+// The extension updating itself while it is in use, as after a git pull (background.js's file watcher).
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs"), path = require("node:path");
-const { launch, sleep, until, skill, course, COURSE } = require("./harness.js");
+const { skip, launch, sleep, until, skill, course, COURSE } = require("./harness.js");
 const KHAN = "https://www.khanacademy.org", EX = (s) => `${COURSE}/u1/l/e/${s}`;
-const run = (name, opts, fn) => test(name, { timeout: 90000 }, async () => { const h = await launch({ at: KHAN + EX("a"), ...opts }); try { await fn(h); } finally { await h.close(); } });
+const run = (name, opts, fn) => test(name, { timeout: 90000, skip }, async () => { const h = await launch({ at: KHAN + EX("a"), ...opts }); try { await fn(h); } finally { await h.close(); } });
 const focused = (h) => h.page.evaluate(() => [document.documentElement.classList.contains("ka-stylus-focus"), !!document.fullscreenElement]);
 
 run("an update caught halfway doesn't leave the extension dead", {}, async (h) => {
@@ -109,4 +108,17 @@ run("a page loaded while the extension updates gets one copy of it", {}, async (
   assert.equal(await exercise.locator("[data-ka-feed]").count(), 1, "one copy from the page load");
   await sleep(6000);
   assert.equal(await exercise.locator("[data-ka-feed]").count(), 1, "still one after the install event reached the tab");
+});
+
+run("an update that renames a script is taken in", {}, async (h) => {
+  await sleep(1300);
+  const old = await h.worker(), gone = new Promise((r) => old.once("close", r));
+  fs.renameSync(path.join(h.ext, "progress.js"), path.join(h.ext, "progress2.js"));
+  const file = path.join(h.ext, "manifest.json");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("progress.js", "progress2.js"));
+  await Promise.race([gone, sleep(8000).then(() => { throw new Error("no reload"); })]);
+  await h.worker();
+  await h.page.reload();
+  await sleep(800);
+  assert.equal(await h.page.locator("[data-ka-feed]").count(), 1);
 });

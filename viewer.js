@@ -121,7 +121,7 @@ function analyze(events) {
     ev, hidden, tries, start, end: ev.at(-1)?.t ?? start, active: active(start, ev.at(-1)?.t ?? start),
     strokes, drawingMs: strokes.reduce((ms, s) => ms + s.end - s.t, 0),
     erases: strokes.filter(erasing).length,
-    shapes: ev.filter((e) => e.type === "shape"),
+    shapes: ev.filter((e) => e.type === "shape" || e.type === "reload"),
   };
 }
 
@@ -130,12 +130,14 @@ const duration = (ms) => {
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-// The drawing as it was at time t: the shape events up to t, replayed.
+// The drawing as it was at time t: the shape events up to t, replayed. After a
+// reload, what is still drawn is added anew.
 function shapesAt(shapes, t) {
   const now = new Map();
   for (const e of shapes) {
     if (e.t > t) break;
-    if (e.op === "remove") now.delete(e.id); else now.set(e.id, e.html);
+    if (e.type === "reload") now.clear();
+    else if (e.op === "remove") now.delete(e.id); else now.set(e.id, e.html);
   }
   return [...now.values()].join("");
 }

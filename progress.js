@@ -107,9 +107,11 @@
     }
   }
 
-  let queued = false;
+  let queued = false, here = false;
   kaObserve(() => {
-    if (queued || !onProgressPage()) return;
+    // Practice done since the page was last open.
+    if (onProgressPage() !== here) { here = !here; sessions = null; }
+    if (queued || !here) return;
     queued = true;
     setTimeout(async () => { queued = false; if (!sessions) await load(); scan(); }, 300);
   });

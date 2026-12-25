@@ -5,10 +5,11 @@
 //
 //   courses  { id: { id, title, path, on, seenAt, skills: [{ slug, path, title, unit, level, levelAt }] } }
 //            in course order; levelAt is when the course page first showed this level
-//   skills   { slug: { path, title, course, sets: [{ at, right, total }] } }   latest set last
+//   skills   { slug: { path, title, course, sets: [{ at, right, total, aside }] } }   latest set last;
+//            aside: a surprise or a review, away from where the learner is in the course
 //   session  { id, startedAt, lastAt, activeMs, extraMin, current: card | null, queue: [card],
 //              cards: [{ slug, title, course, reason, at, ms, right, total }], fails: { slug: n }, skipped: [slug] }
-//   card     { slug, path, title, course, reason, set: { right, answered, total }, before }
+//   card     { slug, path, title, course, reason, aside, set: { right, answered, total }, before }
 //            before is how much of the set was answered already when it was dealt
 //   log      [{ startedAt, endedAt, activeMs, cards, left }]   finished sessions; left is the set stopped partway
 const KaFeedCore = (() => {
@@ -37,12 +38,15 @@ const KaFeedCore = (() => {
     return set && set.at > (skill.levelAt ?? 0) ? accuracy(set) >= GOOD : skill.level >= PROFICIENT;
   }
 
-  // The course as its page shows it now, over what was known of it.
+  // The course as its page shows it now, over what was known of it. A level
+  // that went up, but not to proficient, is what a set just earned: only a
+  // drop, or getting to proficient, says more than the learner's own sets.
   function mergeCourse(old, seen, now) {
     const before = new Map(old?.skills.map((s) => [s.slug, s]));
     return { on: true, ...old, ...seen, seenAt: now, skills: seen.skills.map((s) => {
       const was = before.get(s.slug);
-      return { ...s, levelAt: s.level === (was?.level ?? 0) ? was?.levelAt ?? 0 : now };
+      const old = was?.level ?? 0, news = s.level < old || (s.level > old && s.level >= PROFICIENT);
+      return { ...s, levelAt: news ? now : was?.levelAt ?? 0 };
     }) };
   }
 
@@ -67,10 +71,10 @@ const KaFeedCore = (() => {
   }
 
   // Where the learner is in a course: the first undone skill after the one
-  // practised last, or from the start.
+  // practised last, or from the start. Surprises and reviews don't move it.
   function frontier(course, skills, skip) {
     let from = -1, at = 0;
-    course.skills.forEach((s, i) => { const t = lastSet(skills, s.slug)?.at ?? 0; if (t > at) { at = t; from = i; } });
+    course.skills.forEach((s, i) => { const set = lastSet(skills, s.slug), t = set?.aside ? 0 : set?.at ?? 0; if (t > at) { at = t; from = i; } });
     const order = [...course.skills.slice(from + 1), ...course.skills.slice(0, from + 1)];
     return order.find((s) => !skip.has(s.slug) && !isDone(s, skills));
   }
@@ -129,19 +133,20 @@ const KaFeedCore = (() => {
   }
 
   // A step back from a skill: the nearest one before it in the unit that went
-  // well before, or else the one right before it.
-  function easierThan(slug, courseId, courses, skills) {
+  // well before, or else the one right before it. Not one of this session's.
+  function easierThan(slug, courseId, courses, skills, seen) {
     const found = findSkill(courses, slug, courseId);
     if (!found) return null;
     const { course, index, skill } = found;
-    const before = course.skills.slice(0, index).filter((s) => s.unit === skill.unit).reverse();
+    const before = course.skills.slice(0, index).filter((s) => s.unit === skill.unit && !seen.has(s.slug)).reverse();
     const pick = before.find((s) => isDone(s, skills)) ?? before[0];
     return pick ? asCard(pick, course, "easier") : null;
   }
 
+  const isAside = (card) => !!card.aside || card.reason === "wildcard" || card.reason === "review";
   function addSet(skills, card, set) {
     const rec = skills[card.slug] ??= { path: card.path, title: card.title, course: card.course, sets: [] };
-    rec.sets = [...rec.sets, set].slice(-KEEP_SETS);
+    rec.sets = [...rec.sets, isAside(card) ? { ...set, aside: true } : set].slice(-KEEP_SETS);
   }
 
   const newSession = (now) => ({ id: now, startedAt: now, lastAt: now, activeMs: 0, extraMin: 0, current: null, cards: [], queue: [], fails: {}, skipped: [] });
@@ -160,8 +165,10 @@ const KaFeedCore = (() => {
       // The step back was too hard as well: leave the skill it led up to for next time.
       session.queue = [];
     } else {
-      const easier = easierThan(card.slug, card.course, courses, skills);
+      const seen = new Set([...session.cards.map((c) => c.slug), ...session.skipped]);
+      const easier = easierThan(card.slug, card.course, courses, skills, seen);
       const { set, main, before, ...again } = { ...card, reason: "return" };
+      if (isAside(card)) for (const c of [easier, again]) if (c) c.aside = true;
       // Missed twice in one sitting: a third go rarely helps, so it waits.
       session.queue = [...(easier ? [easier] : []), ...(fails < 2 ? [again] : [])];
     }

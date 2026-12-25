@@ -1,7 +1,7 @@
 // A small stand-in for Khan Academy's site, run in the page by harness.js. It
 // has only what the extension reads: test ids, dots, buttons, the scratchpad
 // and the popstate router. window.CFG (set by the test) changes its behavior.
-(() => {
+if (typeof window !== "undefined") (() => {
   const CFG = Object.assign({ skills: ["a", "b", "c", "d"], units: {}, total: 4, answer: "7", gradeMs: 30, routeMs: 80, openMs: 30,
     bonus: false, letsGo: false, question: "", iframe: "" }, window.CFG);
   const F = window.__fixture = { log: [], strokes: [], loadedAt: Date.now() };
@@ -59,7 +59,7 @@
       <span id="main"></span></div></div></div>${CFG.iframe}`;
     $("#ex").append(area);
     $("#hint").onclick = () => F.log.push("hint");
-    $("[data-testid=exercise-skip-button]").onclick = () => { F.log.push("skip"); mark("skipped"); after(); next(); };
+    $("[data-testid=exercise-skip-button]").onclick = F.skip = () => { F.log.push("skip"); mark("skipped"); after(); next(); };
     $("[data-testid=toggle-drawing-area]").onclick = () => setTimeout(() => openPad(area.style.display === "none"), CFG.openMs);
     check();
   }
@@ -75,7 +75,12 @@
       setTimeout(() => {
         const right = value() === CFG.answer;
         mark(right ? "correct" : "incorrect");
-        if (right) after(); else main("exercise-check-answer", "Try again", check);
+        if (right) after(); else {
+          main("exercise-check-answer", "Try again", check);
+          const hints = $("[data-testid=exercise-skip-button]"); // Skip turns into this
+          hints.textContent = "Hints";
+          hints.onclick = () => F.log.push("hints");
+        }
       }, CFG.gradeMs);
     });
   }

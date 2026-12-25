@@ -1,7 +1,7 @@
-// Failing tests from the overnight review: each one names a bug that is still there.
+// Bugs found in the review of 2026-12-24.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const F = require("../../feed-core.js");
+const F = require("../feed-core.js");
 
 const DAY = 864e5, NOW = 1.8e12, NEVER = () => 0.99;
 const skill = (slug, unit, level = 0) => ({ slug, unit, level, title: slug, path: `/math/c/${unit}/l/e/${slug}` });
@@ -46,4 +46,14 @@ test("a skill the feed called done is not dealt again because the course page no
   // Done opens the course page, which shows what that very set earned.
   s.courses.m = F.mergeCourse(s.courses.m, seen(2), NOW + 2000);
   assert.equal(F.pickNext({ ...s, session: F.newSession(NOW + DAY), random: NEVER }).slug, "b");
+});
+
+test("a surprise that went badly comes back without moving the place in the course", () => {
+  const s = { courses: course([skill("a", "u1"), skill("b", "u1"), skill("d", "u2"), skill("e", "u2")]), skills: { a: done(NOW - 1000) }, session: F.newSession(NOW) };
+  s.session.cards.push({ slug: "a", course: "m" });
+  F.finishSet(s, F.pickNext({ ...s, now: NOW, random: () => 0.2 }), { right: 0, total: 4, at: NOW });
+  const again = F.pickNext(s);
+  assert.deepEqual([again.slug, again.reason], ["d", "return"]);
+  F.finishSet(s, again, { right: 4, total: 4, at: NOW + 1 });
+  assert.equal(F.pickNext({ ...s, now: NOW, random: NEVER }).slug, "b");
 });

@@ -24,7 +24,7 @@ Between two sets, the bottom express key and Enter press the feed's main button.
 
 The **Problem feed** page (linked from the question history) has the courses, the length, and whether it's working: how often you stop right after a bad set, how many of those you put right later, and how much you remember a week on. All of it stays in the browser.
 
-`feed-core.js` holds the decisions and has tests: `node --test`.
+`feed-core.js` holds the decisions.
 
 ## Question history
 
@@ -40,7 +40,11 @@ The history stays in the browser (the extension's IndexedDB); nothing is uploade
 2. Click **Load unpacked** and pick this folder.
 3. For the tablet buttons, run `native/install.sh`. It builds the helper and registers it with Chrome and Helium. Then reload the extension.
 
-Loaded unpacked, the extension reloads itself within a second when one of its files changes, and open Khan Academy tabs get the new code without reloading the page. Question history tabs close on a reload. If a change breaks `background.js` or `manifest.json`, fix it and click reload on the extensions page once.
+Loaded unpacked, the extension reloads itself a second or two after its files change (once they stop changing, so a `git pull` is taken in whole), and open Khan Academy tabs get the new code without reloading the page. Question history tabs close on a reload. If a change breaks `background.js` or `manifest.json`, fix it and click reload on the extensions page once.
+
+## Tests
+
+`node --test --test-concurrency=2` runs everything. The tests in `test/browser` run the extension in Chromium against a small imitation of Khan Academy (`khan-fixture.js`), with no network. They need `playwright-core` and a Chromium build, found by themselves or given with `PLAYWRIGHT_CORE` and `CHROME`, and are skipped without them.
 
 ## Debug
 

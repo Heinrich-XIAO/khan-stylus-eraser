@@ -108,6 +108,8 @@
     stored = last;
     recalled = slug;
     ensureProblem();
+    // What was drawn before this copy started, or while the extension reloaded.
+    drawTimer ||= setTimeout(flushDrawingChange, 0);
   }
 
   function resume(slug, progress) {
@@ -228,25 +230,42 @@
     return /try again/i.test(label) ? "incorrect" : "correct";
   }
 
+  let grading = null; // { look, stop } while waiting for a Check's result
+  kaLifetime.addEventListener("abort", () => grading?.stop());
   function onCheck() {
+    grading?.stop(); // pressed again before there was one: still one try
+    // Checked before background.js answered with the last session: record the
+    // try in a new one, rather than not at all.
+    if (!moving && exerciseSlug()) recalled = asked = exerciseSlug();
     save("check");
     track("check");
     const p = problem;
     let tries = 0;
-    const poll = setInterval(() => {
+    const stop = () => { clearInterval(poll); grading = null; };
+    const look = () => {
       const status = gradedStatus();
       if (!status && ++tries < 40) return;
-      clearInterval(poll);
+      stop();
       if (!p || !status) return;
       p.attempts.push({ at: Date.now(), status });
       document.dispatchEvent(new CustomEvent("ka-stylus-eraser:graded", { detail: status })); // for feed.js
       track("result", { status }, p);
       if (p === problem) save("result"); else send(p);
-    }, 150);
+    };
+    const poll = setInterval(look, 150);
+    grading = { look, stop };
+  }
+
+  // The result has to be read before a click takes it off the page. With none
+  // by then, a later one is another try's.
+  function settleGrading() {
+    grading?.look();
+    grading?.stop();
   }
 
   // Before moving on, save the question as it is and start a new one next time.
   function leave() {
+    settleGrading();
     flushDrawingChange();
     settleShapes();
     save("leave");
@@ -273,14 +292,18 @@
     const id = btn?.getAttribute("data-testid");
     if (id === "exercise-check-answer" && /^check/i.test(btn.textContent.trim())) {
       onCheck();
+    } else if (id === "exercise-check-answer") {
+      settleGrading(); // Try again
     } else if (id === "exercise-next-question" || id === "start-over-button") {
       track(id === "start-over-button" ? "start-over" : "next");
       leave();
       if (id === "start-over-button") lastIndex = Infinity;
     } else if (id === "toggle-drawing-area" || id === "exercise-skip-button") {
-      // Skip asks "Are you sure?" first, so it doesn't end the question.
+      // Skip asks "Are you sure?" first, so it doesn't end the question. After a
+      // miss the same button is Hints.
+      settleGrading();
       save(id);
-      if (id === "exercise-skip-button") track("skip");
+      if (id === "exercise-skip-button") track(/hint/i.test(btn.textContent) ? "hint" : "skip", { target: describe(btn) });
       else track("scratchpad", { open: btn.getAttribute("aria-pressed") !== "true" });
     } else if (btn && isTool(btn)) {
       if (!btn.matches('input[type="color"]')) track("tool", { name: btn.getAttribute("aria-label") });
@@ -334,7 +357,7 @@
   // emptying isn't taken for an erase.
   const shapesGroup = () => q('[data-testid="drawing-area"] #drawing-area-shapes-group');
   const drawingShapes = () => shapesGroup()?.innerHTML ?? "";
-  let seenShapes = drawingShapes();
+  let seenShapes = "";
 
   const isCurrent = () => problem && !problem.left && problem.index === currentProgress()?.index;
 

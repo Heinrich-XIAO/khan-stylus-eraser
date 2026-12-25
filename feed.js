@@ -38,13 +38,13 @@
   // for a load. recorder.js hears about it through the events, and focus mode
   // stays on when another question is coming.
   const leaving = (coming) => document.dispatchEvent(new CustomEvent("ka-stylus-eraser:leave", { detail: { coming } }));
-  async function route(path, { coming = false, arrived, ms = 15000 }) {
+  async function route(path, { coming = false, arrived, given = () => false, ms = 15000 }) {
     const old = question();
     leaving(coming);
     history.pushState(null, "", path);
     dispatchEvent(new PopStateEvent("popstate", { state: null }));
     // Khan Academy shows the old question a little longer.
-    const found = await until(() => !old?.isConnected && arrived(), ms);
+    const found = await until(() => given() || (!old?.isConnected && arrived()), ms);
     document.dispatchEvent(new Event("ka-stylus-eraser:arrived"));
     return found;
   }
@@ -63,13 +63,22 @@
   const label = (el) => el?.textContent.trim() ?? "";
   // Exercises this page has shown. Khan Academy keeps their old set in memory
   // and rejects answers to it, so going back to one takes a page load, as its
-  // own Try again does.
-  const opened = new Set();
+  // own Try again does. Kept on the page, for the copy a hot reload starts.
+  const html = document.documentElement;
+  const opened = new Set(JSON.parse(html.dataset.kaFeedOpened ?? "[]"));
+  function sawExercise() {
+    const slug = slugHere();
+    if (!slug || opened.has(slug)) return;
+    opened.add(slug);
+    html.dataset.kaFeedOpened = JSON.stringify([...opened]);
+  }
 
   let moving = false; // between two exercises: the page still shows the old one
   async function open(card) {
     moving = true;
     render();
+    // Stopped, or gone on in another tab, while this one was still loading.
+    const dropped = () => state.session?.current?.slug !== card.slug;
     const ready = () => {
       find("button, a", (el) => /^let['’]s go!?$/i.test(label(el)))?.click();
       const set = question() && checkButton() && readSet();
@@ -82,8 +91,9 @@
       summary.click();
       await sleep(150);
     }
-    const there = !opened.has(card.slug) && await route(card.path, { coming: true, arrived: ready });
+    const there = !dropped() && !opened.has(card.slug) && await route(card.path, { coming: true, arrived: ready, given: dropped });
     if (kaLifetime.aborted) return;
+    if (dropped()) { moving = false; render(); return; }
     if (!there) { leaving(true); location.assign(card.path); return; }
     moving = false;
     document.querySelector(".bibliotron-exercise")?.parentElement.scrollTo(0, 0);
@@ -108,11 +118,25 @@
   const onCard = () => !moving && state.session?.current && state.session.current.slug === slugHere();
   const nextButton = () => find('[data-testid*="next-question"], [data-testid*="show-summary"]');
 
+  const SUMMARY_MS = 700;
   let cardMs = 0; // active time on this card
+  let onLast = false; // the set's last question is, or was just, on the page
+  let goneAt = 0;     // since when no question shows
   function watchSet() {
-    if (!onCard() || sheet) return;
+    if (kaLifetime.aborted || !onCard() || sheet) { goneAt = 0; return; }
     const cur = state.session.current, shown = readSet();
-    if (!shown) return;
+    if (!shown) {
+      // From the last question to the summary without its button, as by Skip:
+      // the set is over. Between two questions the dots go only for a moment.
+      if (!onLast || !cur.set || question()) return;
+      goneAt ||= Date.now();
+      if (Date.now() - goneAt < SUMMARY_MS) { setTimeout(watchSet, SUMMARY_MS); return; }
+      onLast = false;
+      finish(cur, { ...cur.set, answered: cur.set.total });
+      return;
+    }
+    goneAt = 0;
+    onLast = !!document.querySelector(`[data-testid^="exercise-progress-${shown.total - 1}-"][data-testid$="-current"]`);
     // After a set with one miss comes a bonus question, a set of its own on the
     // page. Right, it still makes the skill proficient.
     if (shown.total === 1 && cur.set?.total > 1 && !cur.main) cur.main = cur.set;
@@ -124,7 +148,17 @@
     if (set.answered === set.total && next && !/bonus|next question/i.test(label(next))) finish(cur, set);
   }
 
+  // Next, Show summary or Skip, pressed before the feed has seen the question it leaves.
+  const LEAVES = '[data-testid*="next-question"], [data-testid*="show-summary"], [data-testid="exercise-skip-button"]';
+  addEventListener("click", (e) => {
+    if (e.target instanceof Element && e.target.closest(LEAVES)) watchSet();
+  }, { capture: true, signal: kaLifetime });
+
+  const UNSEEN_MS = 500;
+  let finishedAt = 0; // when a set's end last brought up the sheet by itself
   function finish(card, set) {
+    onLast = false;
+    finishedAt = Date.now();
     const result = Core.finishSet(state, card, { ...set, ms: cardMs });
     cardMs = 0;
     state.session.lastAt = Date.now();
@@ -135,14 +169,29 @@
 
   // ---- Naming mistakes ----
 
-  // Compare each wrong answer with the right one that follows it.
-  let entered = "", wrong = "", mistakes = [];
+  // Compare each wrong answer with the right one that follows it on the same question.
+  let entered = "", wrong = "", asked = "", mistakes = [];
+  // A math field shows a fraction as two boxes: write it with its bar. Other
+  // two-dimensional math (powers, roots) isn't a number to compare.
+  function mathText(field) {
+    const copy = field.cloneNode(true);
+    if (copy.querySelector(".mq-non-leaf:not(.mq-fraction), .mq-fraction .mq-fraction")) return "";
+    for (const f of copy.querySelectorAll(".mq-fraction")) {
+      const whole = /\d\s*$/.test(f.previousSibling?.textContent ?? "") ? " " : ""; // 1 1/2
+      f.replaceWith(`${whole}${label(f.querySelector(".mq-numerator"))}/${label(f.querySelector(".mq-denominator"))}`);
+    }
+    return copy.textContent;
+  }
   const answerNow = () => {
     const fields = [...document.querySelectorAll('.perseus-renderer input:not([type="radio"], [type="checkbox"]), .perseus-renderer .mq-editable-field .mq-root-block')].filter(visible);
-    return fields.length === 1 ? fields[0].value ?? fields[0].textContent : "";
+    return fields.length === 1 ? fields[0].value ?? mathText(fields[0]) : "";
   };
   addEventListener("click", (e) => {
-    if (onCard() && e.target instanceof Element && e.target.closest('[data-testid="exercise-check-answer"]')) entered = answerNow() || entered;
+    if (!onCard() || !(e.target instanceof Element) || !e.target.closest('[data-testid="exercise-check-answer"]')) return;
+    const at = document.querySelector('[data-testid^="exercise-progress-"][data-testid$="-current"]')?.getAttribute("data-testid").match(/\d+/)[0];
+    const now = `${slugHere()} ${readSet()?.total} ${at}`;
+    if (now !== asked) { asked = now; wrong = ""; }
+    entered = answerNow();
   }, { capture: true, signal: kaLifetime });
   document.addEventListener("ka-stylus-eraser:graded", ({ detail }) => {
     if (!onCard()) return;
@@ -333,6 +382,7 @@
   function render() {
     if (kaLifetime.aborted) return;
     if (!host.isConnected) document.body.append(host);
+    host.toggleAttribute("data-moving", moving); // for content.js
     const { session } = state;
     const cur = session?.current;
     const bar = onCard() || (moving && cur);
@@ -396,7 +446,7 @@
       if (open.length) say.push(el("p", { textContent: `Still open: ${list(open)}. ${open.length === 1 ? "It comes" : "They come"} first next time.` }));
       actions.push(["Done", end]);
       if (session.current) actions.push(["Keep going", closeSheet]);
-      else if (upNext) actions.push(over ? ["5 more minutes", () => { session.extraMin += 5; next(); }] : ["Keep going", () => next()]);
+      else if (upNext) actions.push(over ? ["5 more minutes", () => { session.extraMin = session.activeMs / 60e3 - state.minutes + 5; next(); }] : ["Keep going", () => next()]);
     } else {
       say.push(el("h2", { textContent: "Pick a course first" }),
         el("p", { textContent: "Open the page of a course you're studying, then start the feed there." }));
@@ -407,7 +457,8 @@
     const buttons = actions.map(([label, run], i) => {
       const b = el("button", { type: "button", textContent: label, className: label === stop[0] ? "quiet" : "" });
       if (!i) b.setAttribute("data-primary", "");
-      b.addEventListener("click", run);
+      // A second quick press of the tablet button or Enter was meant for the page.
+      b.addEventListener("click", (e) => { if (e.detail || Date.now() - finishedAt > UNSEEN_MS) run(); });
       return b;
     });
     $(".do").replaceChildren(...buttons.reverse());
@@ -454,7 +505,7 @@
     const watch = () => {
       queued = false;
       if (kaLifetime.aborted) return;
-      if (!moving && question()) opened.add(slugHere());
+      if (!moving && question()) sawExercise();
       watchSet();
       refreshCourse();
       render();

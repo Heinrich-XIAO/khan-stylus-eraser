@@ -1,9 +1,9 @@
-// Failing tests from the overnight review: pen, keys and focus mode (content.js).
+// Pen, keys and focus mode (content.js).
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { launch, sleep } = require("./harness.js");
+const { skip, launch, sleep } = require("./harness.js");
 const EX = "https://www.khanacademy.org/math/c/u1/l/e/a";
-const run = (name, opts, fn) => test(name, { timeout: 60000 }, async () => { const h = await launch({ at: EX, ...opts }); try { await fn(h); } finally { await h.close(); } });
+const run = (name, opts, fn) => test(name, { timeout: 60000, skip }, async () => { const h = await launch({ at: EX, ...opts }); try { await fn(h); } finally { await h.close(); } });
 
 async function stroke(h, x, y, forces = [0.6, 0.6, 0.6, 0.6], opts = {}) {
   await h.pen("mousePressed", x, y, { force: 0.6, ...opts });
@@ -21,12 +21,15 @@ run("two quick strokes while the scratchpad opens: both are drawn", { cfg: { ope
 // Perseus's interactive graph takes drags on this <div>: "aria-hidden and
 // carries no role/tabindex" (widgets/interactive-graphs/graphs/components/hitbox.tsx).
 const GRAPH = `<div style="position:relative;width:300px;height:200px"><svg width="300" height="200"></svg>
-  <div aria-hidden="true" data-testid="movable-point__hitbox" id="handle" style="position:absolute;left:100px;top:80px;width:48px;height:48px;touch-action:none"
+  <div aria-hidden="true" data-testid="movable-point__hitbox" id="handle" style="position:absolute;left:100px;top:80px;width:48px;height:48px;touch-action:none;cursor:grab"
     onpointerdown="window.__drag='down'" onpointermove="if(window.__drag)window.__drag='moved'"></div></div>`;
 // Perseus's sorter, matcher and orderer cards (components/sortable.tsx).
-const SORTER = `<ul class="perseus-sortable"><li id="handle" class="perseus-sortable-draggable" style="width:120px;height:40px"
+const SORTER = `<ul class="perseus-sortable"><li id="handle" class="perseus-sortable-draggable" style="cursor:pointer;width:120px;height:40px"
     onmousedown="window.__drag='down'" onmousemove="if(window.__drag)window.__drag='moved'">Card</li></ul>`;
-for (const [what, question] of [["graph point", GRAPH], ["sorter card", SORTER]]) for (const pointerType of ["pen", "mouse"]) {
+// Number lines and older graphs (interactive2/movable-point.tsx).
+const LINE = `<svg width="300" height="60"><circle id="handle" cx="100" cy="30" r="20" style="cursor:move"
+    onpointerdown="window.__drag='down'" onpointermove="if(window.__drag)window.__drag='moved'"/></svg>`;
+for (const [what, question] of [["graph point", GRAPH], ["sorter card", SORTER], ["number line point", LINE]]) for (const pointerType of ["pen", "mouse"]) {
   run(`dragging a ${what} with the ${pointerType} moves it instead of opening the scratchpad`, { cfg: { question } }, async (h) => {
     if (pointerType === "mouse") assert.ok(await h.page.evaluate(() => document.documentElement.classList.contains("ka-stylus-focus")), "focus mode is on");
     const b = await h.page.locator("#handle").boundingBox();
@@ -71,4 +74,26 @@ run("the tablet's bottom key presses one button, not also one in an embedded fra
   await sleep(300);
   assert.ok((await h.log()).includes("check 7"));
   assert.equal(await h.page.evaluate(() => window.__inner), undefined);
+});
+
+run("a tap on a button while the scratchpad opens still works", { cfg: { openMs: 400 } }, async (h) => {
+  await stroke(h, 200, 150);
+  const b = await h.page.locator("#hint").boundingBox();
+  await stroke(h, b.x + 5, b.y + 5, []);
+  await sleep(900);
+  assert.ok((await h.log()).includes("hint"));
+  assert.equal((await h.strokes()).length, 1);
+});
+
+run("after a page load, the tablet key still leaves the fullscreen it made", {}, async (h) => {
+  const win = async () => (await h.worker()).evaluate(async () => (await chrome.windows.getAll())[0].state);
+  await sleep(500);
+  await h.tablet("second"); await sleep(300); await h.tablet("second");
+  for (let i = 0; i < 40 && await win() !== "fullscreen"; i++) await sleep(100);
+  assert.equal(await win(), "fullscreen");
+  await h.page.reload();
+  await sleep(800);
+  await h.tablet("second");
+  await sleep(800);
+  assert.equal(await win(), "normal");
 });
