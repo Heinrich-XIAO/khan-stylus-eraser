@@ -232,13 +232,13 @@ test("today's percentage goes from the last mastery before today to today's targ
   assert.equal(today(null, 79), null);
 });
 
-test("each answered question moves today's percentage, and the end of the set settles it", () => {
+test("each right answer moves today's percentage, and the end of the set settles it", () => {
   const skills = Array.from({ length: 100 }, (_, i) => skill(`s${i}`, "u1", i < 75 ? 3 : 0));
   const s = { courses: { m: course("m", skills) }, skills: {}, session: session(), log: [],
     plan: { courses: { M: { [require("../sheet.js").dayOf(NOW)]: { from: 75, now: null, target: 77 } } } } };
   const today = () => F.progress(s, "m", NOW).today;
   const set = (slug, right, answered) => { s.session.current = { slug, title: slug, course: "m", reason: "new", fromMs: 0, set: { right, answered, total: 4 } }; return today(); };
-  assert.deepEqual([set("s80", 0, 0), set("s80", 1, 1), set("s80", 1, 2), set("s80", 3, 4)], [0, 13, 25, 50]);
+  assert.deepEqual([set("s80", 0, 0), set("s80", 1, 1), set("s80", 1, 2), set("s80", 2, 3), set("s80", 2, 4), set("s80", 3, 4)], [0, 13, 13, 25, 0, 38]);
   F.finishSet(s, s.session.current, { right: 3, total: 4, at: NOW });
   assert.equal(today(), 0, "not proficient");
   set("s81", 4, 4);

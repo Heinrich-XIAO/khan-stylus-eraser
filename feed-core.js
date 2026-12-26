@@ -258,11 +258,13 @@ const KaFeedCore = (() => {
 
   const cardMs = (session) => session.activeMs - (session.current?.fromMs ?? session.activeMs);
 
-  // The part of a skill done in the set underway, question by question, as if
-  // it will end proficient. The end settles it: the whole skill, or nothing.
+  // The part of a skill earned in the set underway, a right answer at a time,
+  // while the set can still make it proficient: after one miss the bonus
+  // question can, after two nothing does. The end settles it.
   function underway(course, skills, card) {
     const skill = card?.course === course.id && card.set && course.skills.find((s) => s.slug === card.slug);
-    return skill && !isProficient(skill, course, skills) ? card.set.answered / card.set.total : 0;
+    if (!skill || isProficient(skill, course, skills)) return 0;
+    return card.set.answered - card.set.right < 2 ? accuracy(card.set) : 0;
   }
 
   // How far a course is today: { pct, target, met, today, leftMs }, or only its
