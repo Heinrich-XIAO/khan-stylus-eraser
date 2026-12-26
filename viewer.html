@@ -55,6 +55,13 @@
   .tl-mark.check, .tl-mark.result { top: 0; bottom: 0; width: 2px; height: auto; margin-left: -1px; border-radius: 0; background: var(--muted); }
   .tl-mark.result.correct { background: var(--ok); } .tl-mark.result.incorrect { background: var(--bad); }
   .tl-mark.hint, .tl-mark.skip, .tl-mark.reload { background: #8a5cd0; }
+  .tl-mark.calculator { background: #1f7a3d; border-radius: 1px; }
+  .calc { display: flex; gap: 16px; margin-top: 12px; }
+  .calc[hidden] { display: none; }
+  .calc img { width: 320px; height: 240px; border: 1px solid var(--line); border-radius: 6px; }
+  .calc ul { list-style: none; margin: 6px 0 0; padding: 0; }
+  .calc li { border-left: 4px solid var(--color); padding: 2px 0 2px 10px; margin-bottom: 6px; font-family: ui-serif, Georgia, serif; font-size: 16px; overflow-wrap: anywhere; }
+  .calc li.off { opacity: .5; }
   .tl-cursor { top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #000; pointer-events: none; }
   .tl-controls { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
   .tl-slider { flex: 1; }

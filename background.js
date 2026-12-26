@@ -225,8 +225,8 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
     const [has] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => typeof kaLifetime !== "undefined" }).catch(() => []);
     if (!has || has.result) return;
     // In manifest order: recorder.js and progress.js use what content.js sets up.
-    for (const { js, all_frames } of groups) {
-      await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: !!all_frames }, files: js }).catch(() => {});
+    for (const { js, all_frames, world = "ISOLATED" } of groups) {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: !!all_frames }, world, files: js }).catch(() => {});
     }
   }));
 });

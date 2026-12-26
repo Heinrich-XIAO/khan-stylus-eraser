@@ -140,6 +140,7 @@ function analyze(events) {
     strokes, drawingMs: strokes.reduce((ms, s) => ms + s.end - s.t, 0),
     erases: strokes.filter(erasing).length,
     shapes: ev.filter((e) => e.type === "shape" || e.type === "reload"),
+    calculator: ev.filter((e) => e.type === "calculator"),
   };
 }
 
@@ -169,6 +170,44 @@ function replayed({ before, shapes }, drawing) {
   return before + (move ? `${move}${shapes}</g>` : shapes);
 }
 
+// Desmos' LaTeX as a line of text: "\\frac{x^{2}}{3}" is "(x^2)/(3)".
+function plainMath(latex) {
+  let s = latex.replace(/\\left|\\right|\\operatorname|\\[ ,;!]/g, "").replace(/\\cdot|\\times/g, "·").replace(/\\le(?![a-z])/g, "≤").replace(/\\ge(?![a-z])/g, "≥")
+    .replace(/\\pi(?![a-z])/g, "π").replace(/\\theta(?![a-z])/g, "θ").replace(/\\int(?![a-z])/g, "∫").replace(/\\sum(?![a-z])/g, "∑");
+  for (let was = ""; was !== s;) {
+    was = s;
+    s = s.replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, "($1)/($2)").replace(/\\sqrt\{([^{}]*)\}/g, "√($1)").replace(/\\sqrt\[([^\]]*)\]\{([^{}]*)\}/g, "root$1($2)")
+      .replace(/([\^_])\{([^{}]{0,1})\}/g, "$1$2").replace(/([\^_])\{([^{}]*)\}/g, "$1($2)");
+  }
+  return s.replace(/\\([a-z]+)/gi, "$1").replace(/[{}]/g, "");
+}
+const formulaText = ({ latex, text, value }) => {
+  const line = latex ? plainMath(latex) : text, shown = value === undefined ? "" : `${+value.toPrecision(8)}`;
+  return shown && !line.endsWith(`=${shown}`) ? `${line} = ${shown}` : line;
+};
+
+// What the calculator showed: its graph and formulas at time t, or, at the end
+// (null), the last there was in it.
+function calculatorView(states) {
+  if (!states.some((e) => e.open)) return null;
+  const image = el("img", { alt: "The calculator's graph" }), list = el("ul");
+  const box = el("div", { className: "calc" }, image, el("div", {}, el("strong", { textContent: "Calculator" }), list));
+  let shown = null;
+  const show = (t) => {
+    const now = t === null ? states.findLast((e) => e.formulas?.length) ?? states.findLast((e) => e.open) : states.findLast((e) => e.t <= t);
+    box.hidden = !now?.open;
+    if (box.hidden || now === shown) return;
+    shown = now;
+    image.src = now.image;
+    list.replaceChildren(...now.formulas.map((f) => {
+      const line = el("li", { className: f.hidden ? "off" : "", textContent: formulaText(f) });
+      line.style.setProperty("--color", f.color);
+      return line;
+    }));
+  };
+  return { box, show };
+}
+
 const EVENT_LABELS = {
   shown: "Question shown", reload: "Question reopened", hidden: "Tab hidden", visible: "Tab shown",
   check: "Check", hint: "Hint", skip: "Skip", next: "Next question", "start-over": "Start over",
@@ -176,6 +215,7 @@ const EVENT_LABELS = {
 function eventLabel(e) {
   if (e.type === "result") return LABELS[e.status] || e.status;
   if (e.type === "scratchpad") return e.open ? "Scratchpad opened" : "Scratchpad closed";
+  if (e.type === "calculator") return !e.open ? "Calculator closed" : e.formulas.length ? `Calculator: ${formulaText(e.formulas.at(-1))}` : "Calculator open";
   if (e.type === "tool") return e.value ? `${e.name} ${e.value}` : e.name;
   if (e.type === "stroke") return `${e.tool || "Stroke"} (${duration(e.end - e.t)})`;
   if (e.type === "shape") return `Shape ${e.op === "add" ? "drawn" : e.op === "change" ? "changed" : "removed"}`;
@@ -203,7 +243,7 @@ function timelineView(a, setDrawing) {
   }
   for (const s of a.strokes) bar.append(box(`tl-stroke${/eras/i.test(s.tool || "") ? " erase" : ""}`, s.t, s.end, eventLabel(s)));
   for (const e of a.ev) {
-    if (!["answer", "check", "result", "hint", "skip", "reload"].includes(e.type)) continue;
+    if (!["answer", "calculator", "check", "result", "hint", "skip", "reload"].includes(e.type)) continue;
     const m = el("span", { className: `tl-mark ${e.type} ${e.status || ""}`, title: `${duration(e.t - a.start)} · ${eventLabel(e)}` });
     m.style.left = x(e.t);
     bar.append(m);
@@ -223,9 +263,11 @@ function timelineView(a, setDrawing) {
 
   const slider = el("input", { type: "range", min: a.start, max: a.end, value: a.end, step: "any", className: "tl-slider" });
   const at = el("span", { className: "meta tl-at" });
+  const calculator = calculatorView(a.calculator);
   const show = () => {
     const t = +slider.value;
     cursor.style.left = x(t);
+    calculator?.show(t >= a.end ? null : t);
     const last = a.ev.filter((e) => e.t <= t).at(-1);
     at.textContent = `${duration(t - a.start)}${last ? ` · ${eventLabel(last)}` : ""}`;
     setDrawing(t >= a.end ? null : shapesAt(a.shapes, t));
@@ -248,7 +290,7 @@ function timelineView(a, setDrawing) {
     }, 50);
   } });
   show();
-  return el("div", { className: "timeline" }, summary, bar, el("div", { className: "tl-controls" }, play, slider, at));
+  return el("div", { className: "timeline" }, summary, bar, el("div", { className: "tl-controls" }, play, slider, at), calculator?.box);
 }
 
 async function show(id) {

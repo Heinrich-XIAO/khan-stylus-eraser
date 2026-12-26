@@ -207,6 +207,7 @@
       drawnBefore = "";
       log("new problem", problem.id);
       track("shown");
+      if (calculator?.open) track("calculator", calculator);
     }
     return { progress };
   }
@@ -257,6 +258,8 @@
   //   shape {op, id, html}  a drawn shape was added, changed (its state once the pen
   //                         lifted) or removed; t is when the change began
   //   answer {how, target, value}   the answer was clicked, typed ("input") or dragged ("press")
+  //   calculator {open, formulas, image}   what Desmos shows (desmos.js), once a change to it has settled;
+  //                         formulas: [{ latex or text, color, hidden, value }], image: its graph
   //   check, result {status}, hint, skip, next, start-over, click {target}
   function track(type, data = {}, p = problem) {
     if (!p) return;
@@ -264,6 +267,14 @@
     log("event", type, data);
     storeEvent(p.id, { problemId: p.id, sessionId: p.sessionId, event });
   }
+
+  // The calculator stays open, with what's in it, from one question to the next.
+  let calculator = null; // its last event's fields
+  document.addEventListener("ka-stylus-eraser:calculator", (e) => {
+    const { t, ...shows } = JSON.parse(e.detail);
+    calculator = shows;
+    if (ensureProblem()) track("calculator", { t: Math.max(t, problem.startedAt), ...shows });
+  }, { signal: kaLifetime });
 
   // Check: the buttons tell the result. The next question's button means right,
   // another label on Check's own ("Try again") wrong. Not by their words: the
@@ -362,7 +373,8 @@
   };
 
   window.addEventListener("click", (e) => {
-    if (!(e.target instanceof Element)) return;
+    // Desmos has buttons of its own, such as Help: desmos.js tells what they did.
+    if (!(e.target instanceof Element) || e.target.closest('[data-testid="desmos-calculator"]')) return;
     const btn = e.target.closest('button, a, [role="button"], [role="radio"], [role="checkbox"]');
     const id = btn?.getAttribute("data-testid");
     if (id === "exercise-check-answer") {
