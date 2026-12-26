@@ -95,3 +95,25 @@ run("focus mode left with Esc stays off for the next set of the feed", { at: "ht
   await until(async () => /of b/.test(await h.page.innerText("#text", { timeout: 200 }).catch(() => "")), 8000, "the next set"); await sleep(500);
   assert.equal(await focusOn(h), false);
 });
+
+run("the whole page moves down while the Mac's bars slide over it", {}, async (h) => {
+  await h.page.waitForSelector("#answer");
+  await h.page.mouse.move(500, 300);
+  await h.page.click("#answer");
+  // Headless Chromium on a Mac doesn't go fullscreen: tell the extension's scripts it did.
+  await (await h.worker()).evaluate(async (url) => {
+    const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => document.documentElement }) });
+  }, h.page.url());
+  await h.page.evaluate(() => { const b = document.body.appendChild(document.createElement("b")); b.id = "fixed"; b.style.cssText = "position:fixed;top:10px"; });
+  const tops = () => h.page.evaluate(() => ["#answer", "#fixed"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top)));
+  const before = await tops(), moved = before.map((y) => y + 62);
+  await h.page.mouse.move(500, 30);
+  assert.deepEqual(await tops(), before, "near the top, not at it");
+  await h.page.mouse.move(500, 0);
+  assert.deepEqual(await tops(), moved);
+  await h.page.mouse.move(500, 40);
+  assert.deepEqual(await tops(), moved, "still on the bars");
+  await h.page.mouse.move(500, 200);
+  assert.deepEqual(await tops(), before);
+});

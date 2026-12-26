@@ -473,9 +473,10 @@ const kaSamples = new WeakMap(); // event -> when the pen was there: a dispatche
   if (window !== window.top) return;
   const FOCUS = "ka-stylus-focus";
   // In fullscreen, macOS slides its menu bar and the window's title bar over
-  // the page while the pointer is at the top edge. The page can't tell, so keep
-  // that much room above the question; it scrolls away with the question.
-  const MAC_BARS_PX = 62;
+  // the page while the pointer is at the top edge. The question has that much
+  // room above it, which scrolls away with it, and the whole page moves down
+  // while the bars are there (see watchBars).
+  const MAC_BARS_PX = 62, BARS = "ka-stylus-mac-bars";
   const html = document.documentElement;
   const style = document.createElement("style");
   style.textContent = `html.${FOCUS} #top-header-container,
@@ -484,6 +485,8 @@ html.${FOCUS} section.stp-animated-banner,
 html.${FOCUS} #content-library-content-panel header:has([data-testid="content-library-content-title"]) { display: none !important; }
 html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile-zoom { padding-top: ${MAC_BARS_PX}px !important; }
 html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile-zoom > div { border-top-color: transparent !important; }
+html.${FOCUS}.${BARS} { overflow: hidden !important; }
+html.${FOCUS}.${BARS} body { min-height: 100vh; transform: translateY(${MAC_BARS_PX}px); }
 #ka-stylus-focus-button { position: fixed; bottom: 80px; right: 16px; z-index: 2147483647; padding: 6px 12px;
   font: 600 14px/1.2 system-ui, sans-serif; color: #fff; background: #1865f2; border: 0; border-radius: 6px;
   box-shadow: 0 2px 8px rgba(0,0,0,.25); cursor: pointer; }`;
@@ -550,7 +553,7 @@ html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile
   function exit() {
     if (!active) return;
     active = false;
-    html.classList.remove(FOCUS);
+    html.classList.remove(FOCUS, BARS);
     if (closedSidebar) document.querySelector('[data-testid="sidebar-open"]')?.click();
     closedSidebar = false;
     if (ourFullscreen) {
@@ -589,6 +592,17 @@ html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile
     if (!active || document.fullscreenElement || windowFullscreen || navigator.userActivation?.isActive === false) return;
     html.requestFullscreen?.().then(() => { setOurs(true); }, () => {});
   }
+
+  // The page isn't told that the bars are there, but it sees the pointer reach
+  // the top edge, which brings them, and come back from under them. Never
+  // during a stroke, which would jump.
+  function watchBars(e) {
+    if (!e.isTrusted || e.pointerType === "touch" || e.buttons) return;
+    const top = e.type === "pointerout" ? !e.relatedTarget && e.clientY <= 4 : e.clientY <= 1;
+    if (top && active && (document.fullscreenElement || windowFullscreen)) html.classList.add(BARS);
+    else if (e.type === "pointermove" && e.clientY > MAC_BARS_PX) html.classList.remove(BARS);
+  }
+  for (const t of ["pointermove", "pointerout"]) window.addEventListener(t, watchBars, { capture: true, passive: true, signal: kaLifetime });
 
   // Only on click or key press, never pointerdown: going fullscreen resizes
   // the window, and a resize between pointerdown and pointerup moves the
@@ -664,7 +678,7 @@ html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile
   kaLifetime.addEventListener("abort", () => {
     clearTimeout(recheck);
     active = false;
-    html.classList.remove(FOCUS);
+    html.classList.remove(FOCUS, BARS);
     style.remove();
     button.remove();
   });
