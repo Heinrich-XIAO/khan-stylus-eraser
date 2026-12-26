@@ -219,3 +219,15 @@ test("the feed is done for today once every course with a target is there, unles
   assert.equal(F.doneToday(s, NOW), false);
   assert.equal(F.doneToday({ ...setup(), log: [], plan: null }, NOW), false, "no sheet: it never stops by itself");
 });
+
+test("today's percentage goes from the last mastery before today to today's target", () => {
+  const skills = Array.from({ length: 100 }, (_, i) => skill(`s${i}`, "u1", i < 76 ? 3 : 0));
+  const today = (from, target) => F.progress({ courses: { m: course("m", skills) }, skills: {}, session: session(), log: [],
+    plan: { courses: { M: { [require("../sheet.js").dayOf(NOW)]: { from, now: null, target } } } } }, "m", NOW).today;
+  assert.equal(today(75, 79), 25);
+  assert.equal(today(76, 79), 0);
+  assert.equal(today(77, 79), 0, "lost some since");
+  assert.equal(today(75, 76), 100);
+  assert.equal(today(80, 76), 100, "already past it yesterday");
+  assert.equal(today(null, 79), null);
+});

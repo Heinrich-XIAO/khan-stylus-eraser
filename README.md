@@ -12,7 +12,7 @@ The tablet's **bottom express key** presses the exercise's confirm button (Check
 
 ## Problem feed
 
-One set of problems after another, picked for you, that stops by itself when you reach today's target. Press **Start the problem feed** on a course's page, or anywhere outside exercises and tests once it knows your courses. Everything happens on the normal exercise pages, so mastery, the scratchpad, focus mode, the express keys and the question history work as usual. A bar on top shows what this set is, the course's mastery against today's target, and about how much work is left.
+One set of problems after another, picked for you, that stops by itself when you reach today's target. Press **Start the problem feed** on a course's page, or anywhere outside exercises and tests once it knows your courses. Everything happens on the normal exercise pages, so mastery, the scratchpad, focus mode, the express keys and the question history work as usual. A bar on top shows what this set is, how much of today's goal is done, and about how much work is left.
 
 - **What comes next:** the skill you left unfinished last time, then the next one in your course. After that, some sets are a **review** of a skill you haven't touched for a week, or **something different** from a later unit. **Swap** skips a set you haven't started, up to three times a session.
 - **After a set under 70%:** it offers one easier skill from the same unit, then the missed one again. If the misses were slips, go straight back to it instead. Missed twice, it waits and opens the next session.
@@ -31,6 +31,7 @@ The **Problem feed** page (linked from the question history) has the courses, th
 The targets come from your own sheet: days in column A (`Dec 26`), and for each course a column with its mastery and one with its target, such as `Calculus` and `Calculus Target`. A course belongs to the column whose name is in its title. Paste the sheet's link on the **Problem feed** page. The browser must be signed in to a Google account that can open it. The feed reads the sheet again before each set.
 
 - **Mastery** is Khan Academy's: the share of the course's skills at proficient or mastered, by the levels on its page. Sets done since then are added as an estimate until the page shows again.
+- **Today's percentage** runs from the last mastery filled in before today (0%) to today's target (100%). At 76%, after 75% yesterday and with 79% as the target, a quarter of today is done.
 - **Work left** is the skills still missing times your pace, which is the time really worked per skill made proficient over your last 30 sets. It goes down only while you work (see below). The first few sets lean on a guess.
 - A course that has reached its target isn't dealt again that day, unless you press **Keep going**. Without a target the feed doesn't stop by itself.
 

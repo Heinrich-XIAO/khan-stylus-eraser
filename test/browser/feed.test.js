@@ -87,7 +87,7 @@ const sheetWith = (target) => async (h) => {
     self.written = [];
     const real = self.fetch;
     self.fetch = async (url, init) => {
-      if (String(url).startsWith("https://docs.google.com/")) return new Response(`,Course,Course Target\r\n${day},${self.cell},${target}%`, { headers: { "content-type": "text/csv" } });
+      if (String(url).startsWith("https://docs.google.com/")) return new Response(`,Course,Course Target\r\nInitial,0%,0%\r\n${day},${self.cell},${target}%`, { headers: { "content-type": "text/csv" } });
       if (!String(url).startsWith("https://script.google.com/")) return real(url, init);
       self.written.push(JSON.parse(init.body));
       self.cell = `${self.written.at(-1).value}%`;
@@ -100,7 +100,7 @@ const LINKS = { sheetUrl: "https://docs.google.com/spreadsheets/d/abc/edit?gid=5
 run("the bar counts down to the sheet's target, the feed stops there, and the cell is written only once confirmed", { cfg: { levels: {} }, storage: LINKS }, async (h) => {
   await sheetWith(25)(h); // one of the four skills
   await start(h);
-  assert.match(await h.feed(".left").innerText(), /^0% → 25% today, about \d+ min of work left$/);
+  assert.match(await h.feed(".left").innerText(), /^0% of today done, about \d+ min of work left$/);
   await h.doSet(0);
   await sheet(h, /target is reached/);
   await h.page.evaluate(() => { window.CFG.levels.a = "proficient"; });
@@ -122,7 +122,7 @@ run("'Not now' writes nothing; 'Keep going' goes on past the target", { cfg: { l
   await sheet(h, /target is reached/);
   await h.feed('.do button:text-is("Keep going")').click();
   await until(() => path(h) === EX("b"), 3000, "b");
-  await until(async () => /25%, today's target reached/.test(await h.feed(".left").innerText()), 3000, "the bar");
+  await until(async () => /100% of today done/.test(await h.feed(".left").innerText()), 3000, "the bar");
   await h.page.evaluate(() => { window.CFG.levels.a = "proficient"; });
   await h.feed(".stop").click();
   await h.feed('.do button:text-is("Done")').click();

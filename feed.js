@@ -452,9 +452,9 @@
       $(".bar .tag").className = `tag ${cur.reason}`;
       $(".bar .tag").textContent = TAGS[cur.reason];
       $(".bar .title").textContent = cur.title;
-      $(".bar .left").textContent = moving ? "Loading…" : !at ? "" : at.target === null ? `${at.pct}%` : at.met ? `${at.pct}%, today's target reached`
-        : `${at.pct}% → ${at.target}% today, about ${Math.max(1, Math.ceil(at.leftMs / 60e3))} min of work left`;
-      $(".time").style.width = `${at?.met ? 100 : at?.leftMs === undefined ? 0 : (100 * session.activeMs) / (session.activeMs + at.leftMs + 1)}%`;
+      $(".bar .left").textContent = moving ? "Loading…" : !at ? "" : at.target === null ? `${at.pct}% mastery` : at.met ? "100% of today done"
+        : `${at.today === null ? `${at.pct}% → ${at.target}% mastery` : `${at.today}% of today done`}, about ${Math.max(1, Math.ceil(at.leftMs / 60e3))} min of work left`;
+      $(".time").style.width = `${at?.today ?? 0}%`;
       $(".swap").hidden = moving || !Core.canSwap(session);
     }
     const place = launchPlace();

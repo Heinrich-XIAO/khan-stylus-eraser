@@ -100,7 +100,7 @@ run("the feed goes on with a set stopped on its missed last question", {}, async
   await h.feed(".launch").click(); await h.page.waitForSelector("#answer"); await sleep(3000);
   const bar = (await h.feed(".bar .left").innerText()).trim();
   await h.page.fill("#answer", "7"); await h.tablet("bottom"); await sleep(400);
-  assert.deepEqual([path(h), bar, (await h.log()).filter((l) => /^check/.test(l))], [EX("a"), "0%", ["check 7"]], "[exercise, the feed's bar after 3 s, what the tablet key checked]");
+  assert.deepEqual([path(h), bar, (await h.log()).filter((l) => /^check/.test(l))], [EX("a"), "0% mastery", ["check 7"]], "[exercise, the feed's bar after 3 s, what the tablet key checked]");
 });
 
 run("a set stopped halfway and finished outside the feed counts as finished", {}, async (h) => {

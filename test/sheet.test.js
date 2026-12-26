@@ -9,9 +9,10 @@ const at = (month, day) => new Date(2026, month - 1, day, 12).getTime();
 test("today's cells, by the course's title", () => {
   const plan = { courses: S.parse(CSV) };
   assert.deepEqual(Object.keys(plan.courses), ["Calculus", "Statistics"]);
-  assert.deepEqual(S.today(plan, "AP®︎ Calculus AB", at(12, 25)), { name: "Calculus", now: 75, target: 99 });
-  assert.deepEqual(S.today(plan, "AP®︎ Statistics", at(12, 26)), { name: "Statistics", now: null, target: 67 });
+  assert.deepEqual(S.today(plan, "AP®︎ Calculus AB", at(12, 25)), { name: "Calculus", from: 58, now: 75, target: 99 });
+  assert.deepEqual(S.today(plan, "AP®︎ Statistics", at(12, 26)), { name: "Statistics", from: 63, now: null, target: 67 });
   assert.equal(S.today(plan, "AP®︎ Calculus AB", at(12, 27)).target, 100, "blank after its last target");
+  assert.equal(S.today(plan, "AP®︎ Statistics", at(12, 27)).from, 63, "yesterday not filled in: the day before it");
   assert.equal(S.today(plan, "Biology", at(12, 26)), null);
   assert.equal(S.today(plan, "AP®︎ Statistics", at(3, 1)), null);
   assert.equal(S.today(null, "AP®︎ Statistics", at(12, 26)), null);
