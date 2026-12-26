@@ -1,5 +1,6 @@
 // Lets the extension fill in one mastery cell of this spreadsheet, after you
 // confirm it there. README.md says how to set it up.
+/** @OnlyCurrentDoc */
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 // { gid, course: "Calculus", day: "12-26", was: 75 | null, value: 79 }

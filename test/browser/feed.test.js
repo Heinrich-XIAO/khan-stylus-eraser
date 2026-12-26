@@ -132,12 +132,13 @@ run("'Not now' writes nothing; 'Keep going' goes on past the target", { cfg: { l
   assert.deepEqual(await (await h.worker()).evaluate(() => self.written), []);
 });
 
-run("the feed's page shows today's target and that the sheet couldn't be read", { storage: { sheetUrl: LINKS.sheetUrl, courses: course([skill("a")]) } }, async (h) => {
+run("the feed's page shows today's target and that the sheet couldn't be read", { storage: { courses: course([skill("a")]) } }, async (h) => {
   await sheetWith(79)(h);
   const p = await h.context.newPage(), errors = [];
   p.on("pageerror", (e) => errors.push(e.message));
-  await p.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/feed.html`);
+  await p.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/feed.html#${new URLSearchParams({ sheet: LINKS.sheetUrl, script: LINKS.scriptUrl })}`);
   await p.getByText("Target today 79%. In the sheet: empty.").waitFor();
+  assert.equal(await h.storage("scriptUrl"), LINKS.scriptUrl);
   assert.equal(await p.getByText("Minutes before it stops").count(), 0);
   await (await h.worker()).evaluate(() => { self.fetch = async () => new Response("<html>", { status: 401 }); });
   await (await h.worker()).evaluate(() => readSheet(true));

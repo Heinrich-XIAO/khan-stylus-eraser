@@ -100,5 +100,15 @@ async function show() {
     ...(log.length ? [el("h2", { textContent: "Last sessions" }), sessionsBox(log)] : []));
 }
 
-show();
+// feed.html#sheet=<link>&script=<link> connects them, for a script or a
+// bookmark: no website can open this page.
+async function connectLinks() {
+  const given = new URLSearchParams(location.hash.slice(1)), sheetUrl = given.get("sheet"), scriptUrl = given.get("script");
+  if (!sheetUrl && !scriptUrl) return;
+  history.replaceState(null, "", location.pathname);
+  if (KaSheet.csvUrl(sheetUrl)) await chrome.storage.local.set({ sheetUrl });
+  if (KaSheet.isScriptUrl(scriptUrl)) await chrome.storage.local.set({ scriptUrl });
+}
+
+connectLinks().then(show);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) show(); });
