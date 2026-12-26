@@ -8,7 +8,7 @@ const run = (name, opts, fn) => test(name, { timeout: 60000, skip }, async () =>
 const focusOn = (h) => h.page.evaluate(() => document.documentElement.classList.contains("ka-stylus-focus"));
 const padOpen = (h) => h.page.evaluate(() => document.querySelector('[data-testid="drawing-area"]').style.display !== "none");
 const path = (h) => new URL(h.page.url()).pathname;
-const start = async (h) => { await h.feed(".launch").click(); await h.page.waitForSelector("#answer"); await until(() => h.feed(".left").innerText().then((t) => /left|last/.test(t)), 5000, "the feed's bar"); };
+const start = async (h) => { await h.feed(".launch").click(); await h.page.waitForSelector("#answer"); await until(() => h.feed(".left").innerText().then((t) => /%/.test(t)), 5000, "the feed's bar"); };
 
 // Perseus's "add points" graph: a press anywhere on it adds a point, through the click event of this <rect>, which has
 // pointer-events: all and cursor: crosshair (UnlimitedPointGraph and UnlimitedPolygonGraph, Perseus 96.0.1).
@@ -100,7 +100,7 @@ run("the feed goes on with a set stopped on its missed last question", {}, async
   await h.feed(".launch").click(); await h.page.waitForSelector("#answer"); await sleep(3000);
   const bar = (await h.feed(".bar .left").innerText()).trim();
   await h.page.fill("#answer", "7"); await h.tablet("bottom"); await sleep(400);
-  assert.deepEqual([path(h), bar, (await h.log()).filter((l) => /^check/.test(l))], [EX("a"), "10 min left", ["check 7"]], "[exercise, the feed's bar after 3 s, what the tablet key checked]");
+  assert.deepEqual([path(h), bar, (await h.log()).filter((l) => /^check/.test(l))], [EX("a"), "0%", ["check 7"]], "[exercise, the feed's bar after 3 s, what the tablet key checked]");
 });
 
 run("a set stopped halfway and finished outside the feed counts as finished", {}, async (h) => {

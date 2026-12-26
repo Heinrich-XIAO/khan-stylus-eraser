@@ -17,7 +17,7 @@ run("the feed's clock counts a 20 s pause and nothing of a 60 s one", {
 }, async (h) => {
   await h.feed(".launch").click();
   await h.page.waitForSelector("#answer");
-  await until(() => h.feed(".left").innerText().then((t) => /left/.test(t)), 5000, "the bar");
+  await until(() => h.feed(".left").innerText().then((t) => /%/.test(t)), 5000, "the bar");
   await h.page.click("#answer");
   await wait(h, 20);
   await h.page.click("#answer");

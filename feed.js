@@ -14,7 +14,7 @@
 
   // ---- State, shared with feed.html through chrome.storage ----
 
-  const state = { courses: {}, skills: {}, session: null, log: [], minutes: 10 };
+  const state = { courses: {}, skills: {}, session: null, log: [], plan: null };
   const KEYS = Object.keys(state);
   const ME = crypto.randomUUID(); // this tab, in the session it saves
   function save(...keys) {
@@ -29,8 +29,8 @@
       state[k] = changes[k].newValue ?? (k === "session" ? null : state[k]);
     }
     // Ended in another tab: the sheet's buttons have nothing to go on with.
-    if (sheet && sheet !== "empty" && !state.session) closeSheet();
-    if (changes.session || changes.minutes) render();
+    if (sheet && !["empty", "write"].includes(sheet) && !state.session) closeSheet();
+    if (changes.session || changes.plan) render();
   });
 
   // ---- Going to another page without a reload ----
@@ -124,7 +124,6 @@
   const nextButton = () => find('[data-testid*="next-question"], [data-testid*="show-summary"]');
 
   const SUMMARY_MS = 700;
-  let cardMs = 0; // active time on this card
   let onLast = false; // the set's last question is, or was just, on the page
   let goneAt = 0;     // since when no question shows
   function watchSet() {
@@ -169,12 +168,11 @@
   function finish(card, set) {
     onLast = false;
     finishedAt = Date.now();
-    const result = Core.finishSet(state, card, { ...set, ms: cardMs });
-    cardMs = 0;
+    const result = Core.finishSet(state, card, { ...set, ms: Core.cardMs(state.session) });
     state.session.lastAt = Date.now();
     save("session", "skills");
     log("finished", card.slug, set, result);
-    showSheet(result === "bad" ? "bad" : Core.timeUp(state.session, state.minutes) ? "end" : "good", card, set);
+    showSheet(result === "bad" ? "bad" : Core.doneToday(state) ? "end" : "good", card, set);
   }
 
   // ---- Naming mistakes ----
@@ -228,7 +226,6 @@
     lastDid = now;
     away = [];
     state.session.activeMs += ms;
-    cardMs += ms;
     state.session.lastAt = now;
     unsaved = true;
   }
@@ -295,6 +292,26 @@
     return seen;
   }
 
+  // ---- The daily targets, from the learner's Google Sheet ----
+
+  const syncSheet = () => chrome.runtime.sendMessage({ type: "sheet:read" }).catch(() => {});
+
+  // The course's mastery, just read off its page, into today's cell: only if
+  // the learner says so.
+  async function offerWrite(id) {
+    const { scriptUrl } = await chrome.storage.local.get("scriptUrl");
+    await syncSheet();
+    const { plan = null } = await chrome.storage.local.get("plan");
+    const course = state.courses[id], cell = KaSheet.today(plan, course.title, Date.now()), value = Core.mastery(course, {});
+    if (!scriptUrl || !cell || cell.now === value || state.session || sheet || kaLifetime.aborted || location.pathname !== id) return;
+    showSheet("write", { name: cell.name, day: KaSheet.dayOf(Date.now()), was: cell.now, value });
+  }
+  async function write({ name, day, was, value }) {
+    closeSheet();
+    const said = await chrome.runtime.sendMessage({ type: "sheet:write", cell: { course: name, day, was, value } }).catch((e) => ({ error: e.message }));
+    note(said?.ok ? `${name} ${value}% is in your sheet.` : `Not written. ${said?.error ?? "No answer."}`);
+  }
+
   // ---- The session ----
 
   const STALE_MS = 30 * 60e3; // left alone this long, a session is over
@@ -314,6 +331,8 @@
     const last = Object.values(state.skills).sort((a, b) => b.sets.at(-1).at - a.sets.at(-1).at)[0]?.course;
     if (here) { await addCourse(here); state.courses[here].on = true; }
     else if (!known && last) await addCourse(last);
+    await Promise.race([syncSheet(), sleep(3000)]);
+    state.plan = (await chrome.storage.local.get("plan")).plan ?? null;
     busy = false;
     if (!Object.values(state.courses).some((c) => c.on)) return showSheet("empty");
     state.session = Core.newSession(Date.now());
@@ -321,25 +340,33 @@
     next();
   }
 
-  function next(card = Core.pickNext(state)) {
+  function next(card = Core.pickToday(state)) {
     closeSheet();
-    mistakes = []; wrong = ""; cardMs = 0;
+    syncSheet();
+    mistakes = []; wrong = "";
     if (!card) return showSheet("end");
-    state.session.current = { ...card, set: null };
+    state.session.current = { ...card, set: null, fromMs: state.session.activeMs };
     state.session.lastAt = Date.now();
     save("session");
     log("next", card);
     return open(state.session.current);
   }
 
-  function end() {
+  async function end() {
     const course = state.session.current?.course ?? state.session.cards.at(-1)?.course;
     Core.endSession(state, Date.now());
     save("session", "skills", "log");
     closeSheet();
     // The course page: a clear stop, and it brings the new levels.
-    if (course) route(course, { arrived: readCourse });
     render();
+    if (!course) return;
+    if (location.pathname !== course) await route(course, { arrived: readCourse });
+    const levels = () => { const seen = readCourse(); return seen?.id === course && seen.skills.some((s) => s.level) && seen; };
+    const seen = await until(() => state.session || location.pathname !== course || levels(), 8000);
+    if (!seen?.skills || state.session) return;
+    state.courses[course] = Core.mergeCourse(state.courses[course], seen, Date.now());
+    save("courses");
+    offerWrite(course);
   }
 
   // ---- What shows on the page ----
@@ -421,12 +448,13 @@
     const bar = onCard() || (moving && cur);
     $(".bar").hidden = !bar || !!sheet;
     if (bar) {
-      const goal = Math.round((state.minutes + session.extraMin) * 60e3), left = Math.ceil((goal - session.activeMs) / 60e3);
+      const at = Core.progress(state, cur.course);
       $(".bar .tag").className = `tag ${cur.reason}`;
       $(".bar .tag").textContent = TAGS[cur.reason];
       $(".bar .title").textContent = cur.title;
-      $(".bar .left").textContent = moving ? "Loading…" : left > 0 ? `${left} min left` : "last set";
-      $(".time").style.width = `${Math.min(100, (100 * session.activeMs) / goal)}%`;
+      $(".bar .left").textContent = moving ? "Loading…" : !at ? "" : at.target === null ? `${at.pct}%` : at.met ? `${at.pct}%, today's target reached`
+        : `${at.pct}% → ${at.target}% today, about ${Math.max(1, Math.ceil(at.leftMs / 60e3))} min of work left`;
+      $(".time").style.width = `${at?.met ? 100 : at?.leftMs === undefined ? 0 : (100 * session.activeMs) / (session.activeMs + at.leftMs + 1)}%`;
       $(".swap").hidden = moving || !Core.canSwap(session);
     }
     const place = launchPlace();
@@ -439,7 +467,7 @@
   const list = (titles) => titles.length < 2 ? titles.join("") : `${titles.slice(0, -1).join(", ")} and ${titles.at(-1)}`;
 
   // kind: "good" or "bad" after a set, "end" at the end or on Stop, "empty"
-  // with no course to take problems from.
+  // with no course to take problems from, "write" to confirm a cell of the sheet.
   function showSheet(kind, card, set) {
     sheet = kind;
     sheetAt = location.pathname;
@@ -448,39 +476,44 @@
     const say = [], actions = []; // actions: [label, run], the first one primary
     const stop = ["Stop here", () => showSheet("end")];
     if (kind === "good") {
-      const upNext = Core.pickNext(state);
+      const upNext = Core.pickToday(state);
       say.push(el("h2", { textContent: `${set.right} of ${set.total}. ${Core.accuracy(set) >= Core.GOOD ? "You can do this one." : "Close: it comes back next time."}` }));
       if (upNext) say.push(tagged(upNext));
       actions.push(upNext ? ["Next", () => next(upNext)] : ["Finish", () => showSheet("end")]);
       if (upNext) actions.push(stop);
     } else if (kind === "bad") {
-      const over = Core.timeUp(session, state.minutes);
+      const over = Core.doneToday(state);
       const [first] = session.queue, easier = first?.reason === "easier" ? first : null;
       const again = session.queue.find((c) => c.reason === "return");
       const slips = mistakes.length * 2 >= set.total - set.right && mistakes.length > 0;
       say.push(el("h2", { textContent: `${set.right} of ${set.total} on ${card.title}` }));
       if (mistakes.length) say.push(el("p", { textContent: `What went wrong: ${list([...new Set(mistakes)].map((m) => m[0].toLowerCase() + m.slice(1)))}.` }));
       say.push(el("p", { textContent: again && !over ? (easier ? "Take one easier skill first, then come back to it." : "Give it one more go.")
-        : `${over ? "Time's up." : "That's enough of it for today."} It's saved as your first problem next time.` }));
+        : `${over ? "Today's target is reached." : "That's enough of it for today."} It's saved as your first problem next time.` }));
       if (easier) actions.push([over ? "Finish on an easier one" : "Easier one first", () => next()]);
       if (again && !over) actions[slips ? "unshift" : "push"]([easier ? "Just slips: try again" : "Try again", () => { Core.retryNow(session); next(); }]);
       if (!actions.length && !over) actions.push(["Next", () => next()]);
       actions.push(stop);
     } else if (kind === "end") {
-      const over = Core.timeUp(session, state.minutes);
+      const over = Core.doneToday(state);
       const last = new Map(session.cards.map((c) => [c.title, c]));
       const good = [...last.values()].filter((c) => Core.accuracy(c) >= Core.GOOD).map((c) => c.title);
       const open = [...last.values()].filter((c) => Core.accuracy(c) < Core.GOOD).map((c) => c.title);
       const cur = session.current;
       if (Core.started(cur)) open.push(cur.title);
       const mins = Math.round(session.activeMs / 60e3);
-      const upNext = !session.current && Core.pickNext(state);
-      say.push(el("h2", { textContent: !session.current && !upNext ? "That's every problem for now." : over ? `${mins} minutes. Done for today.` : mins ? `Stop after ${mins} minute${mins === 1 ? "" : "s"}?` : "Stop here?" }));
+      const upNext = !session.current && (over ? Core.pickNext(state) : Core.pickToday(state));
+      say.push(el("h2", { textContent: over ? `Today's target is reached${mins ? ` after ${mins} minute${mins === 1 ? "" : "s"} of work` : ""}.` : !session.current && !upNext ? "That's every problem for now." : mins ? `Stop after ${mins} minute${mins === 1 ? "" : "s"}?` : "Stop here?" }));
       if (good.length) say.push(el("p", { textContent: `You can now do ${list(good)}.` }));
       if (open.length) say.push(el("p", { textContent: `Still open: ${list(open)}. ${open.length === 1 ? "It comes" : "They come"} first next time.` }));
       actions.push(["Done", end]);
       if (session.current) actions.push(["Keep going", closeSheet]);
-      else if (upNext) actions.push(over ? ["5 more minutes", () => { session.extraMin = session.activeMs / 60e3 - state.minutes + 5; next(); }] : ["Keep going", () => next()]);
+      else if (upNext) actions.push(over ? ["Keep going", () => { session.past = true; next(); }] : ["Keep going", () => next()]);
+    } else if (kind === "write") {
+      const { name, was, value } = card;
+      say.push(el("h2", { textContent: `Write ${name} ${value}% to your sheet?` }),
+        el("p", { textContent: `Today's cell ${was === null ? "is empty" : `says ${was}%`}.` }));
+      actions.push([`Write ${value}%`, () => write(card)], ["Not now", closeSheet]);
     } else {
       say.push(el("h2", { textContent: "Pick a course first" }),
         el("p", { textContent: "Open the page of a course you're studying, then start the feed there." }));

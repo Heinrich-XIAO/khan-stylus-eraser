@@ -5,7 +5,7 @@ const { skip, launch, sleep, until, skill, course, COURSE } = require("./harness
 const KHAN = "https://www.khanacademy.org", EX = (s) => `${COURSE}/u1/l/e/${s}`, DAY = 864e5;
 const run = (name, opts, fn) => test(name, { timeout: 60000, skip }, async () => { const h = await launch({ at: KHAN + COURSE, ...opts }); try { await fn(h); } finally { await h.close(); } });
 const path = (h) => new URL(h.page.url()).pathname;
-const start = async (h) => { await h.feed(".launch").click(); await h.page.waitForSelector("#answer"); await until(() => h.feed(".left").innerText().then((t) => /left|last/.test(t)), 5000, "the feed's bar"); };
+const start = async (h) => { await h.feed(".launch").click(); await h.page.waitForSelector("#answer"); await until(() => h.feed(".left").innerText().then((t) => /%/.test(t)), 5000, "the feed's bar"); };
 const sheet = (h) => until(() => h.feed(".sheet").isVisible(), 4000, "the sheet");
 const on = (h, s) => until(async () => new RegExp(`of ${s}\\b`).test(await h.page.innerText("#text", { timeout: 200 }).catch(() => "")), 6000, `exercise ${s}`);
 

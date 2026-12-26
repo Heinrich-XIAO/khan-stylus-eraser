@@ -1,4 +1,4 @@
-// The problem feed's page: start it, choose its courses and length, and see
+// The problem feed's page: start it, choose its courses, connect the sheet of daily targets, and see
 // whether it's working. feed.js runs the feed on Khan Academy's pages.
 const main = document.getElementById("main");
 const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
@@ -48,21 +48,54 @@ function sessionsBox(log) {
   return box;
 }
 
+// Each course against today's target, and its cell to fill in. Only a mastery
+// read off the course's page today goes in the sheet, not the feed's estimate.
+function targetsBox(courses, plan, scriptUrl) {
+  const box = el("div", { className: "box" }), now = Date.now();
+  for (const c of Object.values(courses).filter((c) => c.on && c.skills.length)) {
+    const cell = KaSheet.today(plan, c.title, now), value = KaFeedCore.mastery(c, {}), day = KaSheet.dayOf(now);
+    if (!cell) continue;
+    const seen = KaSheet.dayOf(c.seenAt) === day && now - c.seenAt < 864e5;
+    const button = el("button", { type: "button", textContent: `Write ${value}%`, hidden: !scriptUrl || !seen || cell.now === value });
+    button.addEventListener("click", async () => {
+      if (!confirm(`Write ${cell.name} ${value}% to today's cell? It ${cell.now === null ? "is empty" : `says ${cell.now}%`} now.`)) return;
+      button.disabled = true;
+      const said = await chrome.runtime.sendMessage({ type: "sheet:write", cell: { course: cell.name, day, was: cell.now, value } }).catch((e) => ({ error: e.message }));
+      if (!said?.ok) alert(`Not written. ${said?.error ?? "No answer."}`);
+      show();
+    });
+    box.append(row(cell.name, `Target today ${cell.target}%. In the sheet: ${cell.now === null ? "empty" : `${cell.now}%`}.${seen ? "" : " Open the course's page to update it."}`, button));
+    button.before(el("div", { className: "num", textContent: `${value}%` }));
+  }
+  return box;
+}
+
+function sheetSettings(plan, stored) {
+  const field = (key, name, about, ok) => {
+    const input = el("input", { type: "url", value: stored[key] ?? "", id: key });
+    input.addEventListener("change", async () => {
+      const value = input.value.trim();
+      input.setCustomValidity(!value || ok(value) ? "" : "Not that kind of link.");
+      if (!input.reportValidity()) return;
+      await chrome.storage.local.set({ [key]: value });
+      show();
+    });
+    return el("label", { className: "row", htmlFor: key }, el("div", { className: "grow" }, el("strong", { textContent: name }), el("div", { className: "meta", textContent: about })), input);
+  };
+  return el("div", { className: "box" },
+    field("sheetUrl", "Google Sheet", plan?.error ?? (plan?.at ? `Read ${new Date(plan.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.` : "The sheet's link, for the daily targets."), KaSheet.csvUrl),
+    field("scriptUrl", "Script to write to it", "Optional. The web app link of the sheet's Apps Script; the README says how. You confirm every write.", KaSheet.isScriptUrl));
+}
+
 async function show() {
-  const { courses = {}, skills = {}, log = [], minutes = 10, session } = await chrome.storage.local.get(["courses", "skills", "log", "minutes", "session"]);
-  const length = el("input", { type: "number", min: 3, max: 60, value: minutes, id: "minutes" });
-  length.addEventListener("change", () => {
-    const value = Math.min(60, Math.max(3, Math.round(+length.value) || 10));
-    length.value = value;
-    chrome.storage.local.set({ minutes: value });
-  });
+  await chrome.runtime.sendMessage({ type: "sheet:read" }).catch(() => {});
+  const { courses = {}, skills = {}, log = [], session, plan, ...stored } = await chrome.storage.local.get(["courses", "skills", "log", "session", "plan", "sheetUrl", "scriptUrl"]);
   // The hash tells feed.js to start; any course page will do, it goes on from there.
   const first = session?.current?.course ?? Object.values(courses).find((c) => c.on)?.path;
   main.replaceChildren(
     ...(first ? [el("a", { className: "start", href: `${KHAN}${first}#ka-feed`, textContent: session ? "Continue the feed" : "Start the problem feed" })] : []),
     el("h2", { textContent: "Courses" }), coursesBox(courses, skills),
-    el("h2", { textContent: "Length" }),
-    el("div", { className: "box" }, el("label", { className: "row", htmlFor: "minutes" }, el("span", { className: "grow", textContent: "Minutes before it stops" }), length)),
+    el("h2", { textContent: "Daily targets" }), targetsBox(courses, plan, stored.scriptUrl), sheetSettings(plan, stored),
     el("h2", { textContent: "Is it working?" }), statsBox(log),
     ...(log.length ? [el("h2", { textContent: "Last sessions" }), sessionsBox(log)] : []));
 }

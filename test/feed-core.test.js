@@ -186,7 +186,36 @@ test("stats", () => {
   assert.deepEqual(s, { stopAfterBad: { n: 1, of: 1 }, stopAfterGood: { n: 1, of: 3 }, recovered: { n: 1, of: 1 }, recall: { n: 3, of: 4 } });
 });
 
-test("time is up at the target plus any extra", () => {
-  assert.equal(F.timeUp(session({ activeMs: 10 * 60e3 }), 10), true);
-  assert.equal(F.timeUp(session({ activeMs: 10 * 60e3, extraMin: 5 }), 10), false);
+// Course m has 5 skills, so a proficient one is 20% of it.
+const plan = (now, target) => ({ courses: { M: { [require("../sheet.js").dayOf(NOW)]: { now, target } } } });
+
+test("mastery is the page's levels, raised by the sets done since", () => {
+  const c = course("m", [skill("a", "u1", 4), skill("b", "u1", 2), skill("c", "u1", 1), skill("d", "u2")]);
+  assert.equal(F.mastery(c, {}), 25); // familiar adds nothing
+  assert.equal(F.mastery(c, { b: done(NOW), c: done(NOW, 3), d: done(NOW, 1), a: done(NOW, 0) }), 50); // a and b
+  assert.equal(F.mastery(c, { b: done(c.seenAt - 1) }), 25, "the page already counted that set");
+});
+
+test("the work left goes down with time worked, and learns the pace from the sets done", () => {
+  const s = { ...setup(), log: [], plan: plan(null, 40) };
+  s.session.current = { slug: "a", title: "a", course: "m", reason: "new", fromMs: 0 };
+  const left = () => F.progress(s, "m", NOW).leftMs;
+  const before = left();
+  s.session.activeMs = 60e3;
+  assert.equal(before - left(), 60e3);
+  F.finishSet(s, s.session.current, { right: 4, total: 4, at: NOW, ms: 60e3 });
+  assert.deepEqual([s.session.cards[0].gain, F.progress(s, "m", NOW).pct], [1, 20]);
+  assert.ok(left() < before / 2, "half the skills, by a set faster than the guess");
+});
+
+test("the feed is done for today once every course with a target is there, unless told to go on", () => {
+  const s = { ...setup(), log: [], plan: plan(null, 20) };
+  assert.equal(F.doneToday(s, NOW), false);
+  s.skills.a = done(NOW);
+  assert.equal(F.doneToday(s, NOW), true);
+  s.courses.n = course("n", [skill("x", "u1")]);
+  assert.equal(F.doneToday(s, NOW), true, "n has no target");
+  s.session.past = true;
+  assert.equal(F.doneToday(s, NOW), false);
+  assert.equal(F.doneToday({ ...setup(), log: [], plan: null }, NOW), false, "no sheet: it never stops by itself");
 });

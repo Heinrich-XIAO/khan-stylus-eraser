@@ -8,13 +8,16 @@
 //   skills   { slug: { path, title, course, sets: [{ at, right, total, aside, partial }] } }   latest set last;
 //            aside: a surprise or a review, away from where the learner is in the course;
 //            partial: how many were answered, if the feed was stopped on it
-//   session  { id, startedAt, lastAt, activeMs, extraMin, current: card | null, queue: [card],
-//              cards: [{ slug, title, course, reason, at, ms, right, total }], fails: { slug: n }, skipped: [slug] }
-//   card     { slug, path, title, course, reason, aside, set: { right, answered, total }, before }
+//   session  { id, startedAt, lastAt, activeMs, past, current: card | null, queue: [card],
+//              cards: [{ slug, title, course, reason, at, ms, gain, right, total }], fails: { slug: n }, skipped: [slug] }
+//   card     { slug, path, title, course, reason, aside, set: { right, answered, total }, before, fromMs }
 //            before is how much of the set was answered already when it was dealt
-//            activeMs is time really worked (work.js)
+//            activeMs is time really worked (work.js); fromMs is what it was when the card was dealt;
+//            gain is how many skills a set made proficient (0 or 1); past: going on after today's targets
+//   plan     the daily targets from the learner's Google Sheet (sheet.js)
 //   log      [{ startedAt, endedAt, activeMs, cards, left }]   finished sessions; left is the set stopped partway
 const KaFeedCore = (() => {
+  const Sheet = typeof module !== "undefined" ? require("./sheet.js") : KaSheet;
   const BAD = 0.7;    // under this, the set went badly: step back before trying again
   const GOOD = 0.8;   // from here, the skill counts as done; below, it's unfinished
   const REVIEW_AFTER_MS = 7 * 864e5;
@@ -153,13 +156,15 @@ const KaFeedCore = (() => {
     rec.sets = [...rec.sets, isAside(card) ? { ...set, aside: true } : set].slice(-KEEP_SETS);
   }
 
-  const newSession = (now) => ({ id: now, startedAt: now, lastAt: now, activeMs: 0, extraMin: 0, current: null, cards: [], queue: [], fails: {}, skipped: [] });
+  const newSession = (now) => ({ id: now, startedAt: now, lastAt: now, activeMs: 0, past: false, current: null, cards: [], queue: [], fails: {}, skipped: [] });
 
   // Take in a finished set. Changes skills and session; returns "bad" (offer
   // the step back now in the queue) or "good" (go straight on).
   function finishSet({ courses, skills, session }, card, { right, total, at = Date.now(), ms = 0 }) {
+    const course = courses[card.course], had = course ? proficient(course, skills) : 0;
     addSet(skills, card, { at, right, total });
-    session.cards.push({ slug: card.slug, title: card.title, course: card.course, reason: card.reason, at, ms, right, total });
+    const gain = course ? proficient(course, skills) - had : 0;
+    session.cards.push({ slug: card.slug, title: card.title, course: card.course, reason: card.reason, at, ms, gain, right, total });
     session.current = null;
     if (session.queue[0]?.slug === card.slug) session.queue.shift();
     if (!isBad({ right, total })) return "good";
@@ -171,7 +176,7 @@ const KaFeedCore = (() => {
     } else {
       const seen = new Set([...session.cards.map((c) => c.slug), ...session.skipped]);
       const easier = easierThan(card.slug, card.course, courses, skills, seen);
-      const { set, main, before, ...again } = { ...card, reason: "return" };
+      const { set, main, before, fromMs, ...again } = { ...card, reason: "return" };
       if (isAside(card)) for (const c of [easier, again]) if (c) c.aside = true;
       // Missed twice in one sitting: a third go rarely helps, so it waits.
       session.queue = [...(easier ? [easier] : []), ...(fails < 2 ? [again] : [])];
@@ -233,7 +238,51 @@ const KaFeedCore = (() => {
   }
 
   const isBad = (set) => accuracy(set) < BAD;
-  const timeUp = (session, minutes) => session.activeMs >= (minutes + (session.extraMin ?? 0)) * 60e3;
+
+  // A course's mastery is its share of skills at proficient or mastered (Khan
+  // Academy's rule since 2026; familiar adds nothing): as its page showed them
+  // last, with the sets done since. The page has the final say when it shows.
+  const proficient = (course, skills) => course.skills.filter((s) => s.level >= PROFICIENT
+    || skills[s.slug]?.sets.some((set) => set.at > course.seenAt && !set.partial && accuracy(set) >= GOOD)).length;
+  const mastery = (course, skills) => Math.round((100 * proficient(course, skills)) / course.skills.length);
+
+  // Work time per skill made proficient, from the latest sets. The first few
+  // lean on a guess: 5 minutes a set, and two sets of three make it.
+  const PACE_SETS = 30, GUESS = { ms: 15 * 60e3, gain: 2 };
+  function pace(log, session) {
+    const sets = [...log.flatMap((s) => s.cards), ...session.cards].filter((c) => c.ms > 0 && c.gain !== undefined).slice(-PACE_SETS);
+    const sum = sets.reduce((a, c) => ({ ms: a.ms + c.ms, gain: a.gain + c.gain }), GUESS);
+    return sum.ms / sum.gain;
+  }
+
+  const cardMs = (session) => session.activeMs - (session.current?.fromMs ?? session.activeMs);
+
+  // How far a course is today: { pct, target, met, leftMs }, or only its pct
+  // on a day without a target. leftMs is the work still to do, an estimate.
+  function progress({ courses, skills, session, log, plan }, id, now = Date.now()) {
+    const course = courses[id];
+    if (!course?.skills.length) return null;
+    const pct = mastery(course, skills), target = Sheet.today(plan, course.title, now)?.target ?? null;
+    if (target === null) return { pct, target };
+    const met = pct >= target;
+    const need = Math.max(0, (target / 100) * course.skills.length - proficient(course, skills));
+    const spent = session.current?.course === id ? cardMs(session) : 0;
+    return { pct, target, met, leftMs: met ? 0 : Math.max(0, need * pace(log, session) - spent) };
+  }
+
+  // Every course with a target today has reached it, and the learner hasn't
+  // chosen to go on.
+  const reached = (state, id, now) => !!progress(state, id, now)?.met;
+  function doneToday(state, now) {
+    const aimed = enabled(state.courses).filter((c) => (progress(state, c.id, now)?.target ?? null) !== null);
+    return !state.session.past && aimed.length > 0 && aimed.every((c) => reached(state, c.id, now));
+  }
+  // The next card, from the courses still short of today's target.
+  function pickToday(state) {
+    if (state.session.past) return pickNext(state);
+    const courses = Object.fromEntries(Object.entries(state.courses).filter(([id]) => !reached(state, id)));
+    return pickNext({ ...state, courses });
+  }
 
   // "3/4", "-0.5", "1 1/2", "12%", "1,200" as a number, or null.
   function toNumber(text) {
@@ -285,7 +334,7 @@ const KaFeedCore = (() => {
   }
 
   return { GOOD, LEVELS, parseSkillPath, accuracy, isBad, isDone, mergeCourse, unfinished, pickNext, newSession, finishSet, retryNow,
-    withBonus, kept, started, canSwap, swap, endSession, importHistory, timeUp, toNumber, diagnose, stats };
+    withBonus, kept, started, canSwap, swap, endSession, importHistory, mastery, cardMs, progress, doneToday, pickToday, toNumber, diagnose, stats };
 })();
 
 if (typeof module !== "undefined") module.exports = KaFeedCore;

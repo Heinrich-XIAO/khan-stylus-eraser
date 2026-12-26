@@ -12,7 +12,7 @@ The tablet's **bottom express key** presses the exercise's confirm button (Check
 
 ## Problem feed
 
-One set of problems after another, picked for you, that stops by itself after 10 minutes. Press **Start the problem feed** on a course's page, or anywhere outside exercises and tests once it knows your courses. Everything happens on the normal exercise pages, so mastery, the scratchpad, focus mode, the express keys and the question history work as usual. A bar on top shows what this set is and the time left.
+One set of problems after another, picked for you, that stops by itself when you reach today's target. Press **Start the problem feed** on a course's page, or anywhere outside exercises and tests once it knows your courses. Everything happens on the normal exercise pages, so mastery, the scratchpad, focus mode, the express keys and the question history work as usual. A bar on top shows what this set is, the course's mastery against today's target, and about how much work is left.
 
 - **What comes next:** the skill you left unfinished last time, then the next one in your course. After that, some sets are a **review** of a skill you haven't touched for a week, or **something different** from a later unit. **Swap** skips a set you haven't started, up to three times a session.
 - **After a set under 70%:** it offers one easier skill from the same unit, then the missed one again. If the misses were slips, go straight back to it instead. Missed twice, it waits and opens the next session.
@@ -22,9 +22,25 @@ One set of problems after another, picked for you, that stops by itself after 10
 
 Between two sets, the bottom express key and Enter press the feed's main button. The next skill opens without a page load, so fullscreen stays; going back to a skill you've already opened loads the page.
 
-The **Problem feed** page (linked from the question history) has the courses, the length, and whether it's working: how often you stop right after a bad set, how many of those you put right later, and how much you remember a week on. All of it stays in the browser.
+The **Problem feed** page (linked from the question history) has the courses, the daily targets, and whether it's working: how often you stop right after a bad set, how many of those you put right later, and how much you remember a week on. All of it stays in the browser, except the cells you choose to write to your sheet.
 
 `feed-core.js` holds the decisions.
+
+### Daily targets from a Google Sheet
+
+The targets come from your own sheet: days in column A (`Dec 26`), and for each course a column with its mastery and one with its target, such as `Calculus` and `Calculus Target`. A course belongs to the column whose name is in its title. Paste the sheet's link on the **Problem feed** page. The browser must be signed in to a Google account that can open it. The feed reads the sheet again before each set.
+
+- **Mastery** is Khan Academy's: the share of the course's skills at proficient or mastered, by the levels on its page. Sets done since then are added as an estimate until the page shows again.
+- **Work left** is the skills still missing times your pace, which is the time really worked per skill made proficient over your last 30 sets. It goes down only while you work (see below). The first few sets lean on a guess.
+- A course that has reached its target isn't dealt again that day, unless you press **Keep going**. Without a target the feed doesn't stop by itself.
+
+Writing your mastery back into today's cell is optional, and asks you every time:
+
+1. In the sheet, open **Extensions > Apps Script** and replace the code with `sheet/Code.gs`.
+2. Press **Deploy > New deployment**, type **Web app**, execute as **Me**, access **Only myself**, and authorize it.
+3. Paste the web app link, which ends in `/exec`, on the **Problem feed** page.
+
+After **Done**, the feed then offers to write what the course's page shows. The Problem feed page has a button for each course. If the cell changed since you were asked, nothing is written.
 
 ## Time worked
 

@@ -5,7 +5,7 @@ const { skip, launch, sleep, until, skill, course, COURSE } = require("./harness
 const KHAN = "https://www.khanacademy.org", EX = (s) => `${COURSE}/u1/l/e/${s}`;
 const run = (name, opts, fn) => test(name, { timeout: 90000, skip }, async () => { const h = await launch({ at: KHAN + COURSE, ...opts }); try { await fn(h); } finally { await h.close(); } });
 const path = (h) => new URL(h.page.url()).pathname;
-const start = async (h) => { await h.feed(".launch").click(); await h.page.waitForSelector("#answer"); await until(() => h.feed(".left").innerText().then((t) => /left|last/.test(t)), 5000, "the feed's bar"); };
+const start = async (h) => { await h.feed(".launch").click(); await h.page.waitForSelector("#answer"); await until(() => h.feed(".left").innerText().then((t) => /%/.test(t)), 5000, "the feed's bar"); };
 const sheet = (h, re) => until(async () => (await h.feed(".sheet").isVisible()) && re.test(await h.feed(".sheet").innerText()), 4000, `the sheet to say ${re}`);
 
 run("Stop, then Done, while the next exercise loads: the feed doesn't pull you back to it", { cfg: { routeMs: 2500 } }, async (h) => {
@@ -79,19 +79,72 @@ run("a mistake is still named after looking at the hints", { cfg: { answer: "14"
   await until(async () => /wrong sign/.test(await h.feed(".note").textContent()), 3000, "the mistake's name");
 });
 
-run("'5 more minutes' gives five more minutes after a set that ran over", {
-  storage: { courses: course(["a", "b", "c", "d"].map((s) => skill(s))), minutes: 10 },
-}, async (h) => {
+// Google, as the extension's service worker sees it: the sheet, and the script that writes to it.
+const sheetWith = (target) => async (h) => {
+  await (await h.worker()).evaluate((target) => {
+    const day = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    self.cell = "";
+    self.written = [];
+    const real = self.fetch;
+    self.fetch = async (url, init) => {
+      if (String(url).startsWith("https://docs.google.com/")) return new Response(`,Course,Course Target\r\n${day},${self.cell},${target}%`, { headers: { "content-type": "text/csv" } });
+      if (!String(url).startsWith("https://script.google.com/")) return real(url, init);
+      self.written.push(JSON.parse(init.body));
+      self.cell = `${self.written.at(-1).value}%`;
+      return new Response('{"ok":true}');
+    };
+  }, target);
+};
+const LINKS = { sheetUrl: "https://docs.google.com/spreadsheets/d/abc/edit?gid=5#gid=5", scriptUrl: "https://script.google.com/macros/s/xyz/exec" };
+
+run("the bar counts down to the sheet's target, the feed stops there, and the cell is written only once confirmed", { cfg: { levels: {} }, storage: LINKS }, async (h) => {
+  await sheetWith(25)(h); // one of the four skills
   await start(h);
-  // The set took until minute 17 (set through storage, as another tab would).
-  const session = await h.storage("session");
-  await (await h.worker()).evaluate((s) => chrome.storage.local.set({ session: s }), { ...session, by: "test", activeMs: 17 * 60e3 });
+  assert.match(await h.feed(".left").innerText(), /^0% → 25% today, about \d+ min of work left$/);
   await h.doSet(0);
-  await sheet(h, /17 minutes\. Done for today/);
-  await h.feed('.do button:text-is("5 more minutes")').click();
-  await h.page.waitForSelector("#answer");
-  await until(() => h.feed(".left").innerText().then((t) => !/Loading/.test(t)), 5000, "the bar");
-  assert.equal(await h.feed(".left").innerText(), "5 min left");
+  await sheet(h, /target is reached/);
+  await h.page.evaluate(() => { window.CFG.levels.a = "proficient"; });
+  await h.feed('.do button:text-is("Done")').click();
+  await sheet(h, /Write Course 25% to your sheet\?\s*Today's cell is empty/);
+  const written = async () => (await h.worker()).evaluate(() => self.written);
+  assert.deepEqual(await written(), []);
+  await h.feed("[data-primary]").click();
+  await until(async () => (await written()).length, 3000, "the write");
+  const now = new Date();
+  assert.deepEqual(await written(), [{ gid: 5, course: "Course", day: `${now.getMonth() + 1}-${now.getDate()}`, was: null, value: 25 }]);
+  await until(async () => /25% is in your sheet/.test(await h.feed(".note").textContent()), 3000, "the note");
+});
+
+run("'Not now' writes nothing; 'Keep going' goes on past the target", { cfg: { levels: {} }, storage: LINKS }, async (h) => {
+  await sheetWith(25)(h);
+  await start(h);
+  await h.doSet(0);
+  await sheet(h, /target is reached/);
+  await h.feed('.do button:text-is("Keep going")').click();
+  await until(() => path(h) === EX("b"), 3000, "b");
+  await until(async () => /25%, today's target reached/.test(await h.feed(".left").innerText()), 3000, "the bar");
+  await h.page.evaluate(() => { window.CFG.levels.a = "proficient"; });
+  await h.feed(".stop").click();
+  await h.feed('.do button:text-is("Done")').click();
+  await sheet(h, /Write Course 25%/);
+  await h.feed('.do button:text-is("Not now")').click();
+  await sleep(500);
+  assert.deepEqual(await (await h.worker()).evaluate(() => self.written), []);
+});
+
+run("the feed's page shows today's target and that the sheet couldn't be read", { storage: { sheetUrl: LINKS.sheetUrl, courses: course([skill("a")]) } }, async (h) => {
+  await sheetWith(79)(h);
+  const p = await h.context.newPage(), errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  await p.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/feed.html`);
+  await p.getByText("Target today 79%. In the sheet: empty.").waitFor();
+  assert.equal(await p.getByText("Minutes before it stops").count(), 0);
+  await (await h.worker()).evaluate(() => { self.fetch = async () => new Response("<html>", { status: 401 }); });
+  await (await h.worker()).evaluate(() => readSheet(true));
+  await p.reload();
+  await p.getByText("Google didn't let this browser read the sheet").waitFor();
+  await p.getByText("Target today 79%").waitFor(); // the last plan still counts
+  assert.deepEqual(errors, []);
 });
 
 // What MathQuill builds for a typed 1/5 (mathquill.js, LatexCmds.fraction).

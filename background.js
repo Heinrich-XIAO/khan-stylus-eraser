@@ -24,7 +24,7 @@ connect();
 
 // Question history: sessions (one practice run of an exercise) and the
 // problems in them, recorded by recorder.js, shown by viewer.html.
-importScripts("history-db.js");
+importScripts("history-db.js", "sheet.js");
 
 const openViewer = (query = "") => chrome.tabs.create({ url: chrome.runtime.getURL(`viewer.html${query}`) });
 
@@ -80,6 +80,41 @@ async function firstTries({ id, slug, path, title, startedAt, updatedAt }) {
   return { slug, path, title, startedAt, updatedAt, answered: first.size, right: [...first.values()].filter((s) => s === "correct").length };
 }
 
+// The daily targets from the learner's Google Sheet (sheet.js), read with the
+// Google sign-in of this browser. A failed read keeps the last plan.
+const FRESH_MS = 60e3;
+let reading; // Promise, while one is under way
+const readSheet = (force) => reading ??= fetchSheet(force).finally(() => { reading = null; });
+async function fetchSheet(force) {
+  const { sheetUrl = "", plan } = await chrome.storage.local.get(["sheetUrl", "plan"]);
+  const known = plan?.url === sheetUrl ? plan : null;
+  if (!sheetUrl) return chrome.storage.local.remove("plan");
+  if (!force && known && !known.error && Date.now() - known.at < FRESH_MS) return;
+  let read;
+  try {
+    const url = KaSheet.csvUrl(sheetUrl);
+    if (!url) throw new Error("That isn't the link of a Google Sheet.");
+    const res = await fetch(url, { credentials: "include", cache: "no-store" });
+    if (!res.ok || !/text\/csv/.test(res.headers.get("content-type"))) throw new Error("Google didn't let this browser read the sheet. Sign in to the account that has it.");
+    const courses = KaSheet.parse(await res.text());
+    if (!Object.keys(courses).length) throw new Error("The sheet has no pair of columns like “Calculus” and “Calculus Target”.");
+    read = { courses, at: Date.now(), error: null };
+  } catch (e) { read = { error: e.message }; }
+  await chrome.storage.local.set({ plan: { courses: {}, at: 0, ...known, ...read, url: sheetUrl } });
+}
+
+// One cell, only ever after the learner confirmed it: { course, day, was, value }.
+async function writeSheet(cell) {
+  const { sheetUrl = "", scriptUrl = "" } = await chrome.storage.local.get(["sheetUrl", "scriptUrl"]);
+  if (!KaSheet.isScriptUrl(scriptUrl)) throw new Error("Writing to the sheet isn't set up.");
+  const res = await fetch(scriptUrl, { method: "POST", credentials: "include", body: JSON.stringify({ gid: KaSheet.gidOf(sheetUrl), ...cell }) });
+  const said = await res.json().catch(() => ({ error: "Google didn't let this browser write to the sheet." }));
+  if (!said.ok) throw new Error(said.error);
+  await reading;
+  await readSheet(true);
+  return { ok: true };
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const handlers = {
     "history:save": () => HistoryDB.save(msg.session, msg.problem),
@@ -89,12 +124,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     "history:latest": () => latestSession(msg.slug),
     "history:results": () => latestResults(),
     "history:open": () => openViewer(`?ids=${encodeURIComponent(msg.ids.join(","))}`),
+    "sheet:read": () => readSheet(msg.force),
+    "sheet:write": () => writeSheet(msg.cell),
     "focus:is-window-fullscreen": async () => !!sender.tab && (await madeFullscreen()).has(sender.tab.windowId),
     "focus:window-fullscreen": () => sender.tab && setWindowFullscreen(sender.tab.windowId, msg.on),
   };
   const run = handlers[msg?.type];
   if (!run) return;
-  Promise.resolve(run()).then(reply, (e) => reply({ error: String(e) }));
+  Promise.resolve(run()).then(reply, (e) => reply({ error: e?.message ?? String(e) }));
   return true;
 });
 
@@ -143,7 +180,7 @@ chrome.windows.onRemoved.addListener(async (id) => { const made = await madeFull
 // content.js tells the copies from before the reload to stop.
 const WATCHED = () => {
   const m = chrome.runtime.getManifest();
-  return ["manifest.json", m.background.service_worker, "history-db.js", "viewer.html", "viewer.js", "feed.html", "feed-page.js",
+  return ["manifest.json", m.background.service_worker, "history-db.js", "sheet.js", "viewer.html", "viewer.js", "feed.html", "feed-page.js",
     ...m.content_scripts.flatMap((c) => c.js)];
 };
 
