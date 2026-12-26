@@ -26,11 +26,15 @@ The **Problem feed** page (linked from the question history) has the courses, th
 
 `feed-core.js` holds the decisions.
 
+## Time worked
+
+The question history and the feed's clock count work the same way (`workedMs` in `work.js`). A pause of up to 30 seconds between two things you do (writing, typing, clicking) is thinking, and counts. A longer pause doesn't count at all, its first 30 seconds included. Time with the tab hidden never counts. Neither does scrolling or moving the pointer without pressing.
+
 ## Question history
 
 Every question you answer in an exercise, quiz or test is kept, as it looked when you answered it: the question, your answer, whether each try was right or wrong, and your scratchpad drawing on top. On your [progress page](https://www.khanacademy.org/profile/me/progress), activity rows that have recorded questions get a **Questions** button that opens that practice. If you practised the exercise more than once that day, the row gets one button per practice, labelled with its start time. Click the extension's toolbar icon to see every recorded session.
 
-Each question also keeps a timeline of everything done on it, with times: when it showed, every scratchpad stroke and the tool it used (pen, eraser, text, undo, color), each shape drawn, changed or erased, each answer click or keystroke, Check and its result, hints, skips, and when the tab was hidden. The history page uses it to split each try into **working it out** (from when the question showed, or the last try's result, to the last answer input before Check) and **entering the answer** (from there to Check), without the time the tab was hidden. A bar shows the tries, strokes and answer inputs over time. Drag the slider, click the bar or press **Replay** to see the drawing as it was at any moment.
+Each question also keeps a timeline of everything done on it, with times: when it showed, every scratchpad stroke and the tool it used (pen, eraser, text, undo, color), each shape drawn, changed or erased, each answer click or keystroke, Check and its result, hints, skips, and when the tab was hidden. The history page uses it to split each try into **working it out** (from when the question showed, or the last try's result, to the last answer input before Check) and **entering the answer** (from there to Check), counting only time really worked. A bar shows the tries, strokes and answer inputs over time. Drag the slider, click the bar or press **Replay** to see the drawing as it was at any moment.
 
 The history stays in the browser (the extension's IndexedDB); nothing is uploaded. Only questions answered after installing this version are recorded.
 

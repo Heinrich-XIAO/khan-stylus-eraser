@@ -12,6 +12,7 @@
 //              cards: [{ slug, title, course, reason, at, ms, right, total }], fails: { slug: n }, skipped: [slug] }
 //   card     { slug, path, title, course, reason, aside, set: { right, answered, total }, before }
 //            before is how much of the set was answered already when it was dealt
+//            activeMs is time really worked (work.js)
 //   log      [{ startedAt, endedAt, activeMs, cards, left }]   finished sessions; left is the set stopped partway
 const KaFeedCore = (() => {
   const BAD = 0.7;    // under this, the set went badly: step back before trying again

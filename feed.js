@@ -216,16 +216,36 @@
 
   // ---- Time ----
 
-  const IDLE_MS = 2 * 60e3, TICK_MS = 5000;
-  let lastInput = Date.now(), ticks = 0;
-  for (const t of ["pointerdown", "pointermove", "keydown"]) addEventListener(t, () => { lastInput = Date.now(); }, { capture: true, passive: true, signal: kaLifetime });
+  // Each thing done adds the time since the one before it, if that was work
+  // (work.js). away: the spans since then not spent on a set.
+  const TICK_MS = 1000, SAVE_MS = 15e3;
+  const working = () => onCard() && !sheet && !document.hidden;
+  let lastDid = Date.now(), lastTick = lastDid, savedAt = lastDid, away = [], unsaved = false;
+  function did(e) {
+    // Hovering isn't work: only moves with the pen or button down.
+    if ((e.type === "pointermove" && !e.buttons) || !working()) return;
+    const now = Date.now(), ms = workedMs([lastDid, now], away);
+    lastDid = now;
+    away = [];
+    state.session.activeMs += ms;
+    cardMs += ms;
+    state.session.lastAt = now;
+    unsaved = true;
+  }
+  for (const t of ["pointerdown", "pointermove", "pointerup", "keydown", "input", "click"]) addEventListener(t, did, { capture: true, passive: true, signal: kaLifetime });
   const timer = setInterval(() => {
-    if (!onCard() || sheet || document.hidden || Date.now() - lastInput > IDLE_MS) return;
-    state.session.activeMs += TICK_MS;
-    cardMs += TICK_MS;
-    state.session.lastAt = Date.now();
-    if (++ticks % 3 === 0) save("session");
+    const now = Date.now();
+    if (!working()) {
+      if (away.at(-1)?.[1] === lastTick) away.at(-1)[1] = now;
+      else away.push([Math.max(lastTick, lastDid), now]);
+    }
+    lastTick = now;
+    if (!unsaved || !state.session) return;
     render();
+    if (now - savedAt < SAVE_MS) return;
+    savedAt = now;
+    unsaved = false;
+    save("session");
   }, TICK_MS);
 
   // ---- Courses ----
@@ -401,7 +421,7 @@
     const bar = onCard() || (moving && cur);
     $(".bar").hidden = !bar || !!sheet;
     if (bar) {
-      const goal = (state.minutes + session.extraMin) * 60e3, left = Math.ceil((goal - session.activeMs) / 60e3);
+      const goal = Math.round((state.minutes + session.extraMin) * 60e3), left = Math.ceil((goal - session.activeMs) / 60e3);
       $(".bar .tag").className = `tag ${cur.reason}`;
       $(".bar .tag").textContent = TAGS[cur.reason];
       $(".bar .title").textContent = cur.title;

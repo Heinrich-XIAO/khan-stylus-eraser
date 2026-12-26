@@ -1,0 +1,50 @@
+// Time really worked (work.js), as the feed's clock and the history page count it.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { skip, launch, sleep, until, skill, course, COURSE } = require("./harness.js");
+const KHAN = "https://www.khanacademy.org";
+const run = (name, opts, fn) => test(name, { timeout: 60000, skip }, async () => { const h = await launch(opts); try { await fn(h); } finally { await h.close(); } });
+
+// Time passes for the extension's scripts on the page, with nothing done.
+const wait = async (h, seconds) => (await h.worker()).evaluate(async ([url, ms]) => {
+  const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [ms], func: (ms) => { const now = Date.now; Date.now = () => now() + ms; } });
+}, [h.page.url(), seconds * 1000]);
+const near = (got, want, what) => assert.ok(got >= want && got < want + 5, `${what}: ${got} s, not about ${want} s`);
+
+run("the feed's clock counts a 20 s pause and nothing of a 60 s one", {
+  at: KHAN + COURSE, storage: { courses: course([skill("a"), skill("b")]) },
+}, async (h) => {
+  await h.feed(".launch").click();
+  await h.page.waitForSelector("#answer");
+  await until(() => h.feed(".left").innerText().then((t) => /left/.test(t)), 5000, "the bar");
+  await h.page.click("#answer");
+  await wait(h, 20);
+  await h.page.click("#answer");
+  await wait(h, 60);
+  await h.page.click("#answer");
+  await wait(h, 16); // saved every 15 s
+  await h.page.click("#answer");
+  near(await until(async () => { const ms = (await h.storage("session")).activeMs; return ms > 30e3 && ms / 1000; }, 5000, "the time saved"), 36, "active");
+});
+
+run("the history page counts a 20 s pause and nothing of a 60 s one", { at: `${KHAN}${COURSE}/u1/l/e/a` }, async (h) => {
+  await sleep(400);
+  await wait(h, 20);
+  await h.page.click('[data-testid="toggle-drawing-area"]');
+  await wait(h, 60);
+  await h.page.click('[data-testid="toggle-drawing-area"]');
+  await h.page.fill("#answer", "7");
+  await wait(h, 10);
+  await h.page.click('[data-testid="exercise-check-answer"]');
+  await h.page.waitForSelector('[data-testid="exercise-next-question"]');
+  await sleep(600);
+  const id = await (await h.worker()).evaluate(async () => (await HistoryDB.sessions())[0].id);
+  const v = await h.context.newPage();
+  await v.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/viewer.html?ids=${encodeURIComponent(id)}`);
+  const text = await v.locator(".tl-summary").innerText();
+  const [, working, entering, total] = text.match(/Working it out\s+(\d+) s[^]*Entering the answer\s+(\d+) s[^]*?(\d+) s of work/) ?? assert.fail(text);
+  near(+working, 20, "working it out");
+  near(+entering, 10, "entering");
+  near(+total, 30, "in all");
+});

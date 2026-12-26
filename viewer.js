@@ -101,8 +101,8 @@ const LABELS = { correct: "Correct", incorrect: "Incorrect", unanswered: "Not ch
 
 // What a question's timeline says: each try split into working it out (from
 // when the question showed, or the last try's result, to the last answer
-// input) and entering the answer (from there to Check), not counting time the
-// tab was hidden; and how the scratchpad was used.
+// input) and entering the answer (from there to Check), as time really worked
+// (work.js); and how the scratchpad was used.
 function analyze(events) {
   const ev = [...events].sort((a, b) => a.t - b.t);
   const hidden = [];
@@ -114,7 +114,11 @@ function analyze(events) {
     // the user does shows the tab is back.
     else if (!["shape", "result"].includes(e.type) && hidden.at(-1)?.[1] === Infinity) hidden.at(-1)[1] = e.t;
   }
-  const active = (a, b) => hidden.reduce((ms, [h, v]) => ms - Math.max(0, Math.min(b, v) - Math.max(a, h)), b - a);
+  // When the user did something: not what the page does by itself, nor scrolling.
+  const did = ev.filter((e) => !["shape", "page", "scroll", "hidden", "visible"].includes(e.type))
+    .flatMap((e) => e.type === "stroke" ? [e.t, ...(e.points ?? []).map(([, , dt]) => e.t + dt), e.end ?? e.t] : [e.t])
+    .sort((a, b) => a - b);
+  const worked = (a, b) => workedMs([a, ...did.filter((t) => t > a && t < b), b], hidden);
   const start = ev.find((e) => e.type === "shown")?.t ?? ev[0]?.t;
   const tries = [];
   let from = start, lastAnswer = null;
@@ -122,7 +126,7 @@ function analyze(events) {
     if (e.type === "answer" && e.t >= from) lastAnswer = e.t;
     else if (e.type === "check") {
       const split = lastAnswer ?? e.t;
-      tries.push({ from, split, check: e.t, working: active(from, split), entering: active(split, e.t) });
+      tries.push({ from, split, check: e.t, working: worked(from, split), entering: worked(split, e.t) });
       from = e.t; lastAnswer = null;
     } else if (e.type === "result" && tries.length) {
       tries.at(-1).status = e.status;
@@ -132,7 +136,7 @@ function analyze(events) {
   const strokes = ev.filter((e) => e.type === "stroke");
   const erasing = (s) => /eras/i.test(s.tool || "");
   return {
-    ev, hidden, tries, start, end: ev.at(-1)?.t ?? start, active: active(start, ev.at(-1)?.t ?? start),
+    ev, hidden, tries, start, end: ev.at(-1)?.t ?? start, worked: worked(start, ev.at(-1)?.t ?? start),
     strokes, drawingMs: strokes.reduce((ms, s) => ms + s.end - s.t, 0),
     erases: strokes.filter(erasing).length,
     shapes: ev.filter((e) => e.type === "shape" || e.type === "reload"),
@@ -215,7 +219,7 @@ function timelineView(a, setDrawing) {
     ? `${a.strokes.length} stroke${a.strokes.length === 1 ? "" : "s"} (${a.erases} erasing), ${duration(a.drawingMs)} with the pen down`
     : "No scratchpad strokes";
   const summary = el("div", { className: "tl-summary" }, ...lines,
-    el("div", { className: "meta", textContent: `${draw} · ${duration(a.active)} on the question` }));
+    el("div", { className: "meta", textContent: `${draw} · ${duration(a.worked)} of work on the question` }));
 
   const slider = el("input", { type: "range", min: a.start, max: a.end, value: a.end, step: "any", className: "tl-slider" });
   const at = el("span", { className: "meta tl-at" });

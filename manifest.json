@@ -34,6 +34,7 @@
       "js": [
         "recorder.js",
         "progress.js",
+        "work.js",
         "feed-core.js",
         "feed.js"
       ],
