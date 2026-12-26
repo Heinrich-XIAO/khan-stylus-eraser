@@ -486,7 +486,7 @@ html.${FOCUS} #content-library-content-panel header:has([data-testid="content-li
 html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile-zoom { padding-top: ${MAC_BARS_PX}px !important; }
 html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile-zoom > div { border-top-color: transparent !important; }
 html.${FOCUS}.${BARS} { overflow: hidden !important; }
-html.${FOCUS}.${BARS} body { min-height: 100vh; transform: translateY(${MAC_BARS_PX}px); }
+html.${FOCUS}.${BARS} body { min-height: 100vh; transform: translateY(var(--${BARS})); }
 #ka-stylus-focus-button { position: fixed; bottom: 80px; right: 16px; z-index: 2147483647; padding: 6px 12px;
   font: 600 14px/1.2 system-ui, sans-serif; color: #fff; background: #1865f2; border: 0; border-radius: 6px;
   box-shadow: 0 2px 8px rgba(0,0,0,.25); cursor: pointer; }`;
@@ -593,14 +593,23 @@ html.${FOCUS}.${BARS} body { min-height: 100vh; transform: translateY(${MAC_BARS
     html.requestFullscreen?.().then(() => { setOurs(true); }, () => {});
   }
 
+  // How much of the page the bars cover. On a Mac with a notch the page starts
+  // below the menu bar's strip, so that's only the title bar.
+  function coveredPx() {
+    const zoom = outerWidth / innerWidth || 1;
+    return Math.max(0, Math.round((MAC_BARS_PX - Math.max(0, screen.height - innerHeight * zoom)) / zoom));
+  }
+
   // The page isn't told that the bars are there, but it sees the pointer reach
   // the top edge, which brings them, and come back from under them. Never
   // during a stroke, which would jump.
   function watchBars(e) {
     if (!e.isTrusted || e.pointerType === "touch" || e.buttons) return;
     const top = e.type === "pointerout" ? !e.relatedTarget && e.clientY <= 4 : e.clientY <= 1;
-    if (top && active && (document.fullscreenElement || windowFullscreen)) html.classList.add(BARS);
-    else if (e.type === "pointermove" && e.clientY > MAC_BARS_PX) html.classList.remove(BARS);
+    if (top && active && (document.fullscreenElement || windowFullscreen)) {
+      html.style.setProperty(`--${BARS}`, `${coveredPx()}px`);
+      html.classList.add(BARS);
+    } else if (e.type === "pointermove" && e.clientY > coveredPx()) html.classList.remove(BARS);
   }
   for (const t of ["pointermove", "pointerout"]) window.addEventListener(t, watchBars, { capture: true, passive: true, signal: kaLifetime });
 

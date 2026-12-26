@@ -96,24 +96,29 @@ run("focus mode left with Esc stays off for the next set of the feed", { at: "ht
   assert.equal(await focusOn(h), false);
 });
 
-run("the whole page moves down while the Mac's bars slide over it", {}, async (h) => {
+// above: the strip the Mac keeps over a fullscreen page, next to a notch.
+for (const [above, covered] of [[0, 62], [30, 32]]) run(`the whole page moves down by the ${covered} px the Mac's bars cover, with ${above} px above it`, {}, async (h) => {
   await h.page.waitForSelector("#answer");
   await h.page.mouse.move(500, 300);
   await h.page.click("#answer");
   // Headless Chromium on a Mac doesn't go fullscreen: tell the extension's scripts it did.
-  await (await h.worker()).evaluate(async (url) => {
+  await (await h.worker()).evaluate(async ([url, above]) => {
     const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => document.documentElement }) });
-  }, h.page.url());
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [above], func: (above) => {
+      Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => document.documentElement });
+      Object.defineProperty(window, "outerWidth", { configurable: true, get: () => innerWidth });
+      Object.defineProperty(screen, "height", { configurable: true, get: () => innerHeight + above });
+    } });
+  }, [h.page.url(), above]);
   await h.page.evaluate(() => { const b = document.body.appendChild(document.createElement("b")); b.id = "fixed"; b.style.cssText = "position:fixed;top:10px"; });
   const tops = () => h.page.evaluate(() => ["#answer", "#fixed"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top)));
-  const before = await tops(), moved = before.map((y) => y + 62);
+  const before = await tops(), moved = before.map((y) => y + covered);
   await h.page.mouse.move(500, 30);
   assert.deepEqual(await tops(), before, "near the top, not at it");
   await h.page.mouse.move(500, 0);
   assert.deepEqual(await tops(), moved);
-  await h.page.mouse.move(500, 40);
+  await h.page.mouse.move(500, covered - 5);
   assert.deepEqual(await tops(), moved, "still on the bars");
-  await h.page.mouse.move(500, 200);
+  await h.page.mouse.move(500, covered + 5);
   assert.deepEqual(await tops(), before);
 });
