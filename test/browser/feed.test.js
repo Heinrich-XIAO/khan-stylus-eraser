@@ -101,7 +101,10 @@ run("the bar counts down to the sheet's target, the feed stops there, and the ce
   await sheetWith(25)(h); // one of the four skills
   await start(h);
   assert.match(await h.feed(".left").innerText(), /^0% of today done, about \d+ min of work left$/);
-  await h.doSet(0);
+  await h.answer("7");
+  await until(async () => /^25% of today done/.test(await h.feed(".left").innerText()), 3000, "a quarter of the set");
+  await h.page.click('button:text-is("Next question")');
+  await h.doSet(0, 3);
   await sheet(h, /target is reached/);
   await h.page.evaluate(() => { window.CFG.levels.a = "proficient"; });
   await h.feed('.do button:text-is("Done")').click();

@@ -242,8 +242,9 @@ const KaFeedCore = (() => {
   // A course's mastery is its share of skills at proficient or mastered (Khan
   // Academy's rule since 2026; familiar adds nothing): as its page showed them
   // last, with the sets done since. The page has the final say when it shows.
-  const proficient = (course, skills) => course.skills.filter((s) => s.level >= PROFICIENT
-    || skills[s.slug]?.sets.some((set) => set.at > course.seenAt && !set.partial && accuracy(set) >= GOOD)).length;
+  const isProficient = (s, course, skills) => s.level >= PROFICIENT
+    || !!skills[s.slug]?.sets.some((set) => set.at > course.seenAt && !set.partial && accuracy(set) >= GOOD);
+  const proficient = (course, skills) => course.skills.filter((s) => isProficient(s, course, skills)).length;
   const mastery = (course, skills) => Math.round((100 * proficient(course, skills)) / course.skills.length);
 
   // Work time per skill made proficient, from the latest sets. The first few
@@ -257,9 +258,17 @@ const KaFeedCore = (() => {
 
   const cardMs = (session) => session.activeMs - (session.current?.fromMs ?? session.activeMs);
 
+  // The part of a skill done in the set underway, question by question, as if
+  // it will end proficient. The end settles it: the whole skill, or nothing.
+  function underway(course, skills, card) {
+    const skill = card?.course === course.id && card.set && course.skills.find((s) => s.slug === card.slug);
+    return skill && !isProficient(skill, course, skills) ? card.set.answered / card.set.total : 0;
+  }
+
   // How far a course is today: { pct, target, met, today, leftMs }, or only its
   // pct on a day without a target. today is the percentage done of the way from
-  // the last mastery before today to the target, null if the sheet has none.
+  // the last mastery before today to the target, the set underway included, null
+  // if the sheet has none.
   // leftMs is the work still to do, an estimate.
   function progress({ courses, skills, session, log, plan }, id, now = Date.now()) {
     const course = courses[id];
@@ -268,7 +277,7 @@ const KaFeedCore = (() => {
     if (target === null) return { pct, target };
     const met = pct >= target;
     const need = Math.max(0, (target / 100) * course.skills.length - proficient(course, skills));
-    const exact = (100 * proficient(course, skills)) / course.skills.length;
+    const exact = (100 * (proficient(course, skills) + underway(course, skills, session.current))) / course.skills.length;
     const today = met ? 100 : from === null ? null : Math.min(99, Math.max(0, Math.round((100 * (exact - from)) / (target - from))));
     const spent = session.current?.course === id ? cardMs(session) : 0;
     return { pct, target, met, today, leftMs: met ? 0 : Math.max(0, need * pace(log, session) - spent) };
