@@ -454,7 +454,7 @@
 
   window.addEventListener("click", (e) => {
     // Desmos has buttons of its own, such as Help: desmos.js tells what they did.
-    if (!(e.target instanceof Element) || kaUnseen.has(e) || e.target.closest('[data-testid="desmos-calculator"]')) return;
+    if (!(e.target instanceof Element) || e.target.closest('[data-testid="desmos-calculator"]')) return;
     const btn = e.target.closest('button, a, [role="button"], [role="radio"], [role="checkbox"]');
     const id = btn?.getAttribute("data-testid");
     if (id === "exercise-check-answer") {
@@ -529,7 +529,7 @@
     return r ? [Math.round((e.clientX - r.left) * 10) / 10, Math.round((e.clientY - r.top) * 10) / 10, dt] : null;
   }
   window.addEventListener("pointerdown", (e) => {
-    if (!(e.target instanceof Element) || kaUnseen.has(e)) return;
+    if (!(e.target instanceof Element)) return;
     if (inDrawing(e.target)) {
       emptying = null;
       if (!ensureProblem()) return;
@@ -708,7 +708,7 @@
     }
     drawTimer ||= setTimeout(flushDrawingChange, 300);
   });
-  drawingObserver.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["d", "transform", "x", "y", "width", "height"] });
+  drawingObserver.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["d", "transform"] });
   kaLifetime.addEventListener("abort", () => { drawingObserver.disconnect(); clearTimeout(drawTimer); });
 
   // A new question starts its timeline when it shows, not at the first thing
