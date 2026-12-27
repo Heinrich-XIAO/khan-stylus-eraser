@@ -40,7 +40,8 @@
         "work.js",
         "sheet.js",
         "feed-core.js",
-        "feed.js"
+        "feed.js",
+        "tabs.js"
       ],
       "run_at": "document_idle"
     },

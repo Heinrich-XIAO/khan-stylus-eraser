@@ -12,6 +12,10 @@ While you're answering practice questions, focus mode is on: the left content li
 
 The tablet's **bottom express key** presses the exercise's confirm button (Check, Next question, Try again, ...), and so does **Enter** on the keyboard. The **top express key** opens or closes the scratchpad, and the **second express key** turns focus mode on or off. macOS ignores the tablet's four express keys, so a small native helper (`native/tablet_buttons.swift`) reads them over HID and passes each press to the extension through native messaging. The keys do nothing while another app is in front.
 
+## More than one tab
+
+When you open Khan Academy while another tab already has it, the new tab says so in its bottom left corner. **Go to that tab** switches to the other one (the last used, if there are several) and leaves this one open. **Dismiss** puts the notice away for as long as the tab is open. It also goes when you come back to the tab after closing the others.
+
 ## Problem feed
 
 One set of problems after another, picked for you, that stops by itself when you reach today's target. Press **Start the problem feed** on a course's page, or anywhere outside exercises and tests once it knows your courses. Everything happens on the normal exercise pages, so mastery, the scratchpad, focus mode, the express keys and the question history work as usual. A bar on top shows what this set is, how much of today's goal is done, and about how much work is left.

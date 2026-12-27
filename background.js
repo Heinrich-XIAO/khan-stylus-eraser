@@ -115,6 +115,16 @@ async function writeSheet(cell) {
   return { ok: true };
 }
 
+// The other tabs with Khan Academy, last used first, for tabs.js.
+async function otherTabs({ id, incognito }) {
+  const tabs = await chrome.tabs.query({ url: "*://*.khanacademy.org/*" });
+  return { id, others: tabs.filter((t) => t.id !== id && t.incognito === incognito).sort((a, b) => b.lastAccessed - a.lastAccessed).map((t) => t.id) };
+}
+async function goToTab(id) {
+  const { windowId } = await chrome.tabs.update(id, { active: true });
+  await chrome.windows.update(windowId, { focused: true });
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const handlers = {
     "history:save": () => HistoryDB.save(msg.session, msg.problem),
@@ -124,6 +134,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     "history:latest": () => latestSession(msg.slug),
     "history:results": () => latestResults(),
     "history:open": () => openViewer(`?ids=${encodeURIComponent(msg.ids.join(","))}`),
+    "tabs:others": () => otherTabs(sender.tab),
+    "tabs:go": () => goToTab(msg.id),
     "sheet:read": () => readSheet(msg.force),
     "sheet:write": () => writeSheet(msg.cell),
   };

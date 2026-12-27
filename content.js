@@ -505,8 +505,8 @@ function kaSample(sample, Type, type, changes) {
     '[data-widget="radio"] li, ' +
     // A number line puts its dot wherever it is pressed.
     '.perseus-widget-interactive-number-line .graphie, ' +
-    // The problem feed's bar and buttons (feed.js).
-    '[data-ka-feed]';
+    // The problem feed's bar and buttons (feed.js), and the notice of tabs.js.
+    '[data-ka-feed], [data-ka-tabs]';
 
   // Graph points, number lines, bars and sorting cards are bare elements with
   // no role: their cursor tells that they can be dragged or clicked, or that a
