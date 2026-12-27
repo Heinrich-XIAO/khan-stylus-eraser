@@ -10,7 +10,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const visible = (el) => el.getClientRects().length > 0;
   const find = (sel, test = () => true) => [...document.querySelectorAll(sel)].find((el) => visible(el) && test(el));
-  const slugHere = () => location.pathname.match(/\/e\/([^/?#]+)/)?.[1];
+  const slugHere = () => location.pathname.match(/\/(?:e|quiz)\/([^/?#]+)/)?.[1];
 
   // ---- State, shared with feed.html through chrome.storage ----
 
@@ -319,12 +319,54 @@
     if (state.session && Date.now() - state.session.lastAt > STALE_MS) { Core.endSession(state, state.session.lastAt); save("session", "skills", "log"); }
   };
 
+  // A quiz starts the feed by itself, at that quiz, once its first question
+  // shows. Once per visit: not again if the feed is stopped on it.
+  const seenOn = new WeakMap(); // question element -> the page it first showed on
+  let quizAt = "";
+  function watchQuiz() {
+    const path = location.pathname, shown = question();
+    if (shown && !seenOn.has(shown)) seenOn.set(shown, path);
+    if (!/\/quiz\//.test(path)) { quizAt = ""; return; }
+    // Just after a link is followed, the page still shows the old question.
+    if (moving || busy || quizAt === path || !shown || seenOn.get(shown) !== path) return;
+    const set = readSet();
+    if (!set || set.answered === set.total) return;
+    quizAt = path;
+    if (!onCard()) startQuiz(path);
+  }
+  function startQuiz(path) {
+    closeStale();
+    const fresh = !state.session;
+    state.session ??= Core.newSession(Date.now());
+    mistakes = []; wrong = "";
+    const name = label(document.querySelector('[data-testid="content-library-content-title"]')), full = document.title.split("|")[0].trim();
+    // "Algebra foundations: Quiz 1", where the page's own title is only "Quiz 1".
+    Core.startQuiz(state, { path, title: full.endsWith(name) && full || name || "Quiz" }, Date.now());
+    save("session", "skills");
+    log("quiz", state.session.current);
+    if (fresh) { syncSheet(); importPractice().then(() => save("skills")); }
+  }
+
+  async function importPractice() {
+    const results = await chrome.runtime.sendMessage({ type: "history:results" }).catch(() => null);
+    if (Array.isArray(results)) Core.importHistory(state.skills, results);
+  }
+
+  // On from a quiz of a course the feed doesn't know yet: get its skills first.
+  async function nextAfterQuiz(id) {
+    closeSheet();
+    busy = true; render();
+    await addCourse(id);
+    busy = false;
+    save("courses");
+    if (state.session) next(); else render();
+  }
+
   async function start() {
     closeStale();
     if (state.session) return state.session.current ? open(state.session.current) : next();
     busy = true; render();
-    const results = await chrome.runtime.sendMessage({ type: "history:results" }).catch(() => null);
-    if (Array.isArray(results)) Core.importHistory(state.skills, results);
+    await importPractice();
     // On a course page, that course; else the one practised last.
     const here = readCourse()?.id;
     const known = Object.values(state.courses).some((c) => c.on);
@@ -414,7 +456,7 @@
   <section class="sheet" aria-label="Problem feed" hidden><div class="in"><div class="say"></div><div class="do"></div></div></section>
   <button class="launch" type="button" hidden></button>`;
   const $ = (sel) => root.querySelector(sel);
-  const TAGS = { unfinished: "Unfinished", return: "Back to this", new: "New", review: "Review", wildcard: "Something different", easier: "Easier first" };
+  const TAGS = { unfinished: "Unfinished", return: "Back to this", new: "New", review: "Review", wildcard: "Something different", easier: "Easier first", quiz: "Quiz" };
   const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
   const tagged = (card) => el("p", {}, el("span", { className: `tag ${card.reason}`, textContent: TAGS[card.reason] }), ` ${card.title}`);
 
@@ -430,8 +472,8 @@
 
   // Where the launch button goes. Khan Academy's own main button (Check, Let's
   // go, Up next) is in the bottom right corner of exercises, videos and
-  // articles: there it only shows to go on with an open session, on top. Never
-  // in a quiz or test, or on an account form.
+  // articles: there it only shows to go on with an open session, on top. Never in a quiz,
+  // which starts the feed by itself, in a test, or on an account form.
   function launchPlace() {
     const path = location.pathname;
     if (/^\/(login|signup|settings|donate)\b|\/(quiz|test)\//.test(path)) return null;
@@ -476,11 +518,13 @@
     const say = [], actions = []; // actions: [label, run], the first one primary
     const stop = ["Stop here", () => showSheet("end")];
     if (kind === "good") {
-      const upNext = Core.pickToday(state);
-      say.push(el("h2", { textContent: `${set.right} of ${set.total}. ${Core.accuracy(set) >= Core.GOOD ? "You can do this one." : "Close: it comes back next time."}` }));
+      const upNext = Core.pickToday(state), quiz = Core.isQuiz(card);
+      say.push(el("h2", { textContent: quiz ? `${set.right} of ${set.total} on the quiz.` : `${set.right} of ${set.total}. ${Core.accuracy(set) >= Core.GOOD ? "You can do this one." : "Close: it comes back next time."}` }));
       if (upNext) say.push(tagged(upNext));
-      actions.push(upNext ? ["Next", () => next(upNext)] : ["Finish", () => showSheet("end")]);
-      if (upNext) actions.push(stop);
+      const unknown = quiz && !state.courses[card.course];
+      if (unknown) actions.push(["Next", () => nextAfterQuiz(card.course)]);
+      else actions.push(upNext ? ["Next", () => next(upNext)] : ["Finish", () => showSheet("end")]);
+      if (unknown || upNext) actions.push(stop);
     } else if (kind === "bad") {
       const over = Core.doneToday(state);
       const [first] = session.queue, easier = first?.reason === "easier" ? first : null;
@@ -496,11 +540,11 @@
       actions.push(stop);
     } else if (kind === "end") {
       const over = Core.doneToday(state);
-      const last = new Map(session.cards.map((c) => [c.title, c]));
+      const last = new Map(session.cards.filter((c) => !Core.isQuiz(c)).map((c) => [c.title, c]));
       const good = [...last.values()].filter((c) => Core.accuracy(c) >= Core.GOOD).map((c) => c.title);
       const open = [...last.values()].filter((c) => Core.accuracy(c) < Core.GOOD).map((c) => c.title);
       const cur = session.current;
-      if (Core.started(cur)) open.push(cur.title);
+      if (Core.started(cur) && !Core.isQuiz(cur)) open.push(cur.title);
       const mins = Math.round(session.activeMs / 60e3);
       const upNext = !session.current && (over ? Core.pickNext(state) : Core.pickToday(state));
       say.push(el("h2", { textContent: over ? `Today's target is reached${mins ? ` after ${mins} minute${mins === 1 ? "" : "s"} of work` : ""}.` : !session.current && !upNext ? "That's every problem for now." : mins ? `Stop after ${mins} minute${mins === 1 ? "" : "s"}?` : "Stop here?" }));
@@ -575,6 +619,7 @@
       // Left by a link: on another exercise it would cover, and take, its Check.
       if (sheet && !moving && location.pathname !== sheetAt) closeSheet();
       if (!moving && question()) sawExercise();
+      watchQuiz();
       watchSet();
       refreshCourse();
       render();

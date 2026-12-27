@@ -248,3 +248,34 @@ test("each right answer moves today's percentage, and the end of the set settles
   set("s82", 4, 4);
   assert.deepEqual([today(), F.progress(s, "m", NOW).met], [99, false], "not done before the set is");
 });
+
+const QUIZ = { path: "/math/c/u1/l/quiz/u1-quiz-1", title: "Unit: Quiz 1" };
+
+test("a quiz is the session's first card; the feed then opens as it would have", () => {
+  const s = { ...setup(), log: [] };
+  s.skills = { c: done(NOW - DAY, 2) };
+  F.startQuiz(s, QUIZ, NOW);
+  const card = s.session.current;
+  assert.deepEqual([card.slug, card.course, card.reason, F.canSwap(s.session)], ["u1-quiz-1", "/math/c", "quiz", false]);
+  assert.equal(F.finishSet(s, card, { right: 1, total: 5, at: NOW }), "good", "no step back from a quiz");
+  assert.deepEqual(Object.keys(s.skills), ["c"], "a quiz isn't a skill");
+  assert.equal(F.pickNext({ ...s, random: WILD }).slug, "c", "what was left unfinished, no surprise");
+});
+
+test("a quiz started over a half-done skill: the skill counts as unfinished and comes back after", () => {
+  const s = { ...setup(), log: [] };
+  s.session.current = { ...F.pickNext({ ...s, random: NEVER }), before: 0, fromMs: 0, set: { right: 1, answered: 2, total: 4 } };
+  F.startQuiz(s, QUIZ, NOW);
+  assert.equal(s.skills.a.sets[0].partial, 2);
+  F.finishSet(s, s.session.current, { right: 5, total: 5, at: NOW + 1 });
+  const again = F.pickNext({ ...s, random: NEVER });
+  assert.deepEqual([again.slug, again.set], ["a", undefined]);
+});
+
+test("stopped in a quiz: logged, but not kept as an unfinished skill", () => {
+  const s = { ...setup(), log: [] };
+  F.startQuiz(s, QUIZ, NOW);
+  Object.assign(s.session.current, { before: 0, set: { right: 1, answered: 2, total: 5 } });
+  F.endSession(s, NOW);
+  assert.deepEqual([s.log[0].left.slug, s.skills], ["u1-quiz-1", {}]);
+});

@@ -22,7 +22,7 @@ if (typeof window !== "undefined") (() => {
   const F = window.__fixture = { log: [], strokes: [], loadedAt: Date.now() };
   const app = document.getElementById("app");
   const $ = (s) => document.querySelector(s);
-  const slugOf = (p) => p.match(/\/(?:e|quiz)\/([^/?#]+)/)?.[1];
+  const slugOf = (p) => p.match(/\/(?:e|quiz|test)\/([^/?#]+)/)?.[1];
   const T = Object.assign({ pen: "Pen Tool", text: "Text Tool", eraser: "Eraser Tool", draw: "Draw on exercise", check: "Check", again: "Try again", next: "Next question", summary: "Show summary", skip: "Skip" }, CFG.names);
   const inMemory = {};
 

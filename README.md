@@ -14,6 +14,7 @@ The tablet's **bottom express key** presses the exercise's confirm button (Check
 
 One set of problems after another, picked for you, that stops by itself when you reach today's target. Press **Start the problem feed** on a course's page, or anywhere outside exercises and tests once it knows your courses. Everything happens on the normal exercise pages, so mastery, the scratchpad, focus mode, the express keys and the question history work as usual. A bar on top shows what this set is, how much of today's goal is done, and about how much work is left.
 
+- **Starting from a quiz:** when you start a quiz, the feed starts by itself at that quiz, then goes on with your skills. If the feed was on a skill, that one comes back after the quiz. Unit tests and course challenges don't start it.
 - **What comes next:** the skill you left unfinished last time, then the next one in your course. After that, some sets are a **review** of a skill you haven't touched for a week, or **something different** from a later unit. **Swap** skips a set you haven't started, up to three times a session.
 - **After a set under 70%:** it offers one easier skill from the same unit, then the missed one again. If the misses were slips, go straight back to it instead. Missed twice, it waits and opens the next session.
 - **Bonus question:** after a single miss, Khan Academy offers one. Right, it counts with the set; missed, it doesn't make the set worse.

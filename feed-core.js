@@ -11,6 +11,7 @@
 //   session  { id, startedAt, lastAt, activeMs, past, current: card | null, queue: [card],
 //              cards: [{ slug, title, course, reason, at, ms, gain, right, total }], fails: { slug: n }, skipped: [slug] }
 //   card     { slug, path, title, course, reason, aside, set: { right, answered, total }, before, fromMs }
+//            reason "quiz": a quiz the learner started; it covers several skills, so it isn't kept in skills
 //            before is how much of the set was answered already when it was dealt
 //            activeMs is time really worked (work.js); fromMs is what it was when the card was dealt;
 //            gain is how many skills a set made proficient (0 or 1); past: going on after today's targets
@@ -129,7 +130,7 @@ const KaFeedCore = (() => {
     };
     const reviews = due(courses, skills, now, seen);
     // Open on what was left unfinished last time, or on the next skill: no surprises first.
-    if (!session.cards.length) return open[0] ?? fresh() ?? reviews[0] ?? null;
+    if (session.cards.every(isQuiz)) return open[0] ?? fresh() ?? reviews[0] ?? null;
     const roll = random();
     if (roll < REVIEW_SHARE && reviews.length) return reviews[0];
     if (roll >= REVIEW_SHARE && roll < REVIEW_SHARE + WILDCARD_SHARE) {
@@ -150,6 +151,7 @@ const KaFeedCore = (() => {
     return pick ? asCard(pick, course, "easier") : null;
   }
 
+  const isQuiz = (card) => card?.reason === "quiz";
   const isAside = (card) => !!card.aside || card.reason === "wildcard" || card.reason === "review";
   function addSet(skills, card, set) {
     const rec = skills[card.slug] ??= { path: card.path, title: card.title, course: card.course, sets: [] };
@@ -158,9 +160,29 @@ const KaFeedCore = (() => {
 
   const newSession = (now) => ({ id: now, startedAt: now, lastAt: now, activeMs: 0, past: false, current: null, cards: [], queue: [], fails: {}, skipped: [] });
 
+  // A quiz the learner started goes on the session as its current card. The one
+  // it takes the place of comes after it.
+  function startQuiz({ skills, session }, { path, title }, now) {
+    const [, course, slug] = path.match(/^(\/[^/]+\/[^/]+)\/(?:.*\/)?quiz\/([^/]+)/);
+    const cur = session.current;
+    if (cur && !isQuiz(cur)) {
+      keepPartial(skills, cur, now);
+      const { set, main, before, fromMs, ...again } = cur;
+      if (session.queue[0]?.slug !== cur.slug) session.queue.unshift(again);
+    }
+    session.current = { slug, path, title, course, reason: "quiz", set: null, fromMs: session.activeMs };
+    session.lastAt = now;
+  }
+
   // Take in a finished set. Changes skills and session; returns "bad" (offer
   // the step back now in the queue) or "good" (go straight on).
   function finishSet({ courses, skills, session }, card, { right, total, at = Date.now(), ms = 0 }) {
+    if (isQuiz(card)) {
+      // No gain: its time says nothing about the pace. No step back either.
+      session.cards.push({ slug: card.slug, title: card.title, course: card.course, reason: card.reason, at, ms, right, total });
+      session.current = null;
+      return "good";
+    }
     const course = courses[card.course], had = course ? proficient(course, skills) : 0;
     addSet(skills, card, { at, right, total });
     const gain = course ? proficient(course, skills) - had : 0;
@@ -201,7 +223,7 @@ const KaFeedCore = (() => {
   const started = (card) => (card?.set?.answered ?? 0) > (card?.before ?? 0);
 
   // Swap a card before starting it. Only a few: skipping freely makes people more bored, not less.
-  const canSwap = (session) => session.skipped.length < MAX_SKIPS && !started(session.current);
+  const canSwap = (session) => !isQuiz(session.current) && session.skipped.length < MAX_SKIPS && !started(session.current);
   function swap(session) {
     const { slug } = session.current;
     session.skipped.push(slug);
@@ -209,13 +231,20 @@ const KaFeedCore = (() => {
     session.current = null;
   }
 
-  // Close the session into the log. A set stopped partway counts as unfinished
-  // (its unanswered questions as not right), so the next session opens on it.
+  // A set stopped partway counts as unfinished (its unanswered questions as not
+  // right), so the next session opens on it.
+  function keepPartial(skills, cur, at) {
+    if (!started(cur) || isQuiz(cur)) return;
+    const set = kept(cur);
+    addSet(skills, cur, { at, right: set.right, total: set.total, ...(set.answered < set.total && { partial: set.answered }) });
+  }
+
+  // Close the session into the log.
   function endSession(state, now) {
     const { session, skills, log } = state;
     const cur = session.current, set = cur?.set && kept(cur);
     const left = started(cur) ? { slug: cur.slug, title: cur.title, ...set } : null;
-    if (left) addSet(skills, cur, { at: now, right: set.right, total: set.total, ...(set.answered < set.total && { partial: set.answered }) });
+    keepPartial(skills, cur, now);
     if (session.cards.length || left) {
       const { startedAt, activeMs, cards } = session;
       state.log = [...log, { startedAt, endedAt: now, activeMs, cards, left }].slice(-KEEP_LOG);
@@ -343,12 +372,12 @@ const KaFeedCore = (() => {
     return {
       stopAfterBad: count(bad, (c) => c.last),
       stopAfterGood: count(good, (c) => c.last),
-      recovered: count(bad, (c) => cards.some((d) => d.slug === c.slug && d.at > c.at && accuracy(d) >= GOOD)),
+      recovered: count(bad.filter((c) => !isQuiz(c)), (c) => cards.some((d) => d.slug === c.slug && d.at > c.at && accuracy(d) >= GOOD)),
       recall: { n: review.reduce((a, c) => a + c.right, 0), of: review.reduce((a, c) => a + c.total, 0) },
     };
   }
 
-  return { GOOD, LEVELS, parseSkillPath, accuracy, isBad, isDone, mergeCourse, unfinished, pickNext, newSession, finishSet, retryNow,
+  return { GOOD, LEVELS, parseSkillPath, accuracy, isBad, isDone, isQuiz, startQuiz, mergeCourse, unfinished, pickNext, newSession, finishSet, retryNow,
     withBonus, kept, started, canSwap, swap, endSession, importHistory, mastery, cardMs, progress, doneToday, pickToday, toNumber, diagnose, stats };
 })();
 
