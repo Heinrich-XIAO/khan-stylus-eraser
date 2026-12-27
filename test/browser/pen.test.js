@@ -39,6 +39,30 @@ for (const [what, question] of [["graph point", GRAPH], ["sorter card", SORTER],
   });
 }
 
+for (const pointerType of ["pen", "mouse"]) {
+  // Move from one place to another in 80 ms, press there, and tell whether the scratchpad opened.
+  const pressAfter = async (h, [x0, y0], [x, y], restMs = 0) => {
+    await sleep(500); // times from before the page loaded don't count
+    const start = Date.now() - 450, at = (ms) => ({ pointerType, timestamp: (start + ms) / 1000 }); // set times, so a slow computer doesn't change the speed
+    for (let i = 0; i <= 5; i++) await h.pen("mouseMoved", x0 + (x - x0) * i / 5, y0 + (y - y0) * i / 5, { ...at(16 * i), button: "none", buttons: 0, force: 0 });
+    await stroke(h, x, y, [], at(88 + restMs));
+    await sleep(400);
+    return h.page.locator('[data-testid="drawing-area"]').isVisible();
+  };
+  const cfg = { question: `<input type="text" id="answer" style="position:absolute;left:300px;top:200px;width:100px;height:30px;box-sizing:border-box">` };
+  for (const [what, from, to, rest, opens] of [
+    ["just beside an answer field", [100, 0], [-15, 15], 300, false],
+    ["on the way to an answer field", [-200, 15], [-80, 15], 0, false],
+    ["on a way that crosses an answer field", [50, -200], [50, -50], 0, false],
+    ["at rest away from an answer field", [-200, 15], [-80, 15], 300, true],
+    ["moving away from an answer field", [-40, 15], [-150, 15], 0, true],
+    ["moving past an answer field", [-200, -60], [-80, -60], 0, true],
+  ]) run(`a ${pointerType} press ${what} ${opens ? "opens" : "doesn't open"} the scratchpad`, { cfg }, async (h) => {
+    const b = await h.page.locator("#answer").boundingBox();
+    assert.equal(await pressAfter(h, [b.x + from[0], b.y + from[1]], [b.x + to[0], b.y + to[1]], rest), opens);
+  });
+}
+
 run("a long light end of a stroke is kept when the page was busy", {}, async (h) => {
   await h.page.click('[data-testid="toggle-drawing-area"]');
   await sleep(300);

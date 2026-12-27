@@ -17,8 +17,9 @@ if (typeof window !== "undefined") (() => {
     // hints: the height the solution adds under the question; the scratchpad then moves the drawing by half of what
     // its box grew. postMs: how long Check is a spinner, without its test id, while the answer is sent.
     // nextGapMs: how long the next question takes to load after Next has emptied the scratchpad.
+    // undo: the Undo button; the drawing is copied at each press of the pen, and Undo puts the last copy back.
     // wording: the same words for every question, and Next comes with the solution.
-    loadDots: false, wording: "", hints: 0, postMs: 0, nextGapMs: 0 }, window.CFG);
+    undo: false, loadDots: false, wording: "", hints: 0, postMs: 0, nextGapMs: 0 }, window.CFG);
   const F = window.__fixture = { log: [], strokes: [], loadedAt: Date.now() };
   const app = document.getElementById("app");
   const $ = (s) => document.querySelector(s);
@@ -35,6 +36,11 @@ if (typeof window !== "undefined") (() => {
     <svg width="100%" height="100%" style="display:block"><g id="drawing-area-shapes-group"></g></svg>`;
   const svg = area.querySelector("svg"), group = area.querySelector("g");
   let live = null, erasing = false;
+  const states = [];
+  if (CFG.undo) {
+    area.querySelector("[role=radiogroup]").insertAdjacentHTML("afterend", `<button aria-label="Undo" style="position:absolute;right:0;top:40px;z-index:2">U</button>`);
+    area.querySelector("[aria-label=Undo]").onclick = () => { if (states.length) group.replaceChildren(...states.pop().children); };
+  }
   const isErasing = () => area.querySelector(`[aria-label="${T.eraser}"]`)?.getAttribute("aria-checked") === "true";
   function eraseAt(e) {
     const [x, y] = at(e);
@@ -60,6 +66,7 @@ if (typeof window !== "undefined") (() => {
       return;
     }
     if (isErasing()) { erasing = true; eraseAt(e); return; }
+    states.push(group.cloneNode(true));
     live = { points: [at(e)], el: document.createElementNS("http://www.w3.org/2000/svg", "path") };
     F.strokes.push(live.points);
     group.append(live.el);

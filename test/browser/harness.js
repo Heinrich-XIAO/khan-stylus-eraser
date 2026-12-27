@@ -75,8 +75,8 @@ async function launch({ cfg = {}, storage = {}, at = "https://www.khanacademy.or
     log: () => page.evaluate(() => window.__fixture.log),
     strokes: () => page.evaluate(() => window.__fixture.strokes.map((s) => s.map((p) => [...p]))),
     tablet: async (press) => (await worker()).evaluate((press) => onPress({ press }), press),
-    pen: (type, x, y, { force = 0.6, button = "left", buttons = type === "mouseReleased" ? 0 : button === "right" ? 2 : 1, pointerType = "pen" } = {}) =>
-      cdp.send("Input.dispatchMouseEvent", { type, x, y, button, buttons, force, pointerType, clickCount: type === "mouseMoved" ? 0 : 1 }),
+    pen: (type, x, y, { force = 0.6, button = "left", buttons = type === "mouseReleased" ? 0 : button === "right" ? 2 : 1, pointerType = "pen", timestamp } = {}) =>
+      cdp.send("Input.dispatchMouseEvent", { type, x, y, button, buttons, force, pointerType, timestamp, clickCount: type === "mouseMoved" ? 0 : 1 }),
     // Tell the extension's scripts in a tab that it was hidden or shown (Playwright keeps every tab "visible").
     hide: async (page, hidden) => (await worker()).evaluate(async ([url, hidden]) => {
       const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
