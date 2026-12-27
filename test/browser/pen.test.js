@@ -84,16 +84,3 @@ run("a tap on a button while the scratchpad opens still works", { cfg: { openMs:
   assert.ok((await h.log()).includes("hint"));
   assert.equal((await h.strokes()).length, 1);
 });
-
-run("after a page load, the tablet key still leaves the fullscreen it made", {}, async (h) => {
-  const win = async () => (await h.worker()).evaluate(async () => (await chrome.windows.getAll())[0].state);
-  await sleep(500);
-  await h.tablet("second"); await sleep(300); await h.tablet("second");
-  for (let i = 0; i < 40 && await win() !== "fullscreen"; i++) await sleep(100);
-  assert.equal(await win(), "fullscreen");
-  await h.page.reload();
-  await sleep(800);
-  await h.tablet("second");
-  await sleep(800);
-  assert.equal(await win(), "normal");
-});

@@ -6,9 +6,9 @@ Chromium extension: hold the stylus side button (right click), or use the pen's 
 
 Starting to draw on an exercise with the pen opens the scratchpad if it's closed, and the stroke lands on it. In focus mode the mouse and a finger do the same, except that a finger scrolls a question taller than the screen. Taps on buttons, answer choices and input fields still work as usual.
 
-While you're answering practice questions, focus mode is on: the left content list closes, the top bars, streak banner and exercise title hide, and the browser goes fullscreen on your first tap or click (browsers only allow fullscreen after one). Each question starts at its top, with room above it for the Mac menu bar and title bar that slide over a fullscreen page. While those bars are there, the whole page moves down by as much as they cover. It ends on the summary page. Pressing Esc to leave fullscreen turns it off; a **Focus** button then appears above the Check button to turn it back on.
+While you're answering practice questions, focus mode is on: the left content list closes, and the top bars, streak banner and exercise title hide. It never makes the browser fullscreen; do that yourself if you want it. Each question starts at its top, with room above it for the Mac menu bar and title bar that slide over a fullscreen page. While those bars are there, the whole page moves down by as much as they cover. It ends on the summary page. The tablet's second express key turns it off; a **Focus** button then appears above the Check button to turn it back on.
 
-The tablet's **bottom express key** presses the exercise's confirm button (Check, Next question, Try again, ...), and so does **Enter** on the keyboard. The **top express key** opens or closes the scratchpad, and the **second express key** turns focus mode on or off (on, it makes the whole window fullscreen, since a key press can't make the page fullscreen). macOS ignores the tablet's four express keys, so a small native helper (`native/tablet_buttons.swift`) reads them over HID and passes each press to the extension through native messaging. The keys do nothing while another app is in front.
+The tablet's **bottom express key** presses the exercise's confirm button (Check, Next question, Try again, ...), and so does **Enter** on the keyboard. The **top express key** opens or closes the scratchpad, and the **second express key** turns focus mode on or off. macOS ignores the tablet's four express keys, so a small native helper (`native/tablet_buttons.swift`) reads them over HID and passes each press to the extension through native messaging. The keys do nothing while another app is in front.
 
 ## Problem feed
 
@@ -20,7 +20,7 @@ One set of problems after another, picked for you, that stops by itself when you
 - **Naming mistakes:** when you correct a wrong number, the feed compares the two and says what happened if it's clear: wrong sign, decimal point off, upside down, digits swapped, off by one, a factor of 2, or rounding.
 - **At the end:** it lists what you can now do and what's still open.
 
-Between two sets, the bottom express key and Enter press the feed's main button. The next skill opens without a page load, so fullscreen stays; going back to a skill you've already opened loads the page.
+Between two sets, the bottom express key and Enter press the feed's main button. The next skill opens without a page load; going back to a skill you've already opened loads the page.
 
 The **Problem feed** page (linked from the question history) has the courses, the daily targets, and whether it's working: how often you stop right after a bad set, how many of those you put right later, and how much you remember a week on. All of it stays in the browser, except the cells you choose to write to your sheet.
 

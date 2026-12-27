@@ -5,7 +5,7 @@ const fs = require("node:fs"), path = require("node:path");
 const { skip, launch, sleep, until, skill, course, COURSE } = require("./harness.js");
 const KHAN = "https://www.khanacademy.org", EX = (s) => `${COURSE}/u1/l/e/${s}`;
 const run = (name, opts, fn) => test(name, { timeout: 90000, skip }, async () => { const h = await launch({ at: KHAN + EX("a"), ...opts }); try { await fn(h); } finally { await h.close(); } });
-const focused = (h) => h.page.evaluate(() => [document.documentElement.classList.contains("ka-stylus-focus"), !!document.fullscreenElement]);
+const focused = (h) => h.page.evaluate(() => document.documentElement.classList.contains("ka-stylus-focus"));
 
 run("an update caught halfway doesn't leave the extension dead", {}, async (h) => {
   await sleep(1300);
@@ -19,26 +19,13 @@ run("an update caught halfway doesn't leave the extension dead", {}, async (h) =
   assert.equal(await h.page.locator("[data-ka-feed]").count(), 1, "the extension runs on a freshly loaded page");
 });
 
-run("after an update in fullscreen, Esc still ends focus mode", {}, async (h) => {
-  await h.page.mouse.click(600, 600);
-  await until(async () => (await focused(h)).every(Boolean), 3000, "fullscreen focus mode");
+run("after an update, focus mode carries on and the tablet key still ends it", {}, async (h) => {
+  await until(() => focused(h), 3000, "focus mode");
   await h.hotReload();
-  assert.deepEqual(await focused(h), [true, true], "focus mode carries on over the update");
-  await h.page.evaluate(() => document.exitFullscreen()); // what the browser does on Esc
-  await sleep(500);
-  assert.deepEqual([(await focused(h))[0], await h.page.locator("#ka-stylus-focus-button").count()], [false, 1]);
-});
-
-run("after an update, the tablet key still leaves the fullscreen it made", {}, async (h) => {
-  const win = async () => (await h.worker()).evaluate(async () => (await chrome.windows.getAll())[0].state);
-  await sleep(500);
-  await h.tablet("second"); await sleep(300); await h.tablet("second"); // focus is on by itself: off, then on with fullscreen
-  await until(async () => (await win()) === "fullscreen", 4000, "a fullscreen window");
-  await sleep(1700);
-  await h.hotReload();
+  await until(() => focused(h), 3000, "focus mode after the update");
   await h.tablet("second");
-  await sleep(800);
-  assert.deepEqual([(await focused(h))[0], await win()], [false, "normal"]);
+  await sleep(500);
+  assert.deepEqual([await focused(h), await h.page.locator("#ka-stylus-focus-button").count()], [false, 1]);
 });
 
 run("after an update, going back to a skill still loads the page", {

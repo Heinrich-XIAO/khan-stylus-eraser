@@ -41,11 +41,18 @@ run("a second miss on a question reopened after its first is recorded", { cfg: {
   assert.deepEqual((await all(h)).map((p) => [p.index, p.tries]), [[0, ["incorrect", "incorrect", "correct"]], [1, ["incorrect"]]]);
 });
 
-run("an answer that takes 3 seconds to send doesn't end focus mode's fullscreen", { cfg: { postMs: 3000 } }, async (h) => {
-  const full = () => h.page.evaluate(() => !!document.fullscreenElement);
-  await h.page.mouse.click(600, 700); await until(full, 3000, "fullscreen");
+// Whether focus mode went off at any time since, even if it came back.
+const watchFocus = async (h) => {
+  const on = () => document.documentElement.classList.contains("ka-stylus-focus");
+  await until(() => h.page.evaluate(on), 3000, "focus mode");
+  await h.page.evaluate(() => new MutationObserver(() => { window.__ended ||= !document.documentElement.classList.contains("ka-stylus-focus"); }).observe(document.documentElement, { attributeFilter: ["class"] }));
+  return () => h.page.evaluate(() => !!window.__ended);
+};
+
+run("an answer that takes 3 seconds to send doesn't end focus mode", { cfg: { postMs: 3000 } }, async (h) => {
+  const ended = await watchFocus(h);
   await h.answer("7"); await h.page.waitForSelector('[data-testid="exercise-next-question"]'); await sleep(300);
-  assert.equal(await full(), true);
+  assert.equal(await ended(), false);
 });
 
 run("'Start over', then 'Keep going', with a drawing on the scratchpad, keeps the set one practice", { cfg: { startOver: true, nextGapMs: 500 } }, async (h) => {
@@ -57,12 +64,11 @@ run("'Start over', then 'Keep going', with a drawing on the scratchpad, keeps th
   assert.deepEqual(tries, [4], "one practice with four answers");
 });
 
-run("Check with the tablet key after thinking for a few seconds doesn't end focus mode's fullscreen", { cfg: { postMs: 400 } }, async (h) => {
-  const full = () => h.page.evaluate(() => !!document.fullscreenElement);
-  await h.page.mouse.click(600, 700); await until(full, 3000, "fullscreen");
+run("Check with the tablet key after thinking for a few seconds doesn't end focus mode", { cfg: { postMs: 400 } }, async (h) => {
+  const ended = await watchFocus(h);
   await h.page.fill("#answer", "7"); await sleep(3500);
   await h.tablet("bottom"); await h.page.waitForSelector('[data-testid="exercise-next-question"]'); await sleep(300);
-  assert.equal(await full(), true);
+  assert.equal(await ended(), false);
 });
 
 run("looking at the solution doesn't move the drawing away from the question in the history", { cfg: { real: 450, hints: 900 } }, async (h) => {

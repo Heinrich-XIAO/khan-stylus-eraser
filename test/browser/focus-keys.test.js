@@ -24,15 +24,20 @@ run("on the Spanish site, the pen draws on the open scratchpad", { at: EX.replac
   assert.deepEqual([await padOpen(h), (await h.strokes()).length], [true, 1], "[scratchpad still open, strokes drawn]");
 });
 
-run("the tablet's focus key on the 'Let's go' page doesn't trap the window in fullscreen", { cfg: { letsGo: true } }, async (h) => {
+run("focus mode never goes fullscreen, by a click, a key or the tablet", { cfg: { letsGo: true } }, async (h) => {
+  const full = async () => [await h.page.evaluate(() => !!document.fullscreenElement), await windowState(h)];
   await h.page.waitForSelector("#go");
-  await sleep(500);
-  assert.equal(await windowState(h), "normal");
-  await h.tablet("second");
-  await sleep(2500);
-  await h.tablet("second");
-  await sleep(2500);
-  assert.equal(await windowState(h), "normal", "the key a second time gives the window back");
+  await h.page.click("#go"); await h.page.waitForSelector("#answer"); await sleep(500);
+  assert.equal(await focusOn(h), true);
+  await h.page.mouse.click(600, 700); await h.page.keyboard.press("a"); await sleep(800);
+  assert.deepEqual(await full(), [false, "normal"], "after a click and a key");
+  await h.tablet("second"); await sleep(300);
+  assert.deepEqual([await focusOn(h), await h.page.locator("#ka-stylus-focus-button").count()], [false, 1]);
+  await h.tablet("second"); await sleep(800);
+  assert.deepEqual([await focusOn(h), ...await full()], [true, false, "normal"], "after the tablet key");
+  await h.tablet("second"); await sleep(300);
+  await h.page.click("#ka-stylus-focus-button"); await sleep(800);
+  assert.deepEqual([await focusOn(h), ...await full()], [true, false, "normal"], "after the Focus button");
 });
 
 run("the tablet's bottom key does nothing while the browser isn't the app in front", {}, async (h) => {
@@ -86,10 +91,9 @@ run("the tablet's bottom key doesn't press Check behind an open dialog", { cfg: 
   assert.deepEqual((await h.log()).filter((l) => /^check/.test(l)), []);
 });
 
-run("focus mode left with Esc stays off for the next set of the feed", { at: "https://www.khanacademy.org/math/c", cfg: { routeMs: 2600 } }, async (h) => {
+run("focus mode turned off with the tablet key stays off for the next set of the feed", { at: "https://www.khanacademy.org/math/c", cfg: { routeMs: 2600 } }, async (h) => {
   await h.feed(".launch").click(); await h.page.waitForSelector("#answer"); await sleep(500);
-  await h.page.mouse.click(600, 700); await until(() => h.page.evaluate(() => !!document.fullscreenElement), 3000, "fullscreen");
-  await h.page.evaluate(() => document.exitFullscreen()); await sleep(500); // Esc
+  await h.tablet("second"); await sleep(500);
   assert.equal(await focusOn(h), false);
   await h.doSet(0); await h.feed(".sheet [data-primary]").click(); // Next
   await until(async () => /of b/.test(await h.page.innerText("#text", { timeout: 200 }).catch(() => "")), 8000, "the next set"); await sleep(500);
@@ -105,7 +109,7 @@ for (const [above, covered] of [[0, 62], [30, 32]]) run(`the whole page moves do
   await (await h.worker()).evaluate(async ([url, above]) => {
     const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [above], func: (above) => {
-      Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => document.documentElement });
+      window.matchMedia = (q) => ({ matches: q === "(display-mode: fullscreen)" });
       Object.defineProperty(window, "outerWidth", { configurable: true, get: () => innerWidth });
       Object.defineProperty(screen, "height", { configurable: true, get: () => innerHeight + above });
     } });

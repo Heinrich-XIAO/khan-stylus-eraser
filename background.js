@@ -126,53 +126,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     "history:open": () => openViewer(`?ids=${encodeURIComponent(msg.ids.join(","))}`),
     "sheet:read": () => readSheet(msg.force),
     "sheet:write": () => writeSheet(msg.cell),
-    "focus:is-window-fullscreen": async () => !!sender.tab && (await madeFullscreen()).has(sender.tab.windowId),
-    "focus:window-fullscreen": () => sender.tab && setWindowFullscreen(sender.tab.windowId, msg.on),
   };
   const run = handlers[msg?.type];
   if (!run) return;
   Promise.resolve(run()).then(reply, (e) => reply({ error: e?.message ?? String(e) }));
   return true;
 });
-
-// Focus mode from the tablet key (content.js): a key press is no user gesture,
-// so the page can't go fullscreen itself, but the window can. If the user
-// leaves that fullscreen, the tabs are told so focus mode turns off. Stored, so
-// a hot reload doesn't forget it.
-let fullscreened; // Promise of Map: windowId -> { prev: state before, at }
-const madeFullscreen = () => fullscreened ??= chrome.storage.local.get("fullscreened").then((s) => new Map(s.fullscreened));
-const keepFullscreened = (made) => chrome.storage.local.set({ fullscreened: [...made] });
-
-// One at a time: on and off right after each other would both see the window as
-// it was before the first, and leave it fullscreen with nothing to take it back.
-let fullscreenTurn = Promise.resolve();
-const setWindowFullscreen = (windowId, on) =>
-  fullscreenTurn = fullscreenTurn.then(() => changeWindowFullscreen(windowId, on)).catch((e) => console.warn("fullscreen:", e));
-async function changeWindowFullscreen(windowId, on) {
-  const win = await chrome.windows.get(windowId), made = await madeFullscreen();
-  if (on && win.state !== "fullscreen") {
-    made.set(windowId, { prev: win.state, at: Date.now() });
-    keepFullscreened(made);
-    await chrome.windows.update(windowId, { state: "fullscreen" });
-  } else if (!on && made.has(windowId)) {
-    const { prev } = made.get(windowId);
-    made.delete(windowId);
-    keepFullscreened(made);
-    if (win.state === "fullscreen") await chrome.windows.update(windowId, { state: prev });
-  }
-}
-
-chrome.windows.onBoundsChanged.addListener(async ({ id }) => {
-  // The window passes through other bounds on its way into fullscreen.
-  const made = await madeFullscreen();
-  if (!(Date.now() - made.get(id)?.at > 1500)) return;
-  const win = await chrome.windows.get(id).catch(() => null);
-  if (win?.state === "fullscreen") return;
-  made.delete(id);
-  keepFullscreened(made);
-  for (const tab of await chrome.tabs.query({ windowId: id })) chrome.tabs.sendMessage(tab.id, { type: "focus:left-fullscreen" }).catch(() => {});
-});
-chrome.windows.onRemoved.addListener(async (id) => { const made = await madeFullscreen(); if (made.delete(id)) keepFullscreened(made); });
 
 // Hot reload for an unpacked install: when a file of the extension changes on
 // disk, reload the extension, then inject the content scripts again into the
@@ -213,9 +172,8 @@ async function watchFiles() {
 }
 
 chrome.management.getSelf().then((self) => self.installType === "development" && watchFiles());
-// Start the service worker with the browser, so the watcher runs. The windows
-// from before are gone.
-chrome.runtime.onStartup.addListener(async () => { (await madeFullscreen()).clear(); chrome.storage.local.remove("fullscreened"); });
+// Start the service worker with the browser, so the watcher runs.
+chrome.runtime.onStartup.addListener(() => {});
 
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason !== "install" && reason !== "update") return;

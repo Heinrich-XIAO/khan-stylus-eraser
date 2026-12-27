@@ -36,7 +36,7 @@
   // ---- Going to another page without a reload ----
 
   // Khan Academy's router takes a popstate for a link followed. It keeps the
-  // page (and its fullscreen), and takes well under a second against several
+  // page, and takes well under a second against several
   // for a load. recorder.js hears about it through the events, and focus mode
   // stays on when another question is coming.
   const leaving = (coming) => document.dispatchEvent(new CustomEvent("ka-stylus-eraser:leave", { detail: { coming } }));

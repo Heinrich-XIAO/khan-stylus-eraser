@@ -461,21 +461,18 @@ const kaSamples = new WeakMap(); // event -> when the pen was there: a dispatche
   });
 })();
 
-// Focus mode while answering practice questions: the browser goes fullscreen,
-// the left content list closes and the top bars hide. It ends on the summary
-// page (or anywhere without a question). Fullscreen needs a user gesture, so
-// it starts on the first tap, click or key press once a question shows (or on
-// "Let's go"). Leaving fullscreen with Esc ends focus mode and shows a
-// "Focus" button that turns it back on. The tablet's second express key
-// toggles focus mode; it makes the window fullscreen (background.js), since a
-// key press relayed from the tablet is no user gesture.
+// Focus mode while answering practice questions: the left content list closes
+// and the top bars hide. It starts once a question shows (or on "Let's go") and
+// ends on the summary page (or anywhere without a question). The tablet's
+// second express key toggles it; turned off, a "Focus" button turns it back on.
+// It never makes the page or the window fullscreen: that's up to the user.
 (() => {
   if (window !== window.top) return;
   const FOCUS = "ka-stylus-focus";
-  // In fullscreen, macOS slides its menu bar and the window's title bar over
-  // the page while the pointer is at the top edge. The question has that much
-  // room above it, which scrolls away with it, and the whole page moves down
-  // while the bars are there (see watchBars).
+  // When the user puts the window in fullscreen, macOS slides its menu bar and
+  // the window's title bar over the page while the pointer is at the top edge.
+  // The question has that much room above it, which scrolls away with it, and
+  // the whole page moves down while the bars are there (see watchBars).
   const MAC_BARS_PX = 62, BARS = "ka-stylus-mac-bars";
   const html = document.documentElement;
   const style = document.createElement("style");
@@ -491,18 +488,17 @@ html.${FOCUS}.${BARS} body { min-height: 100vh; transform: translateY(var(--${BA
   font: 600 14px/1.2 system-ui, sans-serif; color: #fff; background: #1865f2; border: 0; border-radius: 6px;
   box-shadow: 0 2px 8px rgba(0,0,0,.25); cursor: pointer; }`;
 
-  // Shown after the user leaves fullscreen during a question.
+  // Shown after the user turns focus mode off during a question.
   const button = document.createElement("button");
   button.id = "ka-stylus-focus-button";
   button.type = "button";
   button.textContent = "⤢ Focus";
-  button.title = "Back to fullscreen focus mode";
+  button.title = "Back to focus mode";
   button.addEventListener("click", (e) => {
     e.stopPropagation();
     optedOut = false;
     button.remove();
     enter();
-    goFullscreen();
   });
 
   const visible = (el) => el && el.getClientRects().length > 0;
@@ -514,22 +510,9 @@ html.${FOCUS}.${BARS} body { min-height: 100vh; transform: translateY(var(--${BA
     return !!button && /^let['’]s go!?$/i.test(button.textContent.trim());
   };
 
-  // Whether focus mode made the page fullscreen. Marked on the page, so a copy
-  // started by hot reload takes over the fullscreen of the one before.
-  const OURS = "data-ka-fullscreen";
-  const setOurs = (on) => { ourFullscreen = on; html.toggleAttribute(OURS, on); };
   let active = false;      // focus mode on
-  let optedOut = false;    // the user left fullscreen during this practice
+  let optedOut = false;    // the user turned it off during this practice
   let closedSidebar = false;
-  let ourFullscreen = html.hasAttribute(OURS);
-  if (ourFullscreen && !document.fullscreenElement) { setOurs(false); optedOut = true; } // left while the extension reloaded
-  // background.js made the window fullscreen, maybe before a hot reload or a page load.
-  let windowFullscreen = false;
-  chrome.runtime?.sendMessage({ type: "focus:is-window-fullscreen" }).then((on) => { windowFullscreen ||= on === true; }, () => {});
-  const setWindowFullscreen = (on) => {
-    windowFullscreen = on;
-    chrome.runtime?.sendMessage({ type: "focus:window-fullscreen", on }).catch(() => {});
-  };
 
   // The content list can render late, so look for it for a while.
   async function closeSidebar() {
@@ -556,42 +539,18 @@ html.${FOCUS}.${BARS} body { min-height: 100vh; transform: translateY(var(--${BA
     html.classList.remove(FOCUS, BARS);
     if (closedSidebar) document.querySelector('[data-testid="sidebar-open"]')?.click();
     closedSidebar = false;
-    if (ourFullscreen) {
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-      setOurs(false);
-    }
-    if (windowFullscreen) setWindowFullscreen(false);
   }
 
   // Tablet key: turn focus mode off (the Focus button then shows) or on. It's
-  // for answering questions: elsewhere the key only gives the window back.
+  // for answering questions: elsewhere the key does nothing.
   function toggle() {
-    if (!active && !inQuestion() && Date.now() > lastQuestionAt + GRACE_MS) {
-      if (windowFullscreen) setWindowFullscreen(false);
-      return;
-    }
+    if (!active && !inQuestion() && Date.now() > lastQuestionAt + GRACE_MS) return;
     if (active) { exit(); optedOut = true; }
-    else {
-      optedOut = false;
-      enter();
-      if (!document.fullscreenElement) setWindowFullscreen(true);
-    }
+    else { optedOut = false; enter(); }
     update();
   }
 
-  chrome.runtime?.onMessage.addListener((msg) => {
-    if (msg?.tabletButton === "second") toggle();
-    // The user left the window fullscreen the tablet key made.
-    if (msg?.type === "focus:left-fullscreen" && windowFullscreen) {
-      windowFullscreen = false;
-      if (active) { exit(); optedOut = true; update(); }
-    }
-  });
-
-  function goFullscreen() {
-    if (!active || document.fullscreenElement || windowFullscreen || navigator.userActivation?.isActive === false) return;
-    html.requestFullscreen?.().then(() => { setOurs(true); }, () => {});
-  }
+  chrome.runtime?.onMessage.addListener((msg) => { if (msg?.tabletButton === "second") toggle(); });
 
   // How much of the page the bars cover. On a Mac with a notch the page starts
   // below the menu bar's strip, so that's only the title bar.
@@ -606,38 +565,25 @@ html.${FOCUS}.${BARS} body { min-height: 100vh; transform: translateY(var(--${BA
   function watchBars(e) {
     if (!e.isTrusted || e.pointerType === "touch" || e.buttons) return;
     const top = e.type === "pointerout" ? !e.relatedTarget && e.clientY <= 4 : e.clientY <= 1;
-    if (top && active && (document.fullscreenElement || windowFullscreen)) {
+    if (top && active && matchMedia("(display-mode: fullscreen)").matches) {
       html.style.setProperty(`--${BARS}`, `${coveredPx()}px`);
       html.classList.add(BARS);
     } else if (e.type === "pointermove" && e.clientY > coveredPx()) html.classList.remove(BARS);
   }
   for (const t of ["pointermove", "pointerout"]) window.addEventListener(t, watchBars, { capture: true, passive: true, signal: kaLifetime });
 
-  // Only on click or key press, never pointerdown: going fullscreen resizes
-  // the window, and a resize between pointerdown and pointerup moves the
-  // button away from the pointer, so the click never happens.
-  const onGesture = (e) => {
-    // Our own .click() calls (sidebar, tablet keys) carry no user gesture.
-    if (!e.isTrusted || (e.type === "keydown" && e.key === "Escape")) return;
-    if (!active && isLetsGo(e.target)) { optedOut = false; enter(); }
-    goFullscreen();
-  };
   const capture = { capture: true, signal: kaLifetime };
-  for (const t of ["click", "keydown"]) window.addEventListener(t, onGesture, capture);
-
-  document.addEventListener("fullscreenchange", () => {
-    if (document.fullscreenElement || !ourFullscreen) return;
-    setOurs(false);
-    if (active) { exit(); optedOut = true; }
-    update();
-  }, { signal: kaLifetime });
 
   // The question buttons vanish briefly between questions, and right after
   // "Let's go" the first question hasn't rendered yet: only end focus mode
   // once no question has shown for a while.
   const GRACE_MS = 2000;
   let lastQuestionAt = 0, queued = false, recheck = 0;
-  window.addEventListener("click", (e) => { if (isLetsGo(e.target)) lastQuestionAt = Date.now() + 3000; }, capture);
+  window.addEventListener("click", (e) => {
+    if (!isLetsGo(e.target)) return;
+    lastQuestionAt = Date.now() + 3000;
+    if (e.isTrusted && !active) { optedOut = false; enter(); }
+  }, capture);
   // The problem feed (feed.js) is on its way to another exercise.
   document.addEventListener("ka-stylus-eraser:leave", (e) => { if (e.detail.coming) lastQuestionAt = Date.now() + 15000; }, { signal: kaLifetime });
   document.addEventListener("ka-stylus-eraser:arrived", () => { lastQuestionAt = Math.min(lastQuestionAt, Date.now()); }, { signal: kaLifetime });
