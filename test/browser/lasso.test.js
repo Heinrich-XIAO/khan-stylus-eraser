@@ -126,6 +126,16 @@ run("the stylus button still erases with something selected", async (h) => {
   assert.equal((await boxes(h)).length, 2);
 });
 
+run("the stylus button erases what is selected, too", async (h) => {
+  const [, b, c] = await boxes(h);
+  await loop(h, 320, 215, 50, 45);
+  await line(h, [320, 215], [320, 235]); // used, so the loop is gone
+  await line(h, [295, 220], [345, 220], { button: "right" });
+  await sleep(100);
+  assert.equal(await lassoed(h), 0);
+  assert.deepEqual(await boxes(h), [moved(b, 0, 20), c]);
+});
+
 run("the next question drops the selection and the loop", async (h) => {
   await h.page.fill("#answer", "7");
   await loop(h, 320, 215, 50, 45);
