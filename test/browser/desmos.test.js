@@ -22,7 +22,17 @@ const timelines = async (h) => (await h.worker()).evaluate(async () => {
   const [s] = await HistoryDB.sessions();
   return (await HistoryDB.problems(s.id)).sort((a, b) => a.startedAt - b.startedAt).length && (await HistoryDB.timelines(s.id)).sort((a, b) => a.events[0].t - b.events[0].t).map((t) => t.events);
 });
-const calculator = (events) => events.filter((e) => e.type === "calculator").map((e) => [e.open, ...(e.formulas ?? []).map((f) => f.latex)]);
+async function openHistory(h) {
+  const v = await h.context.newPage();
+  await v.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/viewer.html`);
+  await v.click(".row");
+  await v.locator(".calc").first().waitFor();
+  return v;
+}
+const scrub = (v, t) => v.locator(".tl-slider").first().evaluate((s, t) => { s.value = t; s.dispatchEvent(new Event("input")); }, t);
+// What it showed, one after another; an event can also have only a newer picture.
+const calculator = (events) => events.filter((e) => e.type === "calculator").map((e) => [e.open, ...(e.formulas ?? []).map((f) => f.latex)])
+  .filter((c, i, all) => JSON.stringify(c) !== JSON.stringify(all[i - 1]));
 
 run("what the calculator shows is in the history, for each question it was open on", {}, async (h) => {
   await addCalculator(h);
@@ -58,6 +68,54 @@ run("what the calculator shows is in the history, for each question it was open 
   await v.locator(".tl-slider").first().evaluate((s, t) => { s.value = t; s.dispatchEvent(new Event("input")); }, first.filter((e) => e.type === "calculator")[1].t - 50);
   assert.deepEqual([await box.isVisible(), await box.locator("li").count()], [true, 0]);
   assert.deepEqual(errors, []);
+});
+
+run("a formula is replayed as it was typed, and the last of it isn't lost to Next or to closing", {}, async (h) => {
+  await addCalculator(h);
+  await sleep(700);
+  await open(h, true);
+  await sleep(700);
+  const typed = ["y", "y=", "y=x", "y=x+", "y=x+1"];
+  for (const latex of typed) { await h.page.evaluate((latex) => calc.set([{ id: "1", latex, color: "#c00" }]), latex); await sleep(220); } // never settles
+  await sleep(500);
+  await h.answer("7");
+  await h.page.waitForSelector('[data-testid="exercise-next-question"]');
+  await h.page.evaluate(() => { calc.set([{ id: "1", latex: "y=9", color: "#c00" }]); document.querySelector('[data-testid="exercise-next-question"]').click(); });
+  await sleep(700);
+  await h.page.evaluate(() => { calc.set([{ id: "1", latex: "y=10", color: "#c00" }]); document.querySelector('[data-testid="desmos-calculator"]').style.display = "none"; });
+  await sleep(900);
+  const [first, second] = await timelines(h);
+  assert.deepEqual(calculator(first).map((c) => c[1]).filter(Boolean), [...typed, "y=9"]);
+  assert.deepEqual(calculator(second), [[true, "y=9"], [true, "y=10"], [false]]);
+  const last = first.findLast((e) => e.type === "calculator");
+  assert.equal(last.state.expressions.list[0].latex, "y=9"); // what Desmos' setState takes
+
+  const v = await openHistory(h);
+  const line = v.locator(".calc").first().locator("li");
+  for (const e of first.filter((e) => e.formulas?.length)) {
+    await scrub(v, e.t + 1);
+    assert.equal(await line.innerText(), e.formulas[0].latex);
+    assert.match(await v.locator(".calc img").first().getAttribute("src"), /^data:/);
+  }
+});
+
+run("tables and regressions are in the history", {}, async (h) => {
+  await addCalculator(h);
+  await sleep(700);
+  await open(h, true);
+  await sleep(700);
+  await h.page.evaluate(() => calc.set([
+    { id: "1", type: "table", columns: [{ latex: "x_1", values: ["1", "2"], color: "#00c" }, { latex: "y_1", values: ["2", "\\frac{1}{2}"], color: "#c00" }] },
+    { id: "2", latex: "y_1\\sim mx_1+b", color: "#0c0", regressionParameters: { m: 2.5, b: -2 / 3 } },
+    { id: "3", latex: "y_1\\sim cx_1", color: "#0cc", regressionParameters: { c: NaN } }]));
+  await sleep(600);
+  await h.answer("7");
+  await h.page.waitForSelector('[data-testid="exercise-next-question"]');
+  await sleep(400);
+  const v = await openHistory(h), box = v.locator(".calc").first();
+  assert.deepEqual(await box.locator("tr").evaluateAll((rows) => rows.map((r) => [...r.cells].map((c) => c.textContent))), [["x_1", "y_1"], ["1", "2"], ["2", "(1)/(2)"]]);
+  assert.match(await box.locator("li").nth(1).innerText(), /m = 2\.5, b = -0\.66667/);
+  assert.equal(await box.locator("li").nth(2).innerText(), "y_1\\sim cx_1".replace("\\", "")); // no fit
 });
 
 run("a calculator that's never opened leaves nothing in the history", {}, async (h) => {

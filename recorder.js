@@ -258,8 +258,9 @@
   //   shape {op, id, html}  a drawn shape was added, changed (its state once the pen
   //                         lifted) or removed; t is when the change began
   //   answer {how, target, value}   the answer was clicked, typed ("input") or dragged ("press")
-  //   calculator {open, formulas, image}   what Desmos shows (desmos.js), once a change to it has settled;
-  //                         formulas: [{ latex or text, color, hidden, value }], image: its graph
+  //   calculator {open, formulas, state, image}   what Desmos shows (desmos.js), as it changes;
+  //                         formulas: [{ latex, text or table, color, hidden, value, params }], state: all of
+  //                         it, for Desmos' own setState, image: its graph, when that looks different
   //   check, result {status}, hint, skip, next, start-over, click {target}
   function track(type, data = {}, p = problem) {
     if (!p) return;
@@ -269,12 +270,13 @@
   }
 
   // The calculator stays open, with what's in it, from one question to the next.
-  let calculator = null; // its last event's fields
+  let calculator = null; // its last event's fields, with the last image
   document.addEventListener("ka-stylus-eraser:calculator", (e) => {
     const { t, ...shows } = JSON.parse(e.detail);
-    calculator = shows;
+    calculator = shows.open ? { image: calculator?.image, ...shows } : shows;
     if (ensureProblem()) track("calculator", { t: Math.max(t, problem.startedAt), ...shows });
   }, { signal: kaLifetime });
+  const flushCalculator = () => document.dispatchEvent(new CustomEvent("ka-stylus-eraser:calculator-flush"));
 
   // Check: the buttons tell the result. The next question's button means right,
   // another label on Check's own ("Try again") wrong. Not by their words: the
@@ -340,6 +342,7 @@
   // Before moving on, save the question as it is and start a new one next time.
   function leave() {
     settleGrading();
+    flushCalculator();
     flushDrawingChange();
     settleShapes();
     save("leave");
@@ -595,6 +598,7 @@
 
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) return track("visible");
+    flushCalculator();
     track("hidden");
     flushDrawingChange();
     if (problem) save("hidden");

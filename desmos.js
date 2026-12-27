@@ -4,7 +4,8 @@
 (() => {
   if (window !== window.top) return;
   const CALCULATOR = '[data-testid="desmos-calculator"]', RELOADED = "ka-stylus-eraser:reloaded";
-  const TICK_MS = 500, SETTLE_MS = 400, WIDTH = 480, HEIGHT = 360;
+  const FLUSH = "ka-stylus-eraser:calculator-flush";
+  const TICK_MS = 500, FRAME_MS = 150, IMAGE_MS = 500, SETTLE_MS = 400, WIDTH = 480, HEIGHT = 360;
 
   const isCalculator = (v) => typeof v?.getState === "function" && typeof v.observeEvent === "function" && typeof v.screenshot === "function";
   function findCalculator(el) {
@@ -18,36 +19,66 @@
     return null;
   }
 
-  let el = null, calculator = null, sent = "", changedAt = 0, timer = 0;
+  let el = null, calculator = null;
+  let shown = false, sent = "", image = "", imageAt = 0; // what recorder.js was told last
+  let changedAt = 0, frame = 0, settling = 0;
   const isOpen = () => !!el?.isConnected && el.getClientRects().length > 0;
 
-  // The formulas in order, each with the value Desmos works out for it.
-  function formulas() {
-    return calculator.getExpressions().filter((x) => x.latex || x.text).map(({ id, latex, text, color, hidden }) => {
-      const value = calculator.expressionAnalysis?.[id]?.evaluation?.value;
-      return { ...(latex ? { latex } : { text }), color, ...(hidden && { hidden }), ...(Number.isFinite(value) && { value }) };
+  // The lines in order, each with what Desmos works out for it: a value, or
+  // the parameters of a regression.
+  function formulas(list) {
+    const fitted = new Map(list.filter((x) => Object.values(x.regressionParameters ?? {}).some(Number.isFinite))
+      .map((x) => [x.id, Object.fromEntries(Object.entries(x.regressionParameters).filter(([, v]) => Number.isFinite(v)))]));
+    return calculator.getExpressions().filter((x) => x.latex || x.text || x.columns).map(({ id, latex, text, columns, color, hidden }) => {
+      if (columns) return { table: columns.map((c) => ({ latex: c.latex ?? "", values: c.values ?? [] })), color: columns.at(-1)?.color };
+      const value = calculator.expressionAnalysis?.[id]?.evaluation?.value, params = fitted.get(id);
+      return { ...(latex ? { latex } : { text }), color, ...(hidden && { hidden }), ...(Number.isFinite(value) && { value }), ...(params && { params }) };
     });
   }
 
-  // Once open, everything it shows; closed, only that.
-  function send() {
-    clearTimeout(timer);
-    timer = 0;
-    const open = isOpen(), t = changedAt || Date.now();
+  const tell = (detail) => document.dispatchEvent(new CustomEvent("ka-stylus-eraser:calculator", { detail: JSON.stringify(detail) }));
+
+  // While it changes, a picture only now and then. Desmos draws and calculates
+  // after telling of a change, so the last one is taken once it has settled.
+  function record(settled) {
+    const open = isOpen(), t = changedAt || Date.now(), closing = shown && !open;
+    if (calculator && (open || (closing && changedAt))) {
+      const state = calculator.getState();
+      if (!settled && state.expressions.list.some((x) => x.slider?.isPlaying)) return;
+      const lines = formulas(state.expressions.list), now = JSON.stringify([state.graph, state.expressions, lines]);
+      let picture = "";
+      if (open && (settled || Date.now() - imageAt >= IMAGE_MS)) {
+        picture = calculator.screenshot({ width: WIDTH, height: HEIGHT, targetPixelRatio: 1 });
+        imageAt = Date.now();
+      }
+      const redrawn = picture && picture !== image;
+      if (now !== sent || redrawn || !shown) tell({ t, open: true, formulas: lines, state, ...(redrawn && { image: picture }) });
+      shown = true;
+      sent = now;
+      if (redrawn) image = picture;
+    }
+    if (closing) {
+      shown = false;
+      sent = image = "";
+      tell({ t: Date.now(), open: false });
+    }
+  }
+  function settle() {
+    clearTimeout(frame);
+    clearTimeout(settling);
+    frame = settling = 0;
+    record(true);
     changedAt = 0;
-    if (!open && (!sent || sent === "closed")) return;
-    const { graph, expressions } = open ? calculator.getState() : {};
-    const now = open ? JSON.stringify([graph, expressions]) : "closed";
-    if (now === sent) return;
-    sent = now;
-    const detail = open ? { t, open, formulas: formulas(), image: calculator.screenshot({ width: WIDTH, height: HEIGHT, targetPixelRatio: 1 }) } : { t, open };
-    document.dispatchEvent(new CustomEvent("ka-stylus-eraser:calculator", { detail: JSON.stringify(detail) }));
   }
   function changed() {
     changedAt = Date.now();
-    clearTimeout(timer);
-    timer = setTimeout(send, SETTLE_MS);
+    frame ||= setTimeout(() => { frame = 0; record(false); }, FRAME_MS);
+    clearTimeout(settling);
+    settling = setTimeout(settle, SETTLE_MS);
   }
+  // recorder.js is about to leave the question: what's still waiting is this one's.
+  const flush = () => { if (settling || shown !== isOpen()) settle(); };
+  document.addEventListener(FLUSH, flush);
 
   // Khan Academy loads the calculator late, and can make a new one.
   const tick = setInterval(() => {
@@ -59,8 +90,7 @@
       calculator?.observeEvent("change.kaStylusEraser", changed);
       calculator?.observe?.("graphpaperBounds.kaStylusEraser", changed);
     }
-    // Opened or closed; what changes in it is waited out.
-    if ((calculator || sent) && !timer && isOpen() !== (!!sent && sent !== "closed")) send();
+    if ((calculator || shown) && isOpen() !== shown) settle();
   }, TICK_MS);
   function forget() {
     calculator?.unobserveEvent("change.kaStylusEraser");
@@ -68,5 +98,5 @@
     calculator = null;
   }
   // A hot reload starts a new copy (content.js).
-  document.addEventListener(RELOADED, () => { clearInterval(tick); clearTimeout(timer); forget(); }, { once: true });
+  document.addEventListener(RELOADED, () => { clearInterval(tick); clearTimeout(frame); clearTimeout(settling); document.removeEventListener(FLUSH, flush); forget(); }, { once: true });
 })();

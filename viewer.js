@@ -181,10 +181,18 @@ function plainMath(latex) {
   }
   return s.replace(/\\([a-z]+)/gi, "$1").replace(/[{}]/g, "");
 }
-const formulaText = ({ latex, text, value }) => {
+const formulaText = ({ latex, text, value, table, params }) => {
+  if (table) return `table of ${table.map((c) => plainMath(c.latex)).join(", ")}`;
+  if (params) return `${plainMath(latex)} (${Object.entries(params).map(([k, v]) => `${plainMath(k)} = ${+v.toPrecision(5)}`).join(", ")})`;
   const line = latex ? plainMath(latex) : text, shown = value === undefined ? "" : `${+value.toPrecision(8)}`;
   return shown && !line.endsWith(`=${shown}`) ? `${line} = ${shown}` : line;
 };
+
+function tableView(columns) {
+  const row = (tag, cells) => el("tr", {}, ...cells.map((c) => el(tag, { textContent: plainMath(c ?? "") })));
+  const rows = Math.max(0, ...columns.map((c) => c.values.length));
+  return el("table", {}, row("th", columns.map((c) => c.latex)), ...Array.from({ length: rows }, (_, i) => row("td", columns.map((c) => c.values[i]))));
+}
 
 // What the calculator showed: its graph and formulas at time t, or, at the end
 // (null), the last there was in it.
@@ -198,9 +206,11 @@ function calculatorView(states) {
     box.hidden = !now?.open;
     if (box.hidden || now === shown) return;
     shown = now;
-    image.src = now.image;
+    // An event has the graph only when it looked different from the one before.
+    image.src = states.slice(0, states.indexOf(now) + 1).findLast((e) => e.image)?.image ?? "";
     list.replaceChildren(...now.formulas.map((f) => {
-      const line = el("li", { className: f.hidden ? "off" : "", textContent: formulaText(f) });
+      const line = el("li", { className: f.hidden ? "off" : "", textContent: f.table ? "" : formulaText(f) });
+      if (f.table) line.append(tableView(f.table));
       line.style.setProperty("--color", f.color);
       return line;
     }));
