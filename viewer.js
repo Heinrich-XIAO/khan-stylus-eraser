@@ -78,23 +78,35 @@ function frame(problem, styles, drawing, onLoad, replayable) {
   iframe.srcdoc = `<!DOCTYPE html><html${attrs(problem.htmlAttrs)}><head><meta charset="utf-8"><base href="https://www.khanacademy.org/">${sheets}` +
     // Focus mode's room above the question (content.js), which snapshots from before the panel's id was kept miss.
     `<style>html,body{margin:0;background:#fff;overflow:hidden}html.ka-stylus-focus .exercise-chrome-content-for-mobile-zoom{padding-top:62px!important}</style></head><body${attrs(problem.bodyAttrs)}>${withDrawing(problem.html, drawing, replayable)}</body></html>`;
-  const crop = el("div", { className: "frame-crop" }, iframe);
+  const viewport = el("div", { className: "replay-viewport" });
+  const crop = el("div", { className: "frame-crop" }, iframe, viewport);
   crop.style.width = `${width}px`;
   const wrap = el("div", { className: "frame-wrap" }, crop);
+  let lastHeight = 400;
   // Height to the content; scale down to the card if the exercise is wider.
   const fit = () => {
     const doc = iframe.contentDocument;
     if (!doc?.body) return;
     makeRoom(doc);
     const height = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight);
+    lastHeight = height;
     const scale = Math.min(1, wrap.clientWidth / width);
     iframe.style.height = `${height}px`;
     crop.style.transform = `scale(${scale})`;
     wrap.style.height = `${height * scale}px`;
   };
+  const setViewport = (scroll) => {
+    if (!scroll || (scroll.y <= 0 && lastHeight <= scroll.h + 10)) {
+      viewport.style.display = "none";
+      return;
+    }
+    viewport.style.display = "block";
+    viewport.style.top = `${scroll.y}px`;
+    viewport.style.height = `${scroll.h}px`;
+  };
   iframe.addEventListener("load", () => { fit(); setTimeout(fit, 500); setTimeout(fit, 2000); onLoad?.(iframe.contentDocument); });
   addEventListener("resize", fit);
-  return { wrap, fit };
+  return { wrap, fit, setViewport };
 }
 
 const LABELS = { correct: "Correct", incorrect: "Incorrect", unanswered: "Not checked", skipped: "Skipped" };
@@ -112,7 +124,7 @@ function analyze(events) {
     else if (e.type === "reload" && i && hidden.at(-1)?.[1] !== Infinity) hidden.push([ev[i - 1].t, e.t]);
     // A reload records "hidden" as the page unloads, and no "visible": anything
     // the user does shows the tab is back.
-    else if (!["shape", "result"].includes(e.type) && hidden.at(-1)?.[1] === Infinity) hidden.at(-1)[1] = e.t;
+    else if (!["shape", "result", "page"].includes(e.type) && hidden.at(-1)?.[1] === Infinity) hidden.at(-1)[1] = e.t;
   }
   // When the user did something: not what the page does by itself, nor scrolling.
   const did = ev.filter((e) => !["shape", "page", "scroll", "hidden", "visible"].includes(e.type))
@@ -135,12 +147,15 @@ function analyze(events) {
   }
   const strokes = ev.filter((e) => e.type === "stroke");
   const erasing = (s) => /eras/i.test(s.tool || "");
+  const end = Math.max(ev.at(-1)?.t ?? start, ...strokes.map((s) => s.end ?? s.t));
   return {
-    ev, hidden, tries, start, end: ev.at(-1)?.t ?? start, worked: worked(start, ev.at(-1)?.t ?? start),
+    ev, hidden, tries, start, end, worked: worked(start, end),
     strokes, drawingMs: strokes.reduce((ms, s) => ms + s.end - s.t, 0),
     erases: strokes.filter(erasing).length,
     shapes: ev.filter((e) => e.type === "shape" || e.type === "reload"),
     calculator: ev.filter((e) => e.type === "calculator"),
+    pages: ev.filter((e) => e.type === "page"),
+    scrolls: ev.filter((e) => e.type === "scroll"),
   };
 }
 
@@ -157,17 +172,65 @@ function shapesAt(shapes, t) {
   for (const e of shapes) {
     if (e.t > t) break;
     if (e.type === "reload") { now.clear(); before = e.shapes ?? ""; }
-    else if (e.op === "remove") now.delete(e.id); else now.set(e.id, e.html);
+    else if (e.op === "remove") now.delete(e.id);
+    else now.set(e.id, { html: e.html, t: e.t, end: e.end });
   }
-  return { before, shapes: [...now.values()].join("") };
+  return { before, items: [...now.values()] };
+}
+
+// Fraction [0, 1] of a stroke's arc length drawn by `elapsed` ms, using its
+// recorded [x, y, dt] pointer samples (or linear time if samples are absent).
+function strokeProgress(points, elapsed, span) {
+  if (elapsed <= 0) return 0;
+  if (elapsed >= span) return 1;
+  if (!points || points.length < 2) return elapsed / Math.max(1, span);
+  let total = 0, sofar = 0;
+  for (let i = 1; i < points.length; i++) {
+    const [x0, y0, t0] = points[i - 1], [x1, y1, t1] = points[i];
+    const seg = Math.hypot(x1 - x0, y1 - y0);
+    total += seg;
+    if (elapsed >= t1) sofar += seg;
+    else if (elapsed > t0) sofar += seg * ((elapsed - t0) / Math.max(1, t1 - t0));
+  }
+  return total > 0 ? Math.max(0, Math.min(1, sofar / total)) : elapsed / Math.max(1, span);
+}
+
+// Pointer position of an active stroke at time t, in drawing-area coordinates.
+function cursorAt(strokes, t) {
+  const st = strokes.find((s) => s.t <= t && t <= s.end && s.points?.length);
+  if (!st) return null;
+  const elapsed = t - st.t, pts = st.points;
+  let x = pts[0][0], y = pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0, t0] = pts[i - 1], [x1, y1, t1] = pts[i];
+    if (elapsed <= t1) {
+      const f = t1 > t0 ? Math.max(0, Math.min(1, (elapsed - t0) / (t1 - t0))) : 1;
+      x = x0 + (x1 - x0) * f;
+      y = y0 + (y1 - y0) * f;
+      break;
+    }
+    x = x1; y = y1;
+  }
+  return { x, y, erasing: /eras/i.test(st.tool || "") };
+}
+
+function lastAt(list, t) {
+  if (!list.length) return null;
+  let chosen = list[0];
+  for (const e of list) {
+    if (e.t > t) break;
+    chosen = e;
+  }
+  return chosen;
 }
 
 // The replayed drawing at its place: Khan Academy moves a drawing sideways with
 // the question (see recorder.js), and the timeline has the shapes without that.
-function replayed({ before, shapes }, drawing) {
+function replayed({ before, items }, drawing) {
   const all = drawing?.shapes ?? "", at = all.lastIndexOf('<g class="ka-moved"');
   const move = at >= 0 && all.endsWith("</g>") ? all.slice(at).match(/^<g [^>]*>/)[0] : "";
-  return before + (move ? `${move}${shapes}</g>` : shapes);
+  const shapes = items.map((s) => s.html).join("");
+  return before + (move ? `${move.replace('class="ka-moved"', 'class="ka-moved ka-replay-now"')}${shapes}</g>` : `<g class="ka-replay-now">${shapes}</g>`);
 }
 
 // Desmos' LaTeX as a line of text: "\\frac{x^{2}}{3}" is "(x^2)/(3)".
@@ -220,7 +283,7 @@ function calculatorView(states) {
 
 const EVENT_LABELS = {
   shown: "Question shown", reload: "Question reopened", hidden: "Tab hidden", visible: "Tab shown",
-  check: "Check", hint: "Hint", skip: "Skip", next: "Next question", "start-over": "Start over",
+  scroll: "Scrolled", check: "Check", hint: "Hint", skip: "Skip", next: "Next question", "start-over": "Start over",
 };
 function eventLabel(e) {
   if (e.type === "result") return LABELS[e.status] || e.status;
@@ -235,8 +298,8 @@ function eventLabel(e) {
 }
 
 // Summary, a bar of the question's time with its tries, strokes and answer
-// inputs, and a slider that shows the drawing as it was at that moment.
-function timelineView(a, setDrawing) {
+// inputs, and a slider that replays the page, drawing and scroll at that moment.
+function timelineView(a, setState) {
   const span = Math.max(1, a.end - a.start);
   const x = (t) => `${((t - a.start) / span) * 100}%`;
   const box = (cls, from, to, title) => {
@@ -278,9 +341,16 @@ function timelineView(a, setDrawing) {
     const t = +slider.value;
     cursor.style.left = x(t);
     calculator?.show(t >= a.end ? null : t);
-    const last = a.ev.filter((e) => e.t <= t).at(-1);
+    const last = a.ev.filter((e) => e.t <= t && e.type !== "page").at(-1);
     at.textContent = `${duration(t - a.start)}${last ? ` · ${eventLabel(last)}` : ""}`;
-    setDrawing(t >= a.end ? null : shapesAt(a.shapes, t));
+    setState(t >= a.end ? null : {
+      t,
+      shapes: shapesAt(a.shapes, t),
+      pageHtml: lastAt(a.pages, t)?.html ?? null,
+      scroll: lastAt(a.scrolls, t),
+      cursor: cursorAt(a.strokes, t),
+      strokes: a.strokes,
+    });
   };
   slider.addEventListener("input", show);
   bar.addEventListener("click", (e) => {
@@ -288,16 +358,22 @@ function timelineView(a, setDrawing) {
     slider.value = a.start + ((e.clientX - r.left) / r.width) * span;
     show();
   });
-  let playing = 0;
+  let raf = 0, lastFrame = 0;
+  const stop = () => { cancelAnimationFrame(raf); raf = 0; play.textContent = "Replay (4×)"; };
+  const step = (now) => {
+    const dt = Math.min(100, now - lastFrame);
+    lastFrame = now;
+    slider.value = Math.min(a.end, +slider.value + dt * 4);
+    show();
+    if (+slider.value >= a.end) return stop();
+    raf = requestAnimationFrame(step);
+  };
   const play = el("button", { textContent: "Replay (4×)", className: "tl-play", onclick: () => {
-    if (playing) { clearInterval(playing); playing = 0; play.textContent = "Replay (4×)"; return; }
+    if (raf) return stop();
     if (+slider.value >= a.end) slider.value = a.start;
     play.textContent = "Pause";
-    playing = setInterval(() => {
-      slider.value = +slider.value + 200;
-      show();
-      if (+slider.value >= a.end) play.click();
-    }, 50);
+    lastFrame = performance.now();
+    raf = requestAnimationFrame(step);
   } });
   show();
   return el("div", { className: "timeline" }, summary, bar, el("div", { className: "tl-controls" }, play, slider, at), calculator?.box);
@@ -323,22 +399,65 @@ async function show(id) {
     const drawing = drawingOf.get(p.id);
     const tries = p.attempts.map((a) => el("span", { className: `badge ${a.status}`, textContent: LABELS[a.status] || a.status }));
     if (!tries.length) tries.push(el("span", { className: "badge", textContent: LABELS.unanswered }));
-    // The replay swaps the shapes in the snapshot's drawing area; null puts
-    // back the drawing as it was stored last.
-    let doc = null, pending, page = null;
-    const setDrawing = (shapes) => {
-      pending = shapes;
-      const g = doc?.querySelector('[data-testid="drawing-area"] svg > g');
-      if (g) g.innerHTML = shapes ? replayed(shapes, drawing) : drawing?.shapes ?? "";
-      page?.fit(); // what was erased later can be lower down
+    // The replay swaps the page snapshot (when changed), shapes (with smooth
+    // mid-stroke progress and live cursor), and scroll viewport; null puts back
+    // the final page and drawing as stored last.
+    let doc = null, pending, page = null, shownHtml = p.html;
+    const setState = (state) => {
+      pending = state;
+      if (doc?.body) {
+        const wantHtml = state?.pageHtml ?? p.html;
+        if (wantHtml !== shownHtml) {
+          shownHtml = wantHtml;
+          doc.body.innerHTML = withDrawing(wantHtml, null, true);
+        }
+        const svg = doc.querySelector('[data-testid="drawing-area"] svg');
+        const g = svg?.querySelector(":scope > g");
+        if (g) {
+          g.innerHTML = state ? replayed(state.shapes, drawing) : drawing?.shapes ?? "";
+          if (state) {
+            const nowGroup = g.querySelector(".ka-replay-now");
+            if (nowGroup) {
+              state.shapes.items.forEach((item, i) => {
+                if (!item.end || state.t < item.t || state.t >= item.end) return;
+                const node = nowGroup.children[i];
+                const path = node?.matches?.("path") ? node : node?.querySelector?.("path");
+                if (!path || typeof path.getTotalLength !== "function") return;
+                const len = path.getTotalLength();
+                if (!len) return;
+                const st = state.strokes.find((s) => s.t === item.t) || state.strokes.find((s) => s.t <= item.t && s.end >= item.end);
+                const frac = strokeProgress(st?.points, state.t - item.t, item.end - item.t);
+                path.style.strokeDasharray = `${len}`;
+                path.style.strokeDashoffset = `${len * (1 - frac)}`;
+              });
+            }
+          }
+        }
+        if (svg) {
+          svg.querySelector(".ka-replay-cursor")?.remove();
+          if (state?.cursor) {
+            const c = doc.createElementNS("http://www.w3.org/2000/svg", "circle");
+            c.setAttribute("class", state.cursor.erasing ? "ka-replay-cursor erasing" : "ka-replay-cursor");
+            c.setAttribute("cx", state.cursor.x);
+            c.setAttribute("cy", state.cursor.y);
+            c.setAttribute("r", state.cursor.erasing ? "10" : "4");
+            c.setAttribute("fill", state.cursor.erasing ? "rgba(224,123,0,0.22)" : "rgba(24,101,242,0.85)");
+            c.setAttribute("stroke", state.cursor.erasing ? "#e07b00" : "#fff");
+            c.setAttribute("stroke-width", "1.5");
+            svg.append(c);
+          }
+        }
+      }
+      page?.fit(); // what was erased later or opened as a hint can change height
+      page?.setViewport(state?.scroll ?? null);
     };
     const events = timelineOf.get(p.id)?.events;
-    page = frame(p, styles, drawing, (d) => { doc = d; if (pending !== undefined) setDrawing(pending); }, !!events?.length);
+    page = frame(p, styles, drawing, (d) => { doc = d; if (pending !== undefined) setState(pending); }, !!events?.length);
     section.append(el("div", { className: "problem" },
       el("div", { className: "problem-head" },
         el("strong", { textContent: `Question ${p.index + 1}` }), ...tries,
         el("span", { className: "meta", textContent: (drawing?.shapes || p.drawn ? "With scratchpad · " : "") + time(p.startedAt) })),
-      events?.length ? timelineView(analyze(events), setDrawing) : null,
+      events?.length ? timelineView(analyze(events), setState) : null,
       page.wrap));
   }
   main.append(section);

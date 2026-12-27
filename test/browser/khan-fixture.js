@@ -34,7 +34,20 @@ if (typeof window !== "undefined") (() => {
       <button role="radio" aria-label="${T.pen}" aria-checked="true">P</button>${CFG.text ? `<button role="radio" aria-label="${T.text}" aria-checked="false">T</button>` : ""}<button role="radio" aria-label="${T.eraser}" aria-checked="false">E</button></div>
     <svg width="100%" height="100%" style="display:block"><g id="drawing-area-shapes-group"></g></svg>`;
   const svg = area.querySelector("svg"), group = area.querySelector("g");
-  let live = null;
+  let live = null, erasing = false;
+  const isErasing = () => area.querySelector(`[aria-label="${T.eraser}"]`)?.getAttribute("aria-checked") === "true";
+  function eraseAt(e) {
+    const [x, y] = at(e);
+    const hit = ([ax, ay], [bx, by]) => {
+      const dx = bx - ax, dy = by - ay, d2 = dx * dx + dy * dy;
+      const t = d2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / d2)) : 0;
+      return Math.hypot(x - (ax + t * dx), y - (ay + t * dy)) <= 20;
+    };
+    for (const p of [...group.querySelectorAll("path")]) {
+      const pts = (p.getAttribute("d") || "").slice(1).split("L").map((s) => s.split(" ").map(Number));
+      if (pts.some((pt, i) => hit(pt, pts[i + 1] ?? pt))) p.remove();
+    }
+  }
   area.querySelectorAll("[role=radio]").forEach((b) => b.addEventListener("click", () =>
     area.querySelectorAll("[role=radio]").forEach((o) => o.setAttribute("aria-checked", String(o === b)))));
   svg.addEventListener("pointerdown", (e) => {
@@ -46,14 +59,15 @@ if (typeof window !== "undefined") (() => {
       group.insertAdjacentHTML("beforeend", `<foreignObject width="200" height="100" x="${e.clientX - r.left}" y="${e.clientY - r.top}"><div><textarea placeholder="Add text here"></textarea></div></foreignObject>`);
       return;
     }
+    if (isErasing()) { erasing = true; eraseAt(e); return; }
     live = { points: [at(e)], el: document.createElementNS("http://www.w3.org/2000/svg", "path") };
     F.strokes.push(live.points);
     group.append(live.el);
     draw();
   });
   const draw = () => live.el.setAttribute("d", "M" + live.points.map((p) => p.join(" ")).join("L"));
-  addEventListener("pointermove", (e) => { if (live) { live.points.push(at(e)); draw(); } });
-  addEventListener("pointerup", (e) => { if (live) { live.points.push(at(e)); draw(); live = null; } });
+  addEventListener("pointermove", (e) => { if (erasing) eraseAt(e); else if (live) { live.points.push(at(e)); draw(); } });
+  addEventListener("pointerup", (e) => { if (erasing) { eraseAt(e); erasing = false; } else if (live) { live.points.push(at(e)); draw(); live = null; } });
   let homeLeft = null;
   const shift = () => (CFG.real && homeLeft !== null && $(".perseus-renderer") ? $(".perseus-renderer").getBoundingClientRect().left - homeLeft : 0);
   const moved = [0, 0];

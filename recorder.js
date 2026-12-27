@@ -154,7 +154,11 @@
     log("resumed", session.id, problem?.id);
     // A page load brings the question back with an empty scratchpad, a hot
     // reload with what was drawn since the last one: the rest is kept from before.
-    if (problem) broughtBack(prev.drawings?.find((d) => d.problemId === problem.id)?.shapes ?? "");
+    if (problem) {
+      lastPageHtml = problem.html || "";
+      lastScroll = null;
+      broughtBack(prev.drawings?.find((d) => d.problemId === problem.id)?.shapes ?? "");
+    }
     return true;
   }
 
@@ -165,6 +169,7 @@
     drawnBefore = had.endsWith(now) ? had.slice(0, had.length - now.length) : emptied ? had : "";
     emptied = null;
     track("reload", drawnBefore ? { shapes: drawnBefore } : {});
+    recordScroll();
   }
 
   function ensureSession(progress) {
@@ -205,9 +210,15 @@
       problem = { id: `${session.id}:${progress.index}:${now}`, sessionId: session.id, index: progress.index,
         startedAt: now, updatedAt: now, attempts: [], html: "", width: 0, by: loadId };
       drawnBefore = "";
+      lastPageHtml = "";
+      lastScroll = null;
+      clearTimeout(pageTimer);
+      pageTimer = 0;
       log("new problem", problem.id);
       track("shown");
       if (calculator?.open) track("calculator", calculator);
+      recordPage(snapshot());
+      recordScroll();
     }
     return { progress };
   }
@@ -217,12 +228,70 @@
     if (!found) return;
     const shot = snapshot();
     if (!shot) return;
+    recordPage(shot);
     Object.assign(problem, shot);
     problem.updatedAt = session.updatedAt = Date.now();
     session.title = pageTitle() || session.title;
     log("save", reason, problem.id, problem.attempts);
     send(problem);
   }
+
+  // Page snapshots over time: stored whenever the question's DOM/answer state
+  // changes, deduplicated against the last stored HTML so drawing strokes don't
+  // create extra frames.
+  let lastPageHtml = "";
+  let pageTimer = 0;
+  function recordPage(shot, p = problem) {
+    if (!p || !shot?.html || shot.html === lastPageHtml) return;
+    lastPageHtml = shot.html;
+    track("page", { html: shot.html, load: shot.load }, p);
+  }
+  function flushPage() {
+    clearTimeout(pageTimer);
+    pageTimer = 0;
+    if (isCurrent()) recordPage(snapshot());
+  }
+  function schedulePage(ms = 120) {
+    clearTimeout(pageTimer);
+    pageTimer = setTimeout(flushPage, ms);
+  }
+  kaLifetime.addEventListener("abort", () => clearTimeout(pageTimer));
+
+  // Visible viewport over the exercise root (y px scrolled past root top, h px
+  // visible height), so replay can show what was on screen at any moment.
+  let lastScroll = null;
+  let scrollTimer = 0;
+  function scrollContainer() {
+    let el = captureRoot()?.root?.parentElement;
+    while (el && el !== document.body && el !== document.documentElement) {
+      const oy = getComputedStyle(el).overflowY;
+      if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 1) return el;
+      el = el.parentElement;
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+  function readScroll() {
+    const root = captureRoot()?.root;
+    if (!root) return null;
+    const r = root.getBoundingClientRect();
+    const sc = scrollContainer();
+    const isDoc = sc === document.scrollingElement || sc === document.documentElement;
+    const viewTop = isDoc ? 0 : sc.getBoundingClientRect().top;
+    const viewHeight = isDoc ? innerHeight : sc.getBoundingClientRect().height;
+    return { y: Math.round(Math.max(0, viewTop - r.top)), h: Math.round(viewHeight) };
+  }
+  function recordScroll() {
+    if (!isCurrent()) return;
+    const s = readScroll();
+    if (!s || (lastScroll && Math.abs(s.y - lastScroll.y) < 2 && Math.abs(s.h - lastScroll.h) < 2)) return;
+    lastScroll = s;
+    track("scroll", s);
+  }
+  window.addEventListener("scroll", () => {
+    if (!isCurrent() || scrollTimer) return;
+    scrollTimer = setTimeout(() => { scrollTimer = 0; recordScroll(); }, 100);
+  }, { capture: true, passive: true, signal: kaLifetime });
+  kaLifetime.addEventListener("abort", () => clearTimeout(scrollTimer));
 
   const send = (p) => chrome.runtime.sendMessage({ type: "history:save", session: { ...session, styles: { load: loadId, sheets: pageStyles() } }, problem: p })
     .catch((e) => log("save failed", e));
@@ -251,12 +320,15 @@
   // The question's timeline, every event with its time (ms):
   //   shown                 the question appeared; reload: it came back, after a reload or later on
   //   hidden, visible       the tab was hidden, then shown again
+  //   page {html, load}     the question's DOM state when it changed (typed answers, choices, hints, graphs)
+  //   scroll {y, h}         visible viewport over the exercise root (offset y, height h)
   //   scratchpad {open}     the scratchpad was opened or closed
   //   tool {name, value}    a scratchpad tool, Undo, or a color ("Color", value) was picked
-  //   stroke {end, tool, pointerType, button}   a press on the scratchpad, from t to end
+  //   stroke {end, tool, pointerType, button, points}   a press on the scratchpad, from t to end,
+  //                         with [x, y, dt] pointer samples relative to the drawing area;
   //                         after a reload, shapes: the drawing from before it that the page no longer has
-  //   shape {op, id, html}  a drawn shape was added, changed (its state once the pen
-  //                         lifted) or removed; t is when the change began
+  //   shape {op, id, html, end?}  a drawn shape was added, changed (its state once the pen
+  //                         lifted) or removed; t is when the stroke/change began, end when it finished
   //   answer {how, target, value}   the answer was clicked, typed ("input") or dragged ("press")
   //   calculator {open, formulas, state, image}   what Desmos shows (desmos.js), as it changes;
   //                         formulas: [{ latex, text or table, color, hidden, value, params }], state: all of
@@ -345,6 +417,11 @@
     flushCalculator();
     flushDrawingChange();
     settleShapes();
+    clearTimeout(pageTimer);
+    pageTimer = 0;
+    clearTimeout(scrollTimer);
+    scrollTimer = 0;
+    recordScroll();
     save("leave");
     if (problem) problem.left = true;
     emptying = reopened = null;
@@ -404,8 +481,10 @@
         emptying = { problem, by: "skip", text: questionText() };
       }
       save(id);
-      if (id === "exercise-skip-button") track(/hint/i.test(btn.textContent) ? "hint" : "skip", { target: describe(btn) });
-      else track("scratchpad", { open: btn.getAttribute("aria-pressed") !== "true" });
+      if (id === "exercise-skip-button") {
+        track(/hint/i.test(btn.textContent) ? "hint" : "skip", { target: describe(btn) });
+        schedulePage(80);
+      } else track("scratchpad", { open: btn.getAttribute("aria-pressed") !== "true" });
     } else if (btn && isTool(btn)) {
       emptying = null;
       if (!btn.matches('input[type="color"]')) track("tool", { name: toolName(btn) });
@@ -413,10 +492,14 @@
       // A stroke: the pointer handlers record it.
     } else if (btn && /hint|help/i.test(describe(btn))) {
       track("hint", { target: describe(btn) });
+      schedulePage(80);
     } else if (inQuestion(e.target)) {
       // A pen stroke that opened the scratchpad also clicks the question's text.
       const choice = btn || e.target.closest('label, input, select, [data-widget="radio"] li');
-      if (choice && ensureProblem()) track("answer", { how: "click", target: describe(choice) });
+      if (choice && ensureProblem()) {
+        track("answer", { how: "click", target: describe(choice) });
+        schedulePage(80);
+      }
     } else if (btn && e.isTrusted && isCurrent()) {
       track("click", { target: describe(btn) });
     }
@@ -429,29 +512,56 @@
     if (inDrawing(el)) { if (el.matches("textarea")) drawTimer ||= setTimeout(flushDrawingChange, 300); return; }
     const value = el.isContentEditable ? el.textContent : el.value;
     if (el.matches('input[type="color"]')) track("tool", { name: "Color", value });
-    else if (inQuestion(el) && ensureProblem()) track("answer", { how: "input", target: describe(el), value });
+    else if (inQuestion(el) && ensureProblem()) {
+      track("answer", { how: "input", target: describe(el), value });
+      schedulePage(100);
+    }
   }, { capture: true, signal: kaLifetime });
 
   // Strokes on the scratchpad, and drags on the question's graphs and number
   // lines. The stylus eraser (content.js) replays its stroke after picking
   // the eraser, so the replayed press is the one seen here.
-  let stroke = null; // { pointerId, t, tool, pointerType, button }
+  let stroke = null; // { pointerId, t, tool, pointerType, button, points }
+  let lastStroke = null; // { t, end, tool } of the most recently finished stroke
+  let questionDrag = null; // { pointerId } while dragging on a graph / number line
+  function drawingPoint(e, dt) {
+    const r = q('[data-testid="drawing-area"]')?.getBoundingClientRect();
+    return r ? [Math.round((e.clientX - r.left) * 10) / 10, Math.round((e.clientY - r.top) * 10) / 10, dt] : null;
+  }
   window.addEventListener("pointerdown", (e) => {
     if (!(e.target instanceof Element)) return;
     if (inDrawing(e.target)) {
       emptying = null;
       if (!ensureProblem()) return;
-      stroke = { pointerId: e.pointerId, t: Date.now(), tool: activeTool(), pointerType: e.pointerType, button: e.button };
+      const t = Date.now(), p0 = drawingPoint(e, 0);
+      stroke = { pointerId: e.pointerId, t, tool: activeTool(), pointerType: e.pointerType, button: e.button, points: p0 ? [p0] : [] };
     } else if (e.target.closest("svg, canvas") && !e.target.closest("button, a, label, input") && inQuestion(e.target) && ensureProblem()) {
+      questionDrag = { pointerId: e.pointerId };
       track("answer", { how: "press", target: describe(e.target.closest("[data-testid], [aria-label]") || e.target) });
     }
   }, { capture: true, signal: kaLifetime });
+  window.addEventListener("pointermove", (e) => {
+    if (stroke && e.pointerId === stroke.pointerId) {
+      const dt = Date.now() - stroke.t, pt = drawingPoint(e, dt), prev = stroke.points.at(-1);
+      if (pt && (!prev || dt - prev[2] >= 16 || Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) >= 3)) stroke.points.push(pt);
+    } else if (questionDrag && e.pointerId === questionDrag.pointerId) {
+      if (!pageTimer) pageTimer = setTimeout(flushPage, 150);
+    }
+  }, { capture: true, signal: kaLifetime });
   const endStroke = (e) => {
+    if (questionDrag && e.pointerId === questionDrag.pointerId) {
+      questionDrag = null;
+      schedulePage(50);
+    }
     if (!stroke || e.pointerId !== stroke.pointerId) return;
+    const end = Date.now(), pt = drawingPoint(e, end - stroke.t), prev = stroke.points.at(-1);
+    if (pt && (!prev || pt[0] !== prev[0] || pt[1] !== prev[1] || pt[2] !== prev[2])) stroke.points.push(pt);
     const { t, pointerId, ...rest } = stroke;
     stroke = null;
-    track("stroke", { ...rest, t, end: Date.now() });
-    drawTimer ||= setTimeout(flushDrawingChange, 300);
+    lastStroke = { t, end, tool: rest.tool };
+    track("stroke", { ...rest, t, end });
+    clearTimeout(drawTimer);
+    drawTimer = setTimeout(flushDrawingChange, 0);
   };
   window.addEventListener("pointerup", endStroke, { capture: true, signal: kaLifetime });
   window.addEventListener("pointercancel", endStroke, { capture: true, signal: kaLifetime });
@@ -521,7 +631,12 @@
       present.add(el);
       const html = shapeHtml(el);
       if (known.get(el) === html) continue;
-      if (!unsettled.has(el)) unsettled.set(el, { t: now, op: known.has(el) ? "change" : "add" });
+      if (!unsettled.has(el)) {
+        const op = known.has(el) ? "change" : "add";
+        if (op === "add" && stroke) unsettled.set(el, { t: stroke.t, op, strokeT: stroke.t });
+        else if (op === "add" && lastStroke && now - lastStroke.end < 500) unsettled.set(el, { t: lastStroke.t, end: lastStroke.end, op });
+        else unsettled.set(el, { t: now, op });
+      }
       known.set(el, html);
     }
     for (const el of known.keys()) {
@@ -536,7 +651,8 @@
     const u = unsettled.get(el);
     if (!u) return;
     unsettled.delete(el);
-    track("shape", { t: u.t, op: u.op, id: shapeId(el), html: known.get(el) });
+    const end = u.end ?? (u.strokeT && lastStroke?.t === u.strokeT ? lastStroke.end : undefined);
+    track("shape", { t: u.t, ...(end ? { end } : {}), op: u.op, id: shapeId(el), html: known.get(el) });
   }
   const settleShapes = () => [...unsettled.keys()].forEach(settleShape);
 
@@ -577,7 +693,19 @@
     onDrawingChange();
     if (!stroke) settleShapes();
   }
-  const drawingObserver = new MutationObserver(() => {
+  const drawingObserver = new MutationObserver((records) => {
+    const group = shapesGroup();
+    if (group && isCurrent() && !(group.children.length === 0 && emptying && emptying.problem === problem)) {
+      for (const r of records) {
+        if (r.type !== "childList" || r.target !== group) continue;
+        for (const el of r.removedNodes) {
+          if (!known.has(el)) continue;
+          settleShape(el);
+          known.delete(el);
+          track("shape", { op: "remove", id: shapeId(el) });
+        }
+      }
+    }
     drawTimer ||= setTimeout(flushDrawingChange, 300);
   });
   drawingObserver.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["d", "transform"] });
@@ -594,7 +722,17 @@
     if (progress && (!problem || problem.index !== progress.index || other)) ensureProblem();
   };
   watch();
-  kaObserve(() => { if (!queued) { queued = true; setTimeout(watch, 200); } });
+  kaObserve((records) => {
+    if (!queued) { queued = true; setTimeout(watch, 200); }
+    if (isCurrent()) {
+      const root = captureRoot()?.root;
+      const inQ = root && records.some((r) => {
+        const el = r.target instanceof Element ? r.target : r.target.parentElement;
+        return el && root.contains(el) && !inDrawing(el);
+      });
+      if (inQ) schedulePage(200);
+    }
+  });
 
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) return track("visible");
