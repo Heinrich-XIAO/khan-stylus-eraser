@@ -1,8 +1,8 @@
 // Runs the real extension in a throwaway Chromium profile against
 // khan-fixture.js. Nothing reaches the network: every request is answered here
 // or refused. Needs playwright-core and a Chromium build:
-//   PLAYWRIGHT_CORE  path of the playwright-core package (default: a normal require)
-//   CHROME           path of the browser (default: newest in ~/.cache/ms-playwright)
+//   PLAYWRIGHT_CORE  path of the playwright-core package (default: a normal require, then npx's downloads)
+//   CHROME           path of the browser (default: Playwright's newest download)
 //   KA_TMP           where the throwaway profiles go (default: the system temp folder)
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const ROOT = path.join(__dirname, "../..");
@@ -11,16 +11,20 @@ const FILES = ["manifest.json", "background.js", "history-db.js", "content.js", 
 
 function playwright() {
   const known = path.join(os.homedir(), ".local/share/playwright-mcp/node_modules/playwright-core");
-  for (const p of [process.env.PLAYWRIGHT_CORE, "playwright-core", known]) {
+  const npx = path.join(os.homedir(), ".npm/_npx");
+  const fetched = fs.existsSync(npx) ? fs.readdirSync(npx).map((d) => path.join(npx, d, "node_modules/playwright-core")) : [];
+  for (const p of [process.env.PLAYWRIGHT_CORE, "playwright-core", known, ...fetched]) {
     try { if (p) return require(p); } catch { /* next */ }
   }
   throw new Error("playwright-core not found: set PLAYWRIGHT_CORE");
 }
 function chrome() {
   if (process.env.CHROME) return process.env.CHROME;
-  const dir = path.join(os.homedir(), ".cache/ms-playwright");
+  const mac = process.platform === "darwin", dir = path.join(os.homedir(), mac ? "Library/Caches/ms-playwright" : ".cache/ms-playwright");
+  const exe = mac ? `chrome-mac-${process.arch}/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing` : "chrome-linux64/chrome";
+  if (!fs.existsSync(dir)) return;
   const builds = fs.readdirSync(dir).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => b.split("-")[1] - a.split("-")[1]);
-  return builds.map((b) => path.join(dir, b, "chrome-linux64/chrome")).find(fs.existsSync);
+  return builds.map((b) => path.join(dir, b, exe)).find(fs.existsSync);
 }
 
 const COURSE = "/math/c";
@@ -31,15 +35,18 @@ async function launch({ cfg = {}, storage = {}, at = "https://www.khanacademy.or
   const tmp = fs.mkdtempSync(path.join(process.env.KA_TMP || os.tmpdir(), "ka-review-"));
   const ext = path.join(tmp, "ext");
   for (const f of FILES) fs.cpSync(path.join(ROOT, f), path.join(ext, f), { recursive: true });
-  // Developer mode on, as in the user's browser: an unpacked extension can't reload without it.
-  fs.mkdirSync(path.join(tmp, "profile/Default"), { recursive: true });
-  fs.writeFileSync(path.join(tmp, "profile/Default/Preferences"), JSON.stringify({ extensions: { ui: { developer_mode: true } } }));
   const context = await playwright().chromium.launchPersistentContext(path.join(tmp, "profile"), {
     executablePath: chrome(), headless: true, viewport: realWindow ? null : { width: 1100, height: 760 }, ignoreDefaultArgs: ["--disable-extensions", ...(scrollbars ? ["--hide-scrollbars"] : [])],
     args: ["--headless=new", `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--host-resolver-rules=MAP * ~NOTFOUND", "--no-first-run",
       // A 1100 px window on a 1600 px screen, so going fullscreen changes the page's size as it does for the user.
       ...(realWindow ? ["--window-size=1100,760", "--screen-info={1600x900}"] : [])],
   });
+  // Developer mode on, as in the user's browser: an unpacked extension can't reload without it.
+  // Through the browser's own page: on a Mac it ignores the setting in a Preferences file.
+  const settings = await context.newPage();
+  await settings.goto("chrome://extensions");
+  await settings.evaluate(() => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }));
+  await settings.close();
   const state = { cfg, requests: [], html };
   await context.route("**/*", async (route) => {
     const url = new URL(route.request().url());

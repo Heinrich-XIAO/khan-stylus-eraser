@@ -51,3 +51,16 @@ run("the progress page links a practice done since it was last open", { cfg: {} 
   await go("/profile/me/progress");
   assert.equal(await h.page.locator('button:text-is("Questions")').count(), 1);
 });
+
+run("a number in an exercise's title isn't its row's date", {}, async (h) => {
+  const at = new Date(2026, 11, 26, 12).getTime();
+  await (await h.worker()).evaluate(([path, at]) => HistoryDB.save({ id: "z-1", slug: "z", path, title: "Decimals 2", startedAt: at, updatedAt: at },
+    { id: "z-1:0", sessionId: "z-1", index: 0, startedAt: at, updatedAt: at, html: "", attempts: [] }), [EX("z"), at]);
+  await h.page.evaluate((p) => window.__fixture.go(p), "/profile/me/progress");
+  await h.page.evaluate((path) => {
+    const row = (day) => `<tr><td><a href="${path}">Decimals 2</a></td><td>${day}</td></tr>`;
+    document.body.insertAdjacentHTML("beforeend", `<table id="rows">${["Dec 26, 2026", "December 26, 2026", "Dec 2, 2026"].map(row).join("")}</table>`);
+  }, EX("z"));
+  await sleep(900);
+  assert.deepEqual(await h.page.locator("#rows tr").evaluateAll((rows) => rows.map((r) => r.querySelectorAll("button").length)), [1, 1, 0]);
+});

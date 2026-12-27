@@ -42,4 +42,13 @@ test("the script writes the one cell confirmed, and nothing if it changed", () =
   assert.ok(post({ gid: 3 }).error);
   assert.deepEqual(set, []);
   assert.deepEqual([post({}), set], [{ ok: true }, [[3, 2, "79%"]]]);
+
+  // However the sheet shows its days and percentages, if sheet.js can read them.
+  for (const [day, shown] of [["December 26", "75.0%"], ["Dec. 26", "75 %"], ["dec 26", "75.00%"]]) {
+    cells[2] = [day, shown, "79%"];
+    const { now: was } = S.parse(cells.map((r) => r.join(",")).join("\n")).Calculus["12-26"];
+    assert.deepEqual([was, post({ was })], [75, { ok: true }], `${day}, ${shown}`);
+  }
+  cells[2][1] = "sick";
+  assert.ok(post({}).error, "text isn't an empty cell");
 });

@@ -299,7 +299,7 @@ const KaFeedCore = (() => {
   // How far a course is today: { pct, target, met, today, leftMs }, or only its
   // pct on a day without a target. today is the percentage done of the way from
   // the last mastery before today to the target, the set underway included, null
-  // if the sheet has none.
+  // if the sheet has none, and 0 if mastery has dropped from the target or above.
   // leftMs is the work still to do, an estimate.
   function progress({ courses, skills, session, log, plan }, id, now = Date.now()) {
     const course = courses[id];
@@ -309,7 +309,7 @@ const KaFeedCore = (() => {
     const met = pct >= target;
     const need = Math.max(0, (target / 100) * course.skills.length - proficient(course, skills));
     const exact = (100 * (proficient(course, skills) + underway(course, skills, session.current))) / course.skills.length;
-    const today = met ? 100 : from === null ? null : Math.min(99, Math.max(0, Math.round((100 * (exact - from)) / (target - from))));
+    const today = met ? 100 : from === null ? null : from >= target ? 0 : Math.min(99, Math.max(0, Math.round((100 * (exact - from)) / (target - from))));
     const spent = session.current?.course === id ? cardMs(session) : 0;
     return { pct, target, met, today, leftMs: met ? 0 : Math.max(0, need * pace(log, session) - spent) };
   }

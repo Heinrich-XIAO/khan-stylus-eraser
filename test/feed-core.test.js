@@ -229,6 +229,8 @@ test("today's percentage goes from the last mastery before today to today's targ
   assert.equal(today(77, 79), 0, "lost some since");
   assert.equal(today(75, 76), 100);
   assert.equal(today(80, 76), 100, "already past it yesterday");
+  assert.equal(today(82, 80), 0, "past it yesterday, under it now");
+  assert.equal(today(80, 80), 0);
   assert.equal(today(null, 79), null);
 });
 
