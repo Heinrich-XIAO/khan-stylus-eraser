@@ -46,6 +46,18 @@ function kaSample(sample, Type, type, changes) {
   }, { capture: true, signal: kaLifetime });
 })();
 
+// Khan Academy copies the drawing for Undo at each press of its pen tool: press
+// it, and take the dot away again.
+function kaPressPen(group) {
+  const last = group.lastElementChild, { left: clientX, top: clientY } = group.ownerSVGElement.getBoundingClientRect();
+  for (const type of ["pointerdown", "pointerup"]) {
+    const e = new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, isPrimary: true, pointerId: 1, pointerType: "pen", button: 0, buttons: type === "pointerdown" ? 1 : 0, clientX, clientY });
+    kaUnseen.add(e);
+    group.ownerSVGElement.dispatchEvent(e);
+  }
+  if (group.lastElementChild !== last) group.lastElementChild.remove();
+}
+
 // Lasso: a loop drawn around part of the drawing, with the pen then held still,
 // selects every stroke and note it touches, to drag, resize or duplicate. A tap
 // outside ends it. The scratchpad keeps its drawing in the page itself (an SVG
@@ -210,16 +222,7 @@ function kaSample(sample, Type, type, changes) {
   // Before a change: Khan Academy has kept the drawing for Undo when the lasso
   // was begun. After that it takes another press of the pen, whose dot goes.
   function keepForUndo() {
-    if (selection.loop) selection.loop = null; else pressPen();
-  }
-  function pressPen() {
-    const group = shapes(), last = group.lastElementChild, { left: clientX, top: clientY } = group.ownerSVGElement.getBoundingClientRect();
-    for (const type of ["pointerdown", "pointerup"]) {
-      const e = new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, isPrimary: true, pointerId: 1, pointerType: "pen", button: 0, buttons: type === "pointerdown" ? 1 : 0, clientX, clientY });
-      kaUnseen.add(e);
-      group.ownerSVGElement.dispatchEvent(e);
-    }
-    if (group.lastElementChild !== last) group.lastElementChild.remove();
+    if (selection.loop) selection.loop = null; else kaPressPen(shapes());
   }
 
   function duplicate() {
@@ -237,7 +240,7 @@ function kaSample(sample, Type, type, changes) {
     // notes it puts back: have it put back the drawing as it is now.
     const undo = copies.some(isNote) && document.querySelector('[aria-keyshortcuts$="+Z"]');
     if (undo) {
-      pressPen();
+      kaPressPen(shapes());
       const click = new MouseEvent("click", { bubbles: true, cancelable: true });
       kaUnseen.add(click);
       undo.dispatchEvent(click);
@@ -505,8 +508,8 @@ function kaSample(sample, Type, type, changes) {
     '[data-widget="radio"] li, ' +
     // A number line puts its dot wherever it is pressed.
     '.perseus-widget-interactive-number-line .graphie, ' +
-    // The problem feed's bar and buttons (feed.js), and the notice of tabs.js.
-    '[data-ka-feed], [data-ka-tabs]';
+    // The problem feed's bar and buttons (feed.js), the notice of tabs.js, and dictate.js's Retry.
+    '[data-ka-feed], [data-ka-tabs], [data-ka-dictate]';
 
   // Graph points, number lines, bars and sorting cards are bare elements with
   // no role: their cursor tells that they can be dragged or clicked, or that a

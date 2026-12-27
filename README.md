@@ -12,6 +12,20 @@ While you're answering practice questions, focus mode is on: the left content li
 
 The tablet's **bottom express key** presses the exercise's confirm button (Check, Next question, Try again, ...), and so does **Enter** on the keyboard. The **top express key** opens or closes the scratchpad, and the **second express key** turns focus mode on or off. macOS ignores the tablet's four express keys, so a small native helper (`native/tablet_buttons.swift`) reads them over HID and passes each press to the extension through native messaging. The keys do nothing while another app is in front.
 
+## Dictation
+
+Hold **Space** on an exercise, say math, and let go. If you were in the answer field, it's typed there. Otherwise it's written on the scratchpad as a typeset line, under the last one you dictated or else under the question. The tablet's **third express key** does the same: press it to start, and again to end. Escape drops the take.
+
+- It writes what you said and never solves or simplifies it. "Next line" starts a new line.
+- On the scratchpad you can edit by voice: "scratch that", "make it cubed instead of squared", "delete line 2". In an answer field you can only add.
+- A dictated line behaves like a pen stroke. The eraser, the lasso, Undo (one step per take) and the question history all work on it.
+- The pill at the bottom shows what was heard. It turns amber when a word could have meant something else.
+- A short tap of Space is still a space. Space keeps its usual job in scratchpad notes and on buttons reached with the keyboard.
+
+This is the core of [MathTex](https://github.com/Heinrich-XIAO/mathtex). While you hold the key, the recording goes to MathTex's server, which has it transcribed (its README says by whom) and makes the LaTeX. The question's text goes along, only as a hint for the notation. Nothing is recorded at other times. The browser asks for the microphone the first time, and keeps it open for 20 seconds after a take so that the next one starts at once.
+
+`dictate-core.js` holds the parts that don't touch the page. `mathjax/` is MathJax 3.2.2 (`es5/tex-svg.js`, Apache 2.0), loaded into a tab only once you dictate there.
+
 ## More than one tab
 
 When you open Khan Academy while another tab already has it, the new tab says so in its bottom left corner. **Go to that tab** switches to the other one (the last used, if there are several) and leaves this one open. **Dismiss** puts the notice away for as long as the tab is open. It also goes when you come back to the tab after closing the others.
@@ -60,7 +74,7 @@ Every question you answer in an exercise, quiz or test is kept, as it looked whe
 
 Each question also keeps a timeline of everything done on it, with times: when it showed, what the Desmos calculator had in it (graph, formulas, tables, and the values it worked out) as you typed and moved it, every scratchpad stroke and the tool it used (pen, eraser, text, undo, color), each shape drawn, moved, changed or erased, each answer click or keystroke, Check and its result, hints, skips, and when the tab was hidden. The history page uses it to split each try into **working it out** (from when the question showed, or the last try's result, to the last answer input before Check) and **entering the answer** (from there to Check), counting only time really worked. A bar shows the tries, strokes and answer inputs over time. Drag the slider, click the bar or press **Replay** to see the question as it was at any moment: strokes and erasing as they were drawn, your answer as you entered it, the part of the page on screen, and the calculator.
 
-The history stays in the browser (the extension's IndexedDB); nothing is uploaded. Only questions answered after installing this version are recorded.
+The history stays in the browser (the extension's IndexedDB) and isn't uploaded. Only questions answered after installing this version are recorded.
 
 ## Install
 

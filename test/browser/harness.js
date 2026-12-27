@@ -6,7 +6,7 @@
 //   KA_TMP           where the throwaway profiles go (default: the system temp folder)
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const ROOT = path.join(__dirname, "../..");
-const FILES = ["manifest.json", "background.js", "history-db.js", "content.js", "recorder.js", "progress.js", "work.js", "sheet.js", "feed-core.js", "feed.js", "tabs.js", "desmos.js",
+const FILES = ["manifest.json", "background.js", "history-db.js", "content.js", "recorder.js", "progress.js", "work.js", "sheet.js", "feed-core.js", "feed.js", "tabs.js", "dictate-core.js", "dictate.js", "mathjax", "desmos.js",
   "feed.html", "feed-page.js", "viewer.html", "viewer.js", "icons"];
 
 function playwright() {
@@ -31,13 +31,15 @@ const COURSE = "/math/c";
 const skill = (slug, unit = "u1", level = 0) => ({ slug, unit, level, levelAt: 0, title: `Skill ${slug}`, path: `${COURSE}/${unit}/l/e/${slug}` });
 const course = (skills) => ({ [COURSE]: { id: COURSE, path: COURSE, title: "Course", on: true, seenAt: 1, skills } });
 
-async function launch({ cfg = {}, storage = {}, at = "https://www.khanacademy.org/", html, scrollbars = false, realWindow = false } = {}) {
+async function launch({ cfg = {}, storage = {}, at = "https://www.khanacademy.org/", html, scrollbars = false, realWindow = false, mic } = {}) {
   const tmp = fs.mkdtempSync(path.join(process.env.KA_TMP || os.tmpdir(), "ka-review-"));
   const ext = path.join(tmp, "ext");
   for (const f of FILES) fs.cpSync(path.join(ROOT, f), path.join(ext, f), { recursive: true });
   const context = await playwright().chromium.launchPersistentContext(path.join(tmp, "profile"), {
     executablePath: chrome(), headless: true, viewport: realWindow ? null : { width: 1100, height: 760 }, ignoreDefaultArgs: ["--disable-extensions", ...(scrollbars ? ["--hide-scrollbars"] : [])],
     args: ["--headless=new", `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--host-resolver-rules=MAP * ~NOTFOUND", "--no-first-run",
+      "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", // a microphone that beeps, or plays the WAV file `mic` once
+      ...(mic ? [`--use-file-for-fake-audio-capture=${mic}%noloop`] : []),
       // A 1100 px window on a 1600 px screen, so going fullscreen changes the page's size as it does for the user.
       ...(realWindow ? ["--window-size=1100,760", "--screen-info={1600x900}"] : [])],
   });

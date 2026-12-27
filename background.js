@@ -125,6 +125,38 @@ async function goToTab(id) {
   await chrome.windows.update(windowId, { focused: true });
 }
 
+// Dictation (dictate.js): MathTex's server makes LaTeX of a take. It answers in
+// lines of JSON, the last of which has the result.
+const MATHTEX = "https://mathtex.vercel.app/api";
+async function mathtex(path, { audio, ...meta }) {
+  const form = new FormData();
+  if (audio) form.append("audio", new Blob([Uint8Array.fromBase64(audio)], { type: "audio/wav" }), "take.wav");
+  form.append("meta", JSON.stringify(meta));
+  const res = await fetch(`${MATHTEX}/${path}`, { method: "POST", body: form, signal: AbortSignal.timeout(25e3) });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `HTTP ${res.status}`);
+  return res.text();
+}
+// The words so far, while the key is still held: { text }, or null.
+const transcribe = async (audio) => JSON.parse(await mathtex("transcribe", { audio }));
+async function dictate({ audio, transcript: heard = "", lines, context }) {
+  const res = await mathtex("dictate", { audio, transcript: heard, lines, target: 0, context });
+  const last = JSON.parse(res.trim().split("\n").at(-1));
+  if (last.t !== "done") throw new Error(last.error ?? "The answer was cut off");
+  const { transcript, ops } = last.result;
+  return { transcript, ops };
+}
+// MathJax is 2 MB, so a tab only gets it once it's used for dictation.
+async function loadTypesetter(tabId) {
+  const target = { tabId };
+  const [{ result: has }] = await chrome.scripting.executeScript({ target, func: () => {
+    if (globalThis.MathJax) return true;
+    globalThis.MathJax = { startup: { typeset: false }, options: { enableMenu: false }, svg: { fontCache: "none" },
+      tex: { packages: { "[-]": ["autoload", "require"] } } }; // they'd load more from the network
+  } });
+  if (!has) await chrome.scripting.executeScript({ target, files: ["mathjax/tex-svg.js"] });
+  return { ok: true };
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const handlers = {
     "history:save": () => HistoryDB.save(msg.session, msg.problem),
@@ -136,6 +168,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     "history:open": () => openViewer(`?ids=${encodeURIComponent(msg.ids.join(","))}`),
     "tabs:others": () => otherTabs(sender.tab),
     "tabs:go": () => goToTab(msg.id),
+    "dictate": () => dictate(msg),
+    "dictate:transcribe": () => transcribe(msg.audio),
+    "dictate:typesetter": () => loadTypesetter(sender.tab.id),
     "sheet:read": () => readSheet(msg.force),
     "sheet:write": () => writeSheet(msg.cell),
   };
