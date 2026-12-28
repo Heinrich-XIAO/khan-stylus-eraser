@@ -14,7 +14,7 @@ The tablet's **bottom express key** presses the exercise's confirm button (Check
 
 ## Dictation
 
-Hold **Space** on an exercise, say math, and let go. If you were in the answer field, it's typed there. Otherwise it's written on the scratchpad as a typeset line, under the last one you dictated or else under the question. The tablet's **third express key** does the same: press it to start, and again to end. Escape drops the take.
+Hold the **Hold to talk** button at the bottom of an exercise, or **Space**, say math, and let go. You can also tap the button to start and tap it again to end. If you were in the answer field, it's typed there. Otherwise it's written on the scratchpad as a typeset line, under the last one you dictated or else under the question. The tablet's **third express key** does the same: press it to start, and again to end. Escape drops the take.
 
 - It writes what you said and never solves or simplifies it. "Next line" starts a new line.
 - On the scratchpad you can edit by voice: "scratch that", "make it cubed instead of squared", "delete line 2". In an answer field you can only add.
@@ -22,7 +22,9 @@ Hold **Space** on an exercise, say math, and let go. If you were in the answer f
 - The pill at the bottom shows what was heard. It turns amber when a word could have meant something else.
 - A short tap of Space is still a space. Space keeps its usual job in scratchpad notes and on buttons reached with the keyboard.
 
-This is the core of [MathTex](https://github.com/Heinrich-XIAO/mathtex). While you hold the key, the recording goes to MathTex's server, which has it transcribed (its README says by whom) and makes the LaTeX. The question's text goes along, only as a hint for the notation. Nothing is recorded at other times. The browser asks for the microphone the first time, and keeps it open for 20 seconds after a take so that the next one starts at once.
+This is the core of [MathTex](https://github.com/Heinrich-XIAO/mathtex). While you hold the key, the recording goes to MathTex's server, which has it transcribed (its README says by whom) and makes the LaTeX. The question's text goes along, only as a hint for the notation. The microphone isn't recorded at other times. The browser asks for the microphone the first time, and keeps it open for 20 seconds after a take so that the next one starts at once.
+
+Every take is also kept in the browser, for benchmarks: its sound, what was heard, the lines before it and the edits that came back, or the error. Cancelled takes and silence aren't. The question history page (the toolbar icon) has a **Dictation recordings** row that downloads them all as one `.tar`, with a WAV file for each take and `takes.json`, or deletes them. `takes-db.js` has the format.
 
 `dictate-core.js` holds the parts that don't touch the page. `mathjax/` is MathJax 3.2.2 (`es5/tex-svg.js`, Apache 2.0), loaded into a tab only once you dictate there.
 

@@ -2,6 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+const { execFileSync } = require("node:child_process");
 const { encodeWav } = require("../../dictate-core.js");
 const { skip, launch, sleep, until, COURSE } = require("./harness.js");
 const at = `https://www.khanacademy.org${COURSE}/u1/l/e/a`;
@@ -144,4 +145,62 @@ run("Space works from the scratchpad's tools, and keeps its job in a note", { te
   assert.deepEqual(await h.page.evaluate(() => [...document.querySelectorAll("[data-ka-latex]")].map((p) => p.getAttribute("data-ka-latex"))), ["x"]);
   assert.equal(await h.page.locator('[aria-label="Text Tool"]').getAttribute("aria-checked"), "true", "the tool is as it was");
   assert.equal(await h.page.locator("foreignObject").count(), 1);
+});
+
+run("the button: held with the pen, or tapped to start and to end", {}, async (h) => {
+  const box = await until(() => pill(h).locator("..").boundingBox(), 3000, "the button");
+  assert.equal(await pill(h).innerText(), "Hold to talk");
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await blur(h);
+  await server(h, [add("x")]);
+  await h.pen("mousePressed", x, y);
+  await says(h, /Listening/);
+  await sleep(1300);
+  await h.pen("mouseReleased", x, y - 60);
+  await says(h, /Heard/);
+  assert.deepEqual(await lines(h), ["x"]);
+  await h.page.click('[data-testid="toggle-drawing-area"]');
+  await h.page.click("#answer");
+  await server(h, [add("7")]);
+  await h.page.mouse.click(x, y);
+  await says(h, /Listening/);
+  await sleep(1300);
+  await h.page.mouse.click(x, y);
+  await says(h, /Heard/);
+  assert.equal(await h.page.inputValue("#answer"), "7", "in the field that had the focus");
+  await h.page.evaluate(() => window.__fixture.go("/math/c"));
+  await until(async () => !(await pill(h).count()), 8000, "no button without a question");
+});
+
+run("takes are kept with their sound, to download from the history page", {}, async (h) => {
+  await blur(h);
+  await server(h, [add("x^{2}")], { transcript: "x squared" });
+  await say(h);
+  await server(h, [], { fail: "overloaded" });
+  await say(h, /Couldn’t write that/);
+  await server(h, [add("z")], { transcript: "z" });
+  await h.page.locator("[data-ka-dictate] button").click(); // the same take again
+  await says(h, /Heard/);
+  const id = new URL((await h.worker()).url()).host, history = await h.context.newPage();
+  await history.goto(`chrome-extension://${id}/viewer.html`);
+  const row = history.locator(".row", { hasText: "Dictation recordings" });
+  assert.match(await row.innerText(), /2 takes · [2-6] s/);
+  const [file] = await Promise.all([history.waitForEvent("download"), row.getByText("Download").click()]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ka-takes-"));
+  try {
+    await file.saveAs(path.join(dir, "t.tar"));
+    execFileSync("tar", ["xf", "t.tar"], { cwd: dir });
+    const takes = JSON.parse(fs.readFileSync(path.join(dir, "takes.json"), "utf8"));
+    assert.deepEqual(takes.map((t) => [t.transcript, t.ops[0].latex, t.lines, t.into, t.error]), [["x squared", "x^{2}", [], "scratchpad", undefined], ["z", "z", ["x^{2}"], "scratchpad", undefined]]);
+    for (const t of takes) {
+      const wav = fs.readFileSync(path.join(dir, t.clip));
+      assert.equal(wav.toString("latin1", 0, 4), "RIFF");
+      assert.equal(wav.length, 44 + wav.readUInt32LE(40));
+      assert.ok(wav.length > 32000);
+    }
+  } finally { fs.rmSync(dir, { recursive: true }); }
+  history.on("dialog", (d) => d.accept());
+  await row.getByText("Delete").click();
+  await until(async () => !(await row.count()), 3000, "the row to go");
+  assert.equal(await (await h.worker()).evaluate(async () => (await TakesDB.all()).length), 0);
 });

@@ -24,7 +24,7 @@ connect();
 
 // Question history: sessions (one practice run of an exercise) and the
 // problems in them, recorded by recorder.js, shown by viewer.html.
-importScripts("history-db.js", "sheet.js");
+importScripts("history-db.js", "takes-db.js", "sheet.js");
 
 const openViewer = (query = "") => chrome.tabs.create({ url: chrome.runtime.getURL(`viewer.html${query}`) });
 
@@ -136,14 +136,24 @@ async function mathtex(path, { audio, ...meta }) {
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `HTTP ${res.status}`);
   return res.text();
 }
-// The words so far, while the key is still held: { text }, or null.
+// The words so far, while the key is still held: { text, heard, sttMs }, or null.
 const transcribe = async (audio) => JSON.parse(await mathtex("transcribe", { audio }));
-async function dictate({ audio, transcript: heard = "", lines, context }) {
-  const res = await mathtex("dictate", { audio, transcript: heard, lines, target: 0, context });
-  const last = JSON.parse(res.trim().split("\n").at(-1));
-  if (last.t !== "done") throw new Error(last.error ?? "The answer was cut off");
-  const { transcript, ops } = last.result;
-  return { transcript, ops };
+// take: { id, into, audio, early, lines, context }, early being what transcribe() gave. Each is kept for benchmarks.
+async function dictate({ type, ...take }, path) {
+  const { audio, early, lines, context } = take, began = Date.now();
+  const keep = (rest) => TakesDB.put({ ...take, audio: new Blob([Uint8Array.fromBase64(audio)], { type: "audio/wav" }), at: began, path, totalMs: Date.now() - began, ...rest })
+    .catch((e) => console.warn("a take wasn't kept:", e));
+  try {
+    const res = await mathtex("dictate", { audio: early ? undefined : audio, transcript: early?.text ?? "", lines, target: 0, context });
+    const last = JSON.parse(res.trim().split("\n").at(-1));
+    if (last.t !== "done") throw new Error(last.error ?? "The answer was cut off");
+    const { transcript, ops, model, modelMs, heard, sttMs } = last.result;
+    keep({ transcript, ops, model, modelMs, heard: early?.heard ?? heard, sttMs: early?.sttMs ?? sttMs });
+    return { transcript, ops };
+  } catch (e) {
+    await keep({ error: e.message });
+    throw e;
+  }
 }
 // MathJax is 2 MB, so a tab only gets it once it's used for dictation.
 async function loadTypesetter(tabId) {
@@ -168,7 +178,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     "history:open": () => openViewer(`?ids=${encodeURIComponent(msg.ids.join(","))}`),
     "tabs:others": () => otherTabs(sender.tab),
     "tabs:go": () => goToTab(msg.id),
-    "dictate": () => dictate(msg),
+    "dictate": () => dictate(msg, new URL(sender.tab.url).pathname),
     "dictate:transcribe": () => transcribe(msg.audio),
     "dictate:typesetter": () => loadTypesetter(sender.tab.id),
     "sheet:read": () => readSheet(msg.force),
@@ -186,7 +196,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 // content.js tells the copies from before the reload to stop.
 const WATCHED = () => {
   const m = chrome.runtime.getManifest();
-  return ["manifest.json", m.background.service_worker, "history-db.js", "sheet.js", "viewer.html", "viewer.js", "feed.html", "feed-page.js",
+  return ["manifest.json", m.background.service_worker, "history-db.js", "takes-db.js", "sheet.js", "viewer.html", "viewer.js", "feed.html", "feed-page.js",
     ...m.content_scripts.flatMap((c) => c.js)];
 };
 

@@ -38,6 +38,7 @@
   iframe { display: block; border: 0; background: #fff; }
   button { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; color: var(--muted); }
   button:hover { color: var(--bad); border-color: var(--bad); }
+  button.save:hover { color: var(--accent); border-color: var(--accent); }
   .timeline { padding: 10px 16px 12px; border-bottom: 1px solid var(--line); }
   .tl-summary { display: grid; gap: 4px; margin-bottom: 8px; font-size: 14px; }
   .tl-try { display: flex; align-items: center; gap: 6px; }
@@ -78,6 +79,7 @@
 <header><h1>Question history</h1><a href="feed.html">Problem feed</a></header>
 <main id="main"></main>
 <script src="history-db.js"></script>
+<script src="takes-db.js"></script>
 <script src="work.js"></script>
 <script src="viewer.js"></script>
 </body>

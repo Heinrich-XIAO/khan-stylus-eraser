@@ -16,7 +16,29 @@ const time = (t) => new Date(t).toLocaleTimeString(undefined, { hour: "numeric",
 const lastStatus = (p) => p.attempts.at(-1)?.status ?? "unanswered";
 const byStart = (a, b) => a.startedAt - b.startedAt;
 
+// What was dictated (dictate.js), to download or delete.
+async function takesRow() {
+  const takes = await TakesDB.all();
+  if (!takes.length) return;
+  const seconds = Math.round(takes.reduce((sum, { audio }) => sum + (audio.size - 44) / 32000, 0));
+  const save = el("button", { className: "save", textContent: "Download" }), drop = el("button", { textContent: "Delete" });
+  const row = el("div", { className: "row" }, el("span", { className: "title", textContent: "Dictation recordings" }),
+    el("span", { className: "meta", textContent: `${takes.length} take${takes.length === 1 ? "" : "s"} · ${seconds} s` }), save, drop);
+  save.onclick = async () => {
+    const href = URL.createObjectURL(await TakesDB.archive());
+    el("a", { href, download: `dictation-takes-${new Date().toISOString().slice(0, 10)}.tar` }).click();
+    setTimeout(() => URL.revokeObjectURL(href), 60e3);
+  };
+  drop.onclick = async () => {
+    if (!confirm("Delete all dictation recordings from this browser?")) return;
+    await TakesDB.clear();
+    row.remove();
+  };
+  main.prepend(row);
+}
+
 async function list() {
+  await takesRow();
   const sessions = (await HistoryDB.sessions()).sort((a, b) => b.startedAt - a.startedAt);
   if (!sessions.length) {
     main.append(el("p", { className: "empty", textContent: "Nothing recorded yet. Answer a question on a Khan Academy exercise and it shows up here." }));

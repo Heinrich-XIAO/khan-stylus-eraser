@@ -1,5 +1,5 @@
-// Dictation, from MathTex (github.com/Heinrich-XIAO/mathtex): hold Space, say
-// math, let go. It lands in the answer field if you were in it, or else as a
+// Dictation, from MathTex (github.com/Heinrich-XIAO/mathtex): hold the button at
+// the bottom of the question or Space, say math, let go. It lands in the answer field if you were in it, or else as a
 // typeset line on the scratchpad. The tablet's third express key starts and
 // ends a take too. MathTex's server turns the sound into LaTeX (background.js).
 //
@@ -26,13 +26,16 @@
   // Which question this is: a take that ends on another one isn't written there.
   const questionId = () => `${location.pathname} ${q('[data-testid^="exercise-progress-"][data-testid$="-current"]')?.dataset.testid.match(/\d+/)}`;
 
-  // ---- the pill at the bottom ----
+  // ---- the button at the bottom, which also tells what's going on ----
   const host = document.createElement("div");
   host.setAttribute("data-ka-dictate", "");
   const root = host.attachShadow({ mode: "open" });
   root.innerHTML = `<style>
     :host { all: initial; position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%); z-index: 2147483646; pointer-events: none; user-select: none; }
-    div { box-sizing: border-box; display: flex; align-items: center; gap: 10px; max-width: min(640px, calc(100vw - 32px)); padding: 10px 16px; border-radius: 20px; background: #21242c; color: #fff; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; box-shadow: 0 2px 10px rgba(0, 0, 0, .22); }
+    [part] { cursor: pointer; pointer-events: auto; touch-action: none; box-sizing: border-box; display: flex; align-items: center; gap: 10px; max-width: min(640px, calc(100vw - 32px)); padding: 10px 16px; border-radius: 20px; background: #21242c; color: #fff; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; box-shadow: 0 2px 10px rgba(0, 0, 0, .22); }
+    [part]:hover { background: #3b3f4a; }
+    svg { flex: none; width: 16px; height: 16px; }
+    :not(.idle) > svg, .idle i { display: none; }
     i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #9aa0ad; }
     .recording i { background: #ff5a5f; animation: beat 1s infinite alternate; }
     .working i { background: #a9c7ff; animation: beat .5s infinite alternate; }
@@ -40,18 +43,32 @@
     @keyframes beat { to { opacity: .3; } }
     button { pointer-events: auto; font: inherit; font-weight: 600; padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: #a9c7ff; cursor: pointer; }
     button[hidden] { display: none; }
-  </style><div role="status"><i></i><span></span><button type="button">Retry</button></div>`;
+  </style><div part="talk" role="button" aria-label="Hold to talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg><i></i><span role="status"></span><button type="button">Retry</button></div>`;
+  const talk = root.querySelector("div");
   const retryButton = root.querySelector("button");
   let hideTimer = 0, retry = null;
   function show(kind, text, again = null) {
     clearTimeout(hideTimer);
-    root.querySelector("div").className = kind;
+    talk.className = kind;
     root.querySelector("span").textContent = text;
     retry = again;
     retryButton.hidden = !again;
     if (!host.isConnected) document.documentElement.append(host);
-    if (kind === "note" || kind === "unsure") hideTimer = setTimeout(() => host.remove(), again ? 10e3 : 5e3);
+    if (kind === "note" || kind === "unsure") hideTimer = setTimeout(idle, again ? 10e3 : 5e3);
   }
+  // Nothing under way: the button, while a question shows.
+  function idle() {
+    show("idle", "Hold to talk");
+    if (!question()) host.remove();
+  }
+  let queued = false;
+  function look() {
+    queued = false;
+    if (kaLifetime.aborted) return;
+    if (!host.isConnected || talk.className === "idle") idle();
+  }
+  kaObserve(() => { if (!queued) { queued = true; setTimeout(look, 100); } });
+  look();
   retryButton.addEventListener("click", () => retry?.());
 
   // ---- the microphone ----
@@ -110,11 +127,11 @@
     };
   }
 
-  // The take under way: { ended, into, asked, sound }. sound: what record()
+  // The take under way: { id, ended, into, asked, sound }. sound: what record()
   // returned, once the microphone is open.
   let take = null;
   async function start() {
-    const mine = take = { ended: false, into: destination(), asked: questionId(), sound: null, timer: 0 };
+    const mine = take = { id: `${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}-${crypto.randomUUID().slice(0, 4)}`, ended: false, into: destination(), asked: questionId(), sound: null, timer: 0 };
     chrome.runtime.sendMessage({ type: "dictate:typesetter" }).catch(() => {}); // ready by the time it's needed
     try {
       const from = await openMic();
@@ -168,10 +185,10 @@
     const { into, asked } = mine;
     const still = () => { if (kaLifetime.aborted || questionId() !== asked) throw nothing("The question changed, so nothing was written."); };
     try {
-      const transcript = (await early)?.text;
+      const before = await early;
       still();
       const lines = into ? [] : linesNow();
-      const said = await chrome.runtime.sendMessage({ type: "dictate", ...(transcript ? { transcript } : { audio }), lines: lines.map((l) => l.latex), context: question()?.innerText.slice(0, 4000) ?? "" });
+      const said = await chrome.runtime.sendMessage({ type: "dictate", id: mine.id, into: into ? "field" : "scratchpad", audio, early: before?.text ? before : null, lines: lines.map((l) => l.latex), context: question()?.innerText.slice(0, 4000) ?? "" });
       if (said.error) throw said.error === "no words" ? nothing("Didn’t catch any words. Nothing changed.") : new Error(said.error);
       still();
       const plan = KaDictate.plan(said.ops, lines, (l) => l.el.isConnected);
@@ -275,7 +292,7 @@
     };
     const svg = group.ownerSVGElement.getBoundingClientRect(), text = question().getBoundingClientRect();
     const parts = [...question().querySelectorAll("p, li, table, img, svg, input, .mq-editable-field, .perseus-widget-container")];
-    const taken = [...(parts.length ? parts : [question()]), ...document.querySelectorAll('[role="toolbar"], [role="radiogroup"]')].filter(visible).map((el) => local(el.getBoundingClientRect()));
+    const taken = [...(parts.length ? parts : [question()]), ...document.querySelectorAll('[role="toolbar"], [role="radiogroup"], [data-ka-dictate]')].filter(visible).map((el) => local(el.getBoundingClientRect()));
     const drawn = [...group.children].filter((el) => !except.includes(el)).map((el) => el.getBBox());
     return {
       below: { x: local(text).x, y: local(text).y + local(text).height + 14 },
@@ -309,6 +326,23 @@
     }
   }
 
+  // ---- the button: hold it, or tap it to start and again to end ----
+  let held = null; // { id, at } while it's pressed
+  talk.addEventListener("mousedown", (e) => e.preventDefault()); // the answer field keeps the focus
+  talk.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target === retryButton || held || space) return;
+    if (take) return void stop();
+    talk.setPointerCapture(e.pointerId);
+    held = { id: e.pointerId, at: e.timeStamp };
+    start();
+  });
+  for (const t of ["pointerup", "pointercancel"]) talk.addEventListener(t, (e) => {
+    if (held?.id !== e.pointerId) return;
+    const tapped = e.timeStamp - held.at < HOLD_MS;
+    held = null;
+    if (!tapped) stop();
+  });
+
   // ---- Space and the express key ----
   // Space keeps its own job in notes and other text, on a button reached with
   // the keyboard, in menus and dialogs, and outside the exercise.
@@ -340,7 +374,7 @@
     space = null;
     clearTimeout(timer);
     if (e.timeStamp - at >= HOLD_MS) return void stop();
-    if (take) { end().sound?.drop(); host.remove(); }
+    if (take) { end().sound?.drop(); idle(); }
     if (field?.matches("input")) document.execCommand("insertText", false, " ");
   }
   window.addEventListener("keydown", onDown, { capture: true, signal: kaLifetime });
