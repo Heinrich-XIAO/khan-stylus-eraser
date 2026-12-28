@@ -43,7 +43,7 @@ async function openHistory(h) {
 run("the history shows what was drawn below the question", {}, async (h) => {
   await h.page.evaluate(() => {
     const ex = document.querySelector("#ex");
-    ex.parentElement.style.height = "560px";
+    ex.parentElement.style.height = "620px"; // the buttons at the bottom of the window, as on the real page
     ex.style.height = "100%";
   });
   await togglePad(h);

@@ -11,7 +11,7 @@
   host.setAttribute("data-ka-tabs", "");
   const root = host.attachShadow({ mode: "open" });
   root.innerHTML = `<style>
-    :host { all: initial; position: fixed; left: 16px; bottom: 80px; z-index: 2147483645; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; }
+    :host { all: initial; position: fixed; left: 16px; bottom: 136px; z-index: 2147483645; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; }
     div { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; max-width: min(640px, calc(100vw - 32px)); padding: 8px 8px 8px 16px; border-radius: 12px;
       background: #21242c; color: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .22); }
     button { font: 600 14px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 10px; border: 0; border-radius: 8px; background: none; color: #a9c7ff; cursor: pointer; }

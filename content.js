@@ -509,7 +509,7 @@ function kaPressPen(group) {
     // A number line puts its dot wherever it is pressed.
     '.perseus-widget-interactive-number-line .graphie, ' +
     // The problem feed's bar and buttons (feed.js), the notice of tabs.js, and dictate.js's Retry.
-    '[data-ka-feed], [data-ka-tabs], [data-ka-dictate]';
+    '[data-ka-feed], [data-ka-tabs], [data-ka-dictate], [data-ka-pomodoro]';
 
   // Graph points, number lines, bars and sorting cards are bare elements with
   // no role: their cursor tells that they can be dragged or clicked, or that a

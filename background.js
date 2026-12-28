@@ -24,7 +24,7 @@ connect();
 
 // Question history: sessions (one practice run of an exercise) and the
 // problems in them, recorded by recorder.js, shown by viewer.html.
-importScripts("history-db.js", "takes-db.js", "sheet.js");
+importScripts("history-db.js", "takes-db.js", "sheet.js", "pomodoro-core.js");
 
 const openViewer = (query = "") => chrome.tabs.create({ url: chrome.runtime.getURL(`viewer.html${query}`) });
 
@@ -124,6 +124,28 @@ async function goToTab(id) {
   const { windowId } = await chrome.tabs.update(id, { active: true });
   await chrome.windows.update(windowId, { focused: true });
 }
+
+// The pomodoro timer (pomodoro.js) rings when a block runs out. The alarm is
+// here because the browser slows down the timers of tabs in the background,
+// where Khan Academy is during a break.
+const POMODORO = "pomodoro";
+async function setPomodoroAlarm() {
+  const { pomodoro: timer = null } = await chrome.storage.local.get("pomodoro");
+  if (KaPomodoro.view(timer, Date.now()).status === "running") await chrome.alarms.create(POMODORO, { when: timer.endsAt });
+  else await chrome.alarms.clear(POMODORO);
+}
+chrome.storage.onChanged.addListener((changes, area) => { if (area === "local" && changes.pomodoro) setPomodoroAlarm(); });
+// One tab rings: the last used that may make a sound.
+async function ringPomodoro() {
+  const { pomodoro: timer } = await chrome.storage.local.get("pomodoro");
+  if (!timer) return;
+  const tabs = await chrome.tabs.query({ url: "*://*.khanacademy.org/*" });
+  for (const { id } of tabs.sort((a, b) => b.lastAccessed - a.lastAccessed)) {
+    if (await chrome.tabs.sendMessage(id, { type: "pomodoro:ring", kind: timer.kind }, { frameId: 0 }).catch(() => false)) return;
+  }
+}
+chrome.alarms.onAlarm.addListener(({ name }) => { if (name === POMODORO) ringPomodoro(); });
+setPomodoroAlarm(); // alarms can be lost when the browser or the extension restarts
 
 // Dictation (dictate.js): MathTex's server makes LaTeX of a take. It answers in
 // lines of JSON, the last of which has the result.
@@ -237,11 +259,14 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   const groups = chrome.runtime.getManifest().content_scripts;
   await Promise.all((await chrome.tabs.query({ url: [...new Set(groups.flatMap((c) => c.matches))] })).map(async (tab) => {
     // A page loaded since the reload has the new copy already.
-    const [has] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => typeof kaLifetime !== "undefined" }).catch(() => []);
-    if (!has || has.result) return;
+    const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => typeof kaLifetime !== "undefined" }).catch(() => []);
+    const top = frames.find((f) => f.frameId === 0);
+    if (!top || top.result) return;
     // In manifest order: recorder.js and progress.js use what content.js sets up.
     for (const { js, all_frames, world = "ISOLATED" } of groups) {
-      await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: !!all_frames }, world, files: js }).catch(() => {});
+      // By document: a page loaded in the meantime has its own copy.
+      const documentIds = (all_frames ? frames : [top]).map((f) => f.documentId);
+      await chrome.scripting.executeScript({ target: { tabId: tab.id, documentIds }, world, files: js }).catch(() => {});
     }
   }));
 });
