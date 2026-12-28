@@ -23,8 +23,9 @@ run("the feed's clock counts a 20 s pause and nothing of a 60 s one", {
   await h.page.click("#answer");
   await wait(h, 60);
   await h.page.click("#answer");
-  await wait(h, 16); // saved every 15 s
+  await wait(h, 16);
   await h.page.click("#answer");
+  await wait(h, 16); // saved every 15 s, which may just have been
   near(await until(async () => { const ms = (await h.storage("session")).activeMs; return ms > 30e3 && ms / 1000; }, 5000, "the time saved"), 36, "active");
 });
 
