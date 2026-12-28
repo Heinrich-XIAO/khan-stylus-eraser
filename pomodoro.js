@@ -9,9 +9,10 @@ const kaPomodoroPage = (() => {
   const host = document.createElement("div");
   host.setAttribute("data-ka-pomodoro", "");
   const root = host.attachShadow({ mode: "open" });
-  // Above the feed's sheet while that's up (feed.js sets its height).
+  // Above the scratchpad's tools, which reach up to 150 px, and above the feed's
+  // sheet while that's up (feed.js sets its height).
   root.innerHTML = `<style>
-    :host { all: initial; position: fixed; left: 16px; bottom: max(80px, calc(var(--ka-feed-sheet, 0px) + 16px)); z-index: 2147483646; user-select: none; }
+    :host { all: initial; position: fixed; left: 16px; bottom: max(160px, calc(var(--ka-feed-sheet, 0px) + 16px)); z-index: 2147483646; user-select: none; }
     div { display: flex; align-items: center; padding: 3px; border-radius: 20px; background: #21242c; color: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .22); }
     div.break { background: #1f7a3d; }
     div.over { background: #8a5200; }
