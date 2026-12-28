@@ -360,14 +360,20 @@ function kaPressPen(group) {
 // Right click / barrel button / eraser end of a stylus on the Khan Academy
 // scratchpad: switch to the eraser tool, replay the stroke as a normal left
 // button stroke, then switch back to the previous tool when the pen lifts.
+// Two quick taps are Undo.
 (() => {
   const RIGHT = 2, ERASER_END = 5;
   const BUTTONS_RIGHT = 2, BUTTONS_ERASER_END = 32;
+  const TAP_MS = 300, TAP_PX = 8;          // a tap is shorter than this, and moves less
+  const DOUBLE_MS = 400, DOUBLE_PX = 24;   // the second one follows this soon, this close
   const debug = () => localStorage.getItem("kaStylusEraserDebug") === "1";
   const log = (...a) => debug() && console.log("[ka-stylus-eraser]", ...a);
 
   const synthetic = new WeakSet();
-  let session = null; // { pointerId, prevTool, ready, queue }
+  // held: a second press, which is Undo if it stays a tap and erases if it moves.
+  let session = null; // { pointerId, prevTool, ready, queue, ended, held }
+  let down = null;    // the press under way, { x, y, at, moved, count }: how many shapes there were before it
+  let tap = null;     // the last press, if it was a tap: down, with its end as at
   let lastEnd = 0;
 
   const label = (el) =>
@@ -437,12 +443,12 @@ function kaPressPen(group) {
     if (session.ready) replay(e); else session.queue.push(e);
   }
 
-  function start(e) {
+  function start(events) {
     const eraser = findEraser();
-    if (!eraser) return log("no eraser button found");
-    swallow(e);
+    if (!eraser) { session = null; return log("no eraser button found"); }
+    swallow(events.at(-1));
     const alreadyErasing = isActive(eraser);
-    session = { pointerId: e.pointerId, prevTool: alreadyErasing ? null : currentTool(eraser), ready: false, queue: [e], ended: false };
+    session = { pointerId: events[0].pointerId, prevTool: alreadyErasing ? null : currentTool(eraser), ready: false, queue: events, ended: false };
     log("start", { alreadyErasing, prevTool: session.prevTool });
     const s = session;
     if (!alreadyErasing) eraser.click();
@@ -461,15 +467,45 @@ function kaPressPen(group) {
     log("end, restored", s.prevTool);
   }
 
+  const findUndo = () => document.querySelector('[aria-keyshortcuts$="+Z"]');
+  // By number: an eraser that hits nothing still puts copies in the strokes' place. Its own box is a rect.
+  const shapeCount = () => document.querySelectorAll("#drawing-area-shapes-group > :not(rect)").length;
+  // If the first tap hit something, that was a step of its own: take it back too.
+  function undo() {
+    const erased = shapeCount() < tap.count, button = findUndo();
+    log("undo", { erased });
+    button?.click();
+    if (erased) button?.click();
+    tap = null;
+    session = null;
+    lastEnd = performance.now();
+  }
+
   function onPointer(e) {
     if (synthetic.has(e)) return;
+    const now = performance.now();
     if (e.type === "pointerdown") {
-      if (!session && isEraseDown(e) && onDrawingSurface(e.target)) start(e);
+      if (session) return;
+      if (!isEraseDown(e) || !onDrawingSurface(e.target)) { tap = null; return; }
+      const second = tap && now - tap.at < DOUBLE_MS && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < DOUBLE_PX && findUndo();
+      down = { x: e.clientX, y: e.clientY, at: now, moved: false, count: shapeCount() };
+      if (!second) { tap = null; return start([e]); }
+      swallow(e);
+      session = { pointerId: e.pointerId, ready: false, queue: [e], ended: false, held: true };
       return;
     }
     if (!session || e.pointerId !== session.pointerId) return;
-    forward(e);
+    down.moved ||= Math.hypot(e.clientX - down.x, e.clientY - down.y) > TAP_PX;
+    const isTap = e.type === "pointerup" && !down.moved && now - down.at < TAP_MS;
+    if (session.held) {
+      if (isTap) { swallow(e); return undo(); }
+      if (e.type === "pointermove" && !down.moved) return forward(e);
+      tap = null;
+      start([...session.queue, e]);
+    } else forward(e);
     if (e.type === "pointerup" || e.type === "pointercancel") {
+      if (isTap) tap = { ...down, at: now };
+      if (!session) return;
       session.ended = true;
       if (session.ready) finish(session);
     }

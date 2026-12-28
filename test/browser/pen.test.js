@@ -108,3 +108,23 @@ run("a tap on a button while the scratchpad opens still works", { cfg: { openMs:
   assert.ok((await h.log()).includes("hint"));
   assert.equal((await h.strokes()).length, 1);
 });
+
+// Two strokes on the open scratchpad, then right presses; which strokes are left, by where they begin.
+async function afterRight(h, ...presses) {
+  await h.page.click('[data-testid="toggle-drawing-area"]');
+  await sleep(200);
+  await stroke(h, 200, 150);
+  await stroke(h, 200, 250);
+  for (const [x, y, forces, restMs = 120] of presses) { await stroke(h, x, y, forces, { button: "right" }); await sleep(restMs); }
+  await sleep(300);
+  assert.equal(await h.page.getAttribute('[aria-label="Pen Tool"]', "aria-checked"), "true", "the pen is back");
+  return h.page.evaluate(() => [...document.querySelectorAll("#drawing-area-shapes-group > path")].map((p) => p.getAttribute("d").match(/^M(\d+ \d+)/)[1]));
+}
+for (const [what, presses, left] of [
+  ["a double right click undoes the last stroke", [[500, 350, []], [500, 350, []]], ["200 150"]],
+  ["on a stroke too, which it leaves alone", [[210, 150, []], [212, 151, []]], ["200 150"]],
+  ["two double right clicks undo two strokes", [[500, 350, []], [500, 350, []], [500, 350, []], [500, 350, []]], []],
+  ["a right tap and then a right drag erases", [[180, 350, []], [180, 250, [1, 1, 1]]], ["200 150"]],
+  ["a right tap and then a right drag from the same place erases", [[165, 250, []], [165, 250, [1, 1, 1]]], ["200 150"]],
+  ["two slow right clicks aren't a double click", [[500, 350, [], 600], [500, 350, []]], ["200 150", "200 250"]],
+]) run(`right button: ${what}`, { cfg: { undo: true } }, async (h) => assert.deepEqual(await afterRight(h, ...presses), left));

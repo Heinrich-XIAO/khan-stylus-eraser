@@ -17,7 +17,7 @@ if (typeof window !== "undefined") (() => {
     // hints: the height the solution adds under the question; the scratchpad then moves the drawing by half of what
     // its box grew. postMs: how long Check is a spinner, without its test id, while the answer is sent.
     // nextGapMs: how long the next question takes to load after Next has emptied the scratchpad.
-    // undo: the Undo button; the drawing is copied at each press of the pen, and Undo puts the last copy back.
+    // undo: the Undo button; the drawing is copied at each press of the pen and each erasing that hits something, and Undo puts the last copy back. An erasing that hits nothing puts its own copy back.
     // wording: the same words for every question, and Next comes with the solution.
     undo: false, loadDots: false, wording: "", hints: 0, postMs: 0, nextGapMs: 0 }, window.CFG);
   const F = window.__fixture = { log: [], strokes: [], loadedAt: Date.now() };
@@ -35,10 +35,10 @@ if (typeof window !== "undefined") (() => {
       <button role="radio" aria-label="${T.pen}" aria-checked="true">P</button>${CFG.text ? `<button role="radio" aria-label="${T.text}" aria-checked="false">T</button>` : ""}<button role="radio" aria-label="${T.eraser}" aria-checked="false">E</button></div>
     <svg width="100%" height="100%" style="display:block"><g id="drawing-area-shapes-group"></g></svg>`;
   const svg = area.querySelector("svg"), group = area.querySelector("g");
-  let live = null, erasing = false;
+  let live = null, erasing = false, uncut = null;
   const states = [];
   if (CFG.undo) {
-    area.querySelector("[role=radiogroup]").insertAdjacentHTML("afterend", `<button aria-label="Undo" style="position:absolute;right:0;top:40px;z-index:2">U</button>`);
+    area.querySelector("[role=radiogroup]").insertAdjacentHTML("afterend", `<button aria-label="Undo" aria-keyshortcuts="Meta+Z" style="position:absolute;right:0;top:40px;z-index:2">U</button>`);
     area.querySelector("[aria-label=Undo]").onclick = () => { if (states.length) group.replaceChildren(...states.pop().children); };
   }
   const isErasing = () => area.querySelector(`[aria-label="${T.eraser}"]`)?.getAttribute("aria-checked") === "true";
@@ -65,7 +65,7 @@ if (typeof window !== "undefined") (() => {
       group.insertAdjacentHTML("beforeend", `<foreignObject width="200" height="100" x="${e.clientX - r.left}" y="${e.clientY - r.top}"><div><textarea placeholder="Add text here"></textarea></div></foreignObject>`);
       return;
     }
-    if (isErasing()) { erasing = true; eraseAt(e); return; }
+    if (isErasing()) { erasing = true; uncut = group.cloneNode(true); eraseAt(e); return; }
     states.push(group.cloneNode(true));
     live = { points: [at(e)], el: document.createElementNS("http://www.w3.org/2000/svg", "path") };
     F.strokes.push(live.points);
@@ -74,7 +74,7 @@ if (typeof window !== "undefined") (() => {
   });
   const draw = () => live.el.setAttribute("d", "M" + live.points.map((p) => p.join(" ")).join("L"));
   addEventListener("pointermove", (e) => { if (erasing) eraseAt(e); else if (live) { live.points.push(at(e)); draw(); } });
-  addEventListener("pointerup", (e) => { if (erasing) { eraseAt(e); erasing = false; } else if (live) { live.points.push(at(e)); draw(); live = null; } });
+  addEventListener("pointerup", (e) => { if (erasing) { eraseAt(e); erasing = false; if (group.children.length < uncut.children.length) states.push(uncut); else if (CFG.undo) group.replaceChildren(...uncut.children); } else if (live) { live.points.push(at(e)); draw(); live = null; } });
   let homeLeft = null;
   const shift = () => (CFG.real && homeLeft !== null && $(".perseus-renderer") ? $(".perseus-renderer").getBoundingClientRect().left - homeLeft : 0);
   const moved = [0, 0];
