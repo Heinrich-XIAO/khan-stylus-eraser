@@ -127,4 +127,4 @@ async function until(test, ms = 5000, what = "condition") {
 let skip = false;
 try { playwright(); if (!chrome()) skip = "no Chromium found: set CHROME"; } catch (e) { skip = e.message; }
 
-module.exports = { skip, launch, sleep, until, skill, course, COURSE, ROOT };
+module.exports = { skip, playwright, chrome, launch, sleep, until, skill, course, COURSE, ROOT };
