@@ -46,6 +46,91 @@ function kaSample(sample, Type, type, changes) {
   }, { capture: true, signal: kaLifetime });
 })();
 
+// The open scratchpad lies over the exercise's "Show Calculator", "Show table"
+// and the like: a tap on one goes through to it, and a line across it is still
+// a line. "Hide ..." stays under the scratchpad.
+(() => {
+  const TAP_PX = 8, THROUGH = "ka-stylus-through";
+  const PAD = '[data-testid="drawing-area"]';
+  const OWN = 'button, [role="button"], [role="radio"], input, textarea, foreignObject'; // the scratchpad's own controls and notes
+  const html = document.documentElement;
+  const style = document.createElement("style");
+  style.textContent = `html.${THROUGH} ${PAD}, html.${THROUGH} ${PAD} * { cursor: pointer !important; }`;
+
+  const passed = new WeakSet();
+  let press = null;   // { button, events, drawing }: from pointerdown to pointerup
+  let tappedAt = -Infinity;
+
+  function showButton(e) {
+    const pad = e.target instanceof Element && !e.target.closest(OWN) && e.target.closest(PAD);
+    if (!pad) return null;
+    const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !pad.contains(el));
+    const button = under?.closest('button, [role="button"]');
+    return button && /^\s*show\s/i.test(button.textContent) && !button.disabled && button.getAttribute("aria-disabled") !== "true" ? button : null;
+  }
+
+  // Cancelling the pointerdown cancels its mouse events: send those too.
+  function pass(e) {
+    const mouse = { pointerdown: "mousedown", pointermove: "mousemove", pointerup: "mouseup" }[e.type];
+    for (const [Type, type] of [[PointerEvent, e.type], ...(mouse ? [[MouseEvent, mouse]] : [])]) {
+      const c = kaSample(e, Type, type);
+      passed.add(c);
+      e.target.dispatchEvent(c);
+    }
+  }
+
+  const real = (e) => (e.isTrusted || kaSamples.has(e)) && !passed.has(e);
+  function swallow(e) { e.preventDefault(); e.stopImmediatePropagation(); }
+
+  function hover(e) {
+    const on = !e.buttons && !!showButton(e);
+    if (on && !style.isConnected) (document.head || html).append(style);
+    if (html.classList.contains(THROUGH) !== on) html.classList.toggle(THROUGH, on);
+  }
+
+  function onPointer(e) {
+    if (!real(e)) return;
+    if (!press) {
+      if (e.type === "pointermove") hover(e);
+      const button = e.type === "pointerdown" && e.button === 0 && e.isPrimary && showButton(e);
+      if (!button) return;
+      swallow(e);
+      press = { button, events: [e], drawing: false };
+      return;
+    }
+    const first = press.events[0];
+    if (e.pointerId !== first.pointerId) return;
+    swallow(e);
+    if (press.drawing) pass(e);
+    else {
+      press.events.push(e);
+      if (Math.hypot(e.clientX - first.clientX, e.clientY - first.clientY) > TAP_PX) {
+        press.drawing = true;
+        html.classList.remove(THROUGH);
+        press.events.forEach(pass);
+      }
+    }
+    if (e.type !== "pointerup" && e.type !== "pointercancel") return;
+    const { button, drawing } = press;
+    press = null;
+    if (drawing || e.type === "pointercancel") return;
+    html.classList.remove(THROUGH);
+    tappedAt = performance.now();
+    button.click();
+  }
+
+  function onMouse(e) {
+    if (!real(e)) return;
+    if (press) swallow(e);
+    else if (e.type === "click" && performance.now() - tappedAt < 300) { tappedAt = -Infinity; swallow(e); }
+  }
+
+  const opts = { capture: true, passive: false, signal: kaLifetime };
+  for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(t, onPointer, opts);
+  for (const t of ["mousedown", "mousemove", "mouseup", "click"]) window.addEventListener(t, onMouse, opts);
+  kaLifetime.addEventListener("abort", () => { html.classList.remove(THROUGH); style.remove(); });
+})();
+
 // Khan Academy copies the drawing for Undo at each press of its pen tool: press
 // it, and take the dot away again.
 function kaPressPen(group) {

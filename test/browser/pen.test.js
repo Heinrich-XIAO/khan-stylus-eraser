@@ -128,3 +128,34 @@ for (const [what, presses, left] of [
   ["a right tap and then a right drag from the same place erases", [[165, 250, []], [165, 250, [1, 1, 1]]], ["200 150"]],
   ["two slow right clicks aren't a double click", [[500, 350, [], 600], [500, 350, []]], ["200 150", "200 250"]],
 ]) run(`right button: ${what}`, { cfg: { undo: true } }, async (h) => assert.deepEqual(await afterRight(h, ...presses), left));
+
+// Khan Academy's exercise tools: one button, whose label changes.
+const TOOL = `<button id="tool" style="position:absolute;left:300px;top:200px;width:150px;height:40px"
+  onclick="window.__clicks=(window.__clicks||0)+1;this.textContent=this.textContent==='Show Calculator'?'Hide Calculator':'Show Calculator'">Show Calculator</button>`;
+for (const pointerType of ["pen", "mouse"]) run(`a ${pointerType} tap on "Show Calculator" goes through the open scratchpad, on "Hide Calculator" it doesn't`, { cfg: { question: TOOL } }, async (h) => {
+  await h.page.click('[data-testid="toggle-drawing-area"]');
+  await sleep(300);
+  const b = await h.page.locator("#tool").boundingBox(), x = b.x + 40, y = b.y + 20;
+  const state = async () => [await h.page.evaluate(() => window.__clicks ?? 0), await h.page.locator("#tool").textContent(), (await h.strokes()).length];
+  const cursor = () => h.page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="drawing-area"] svg')).cursor);
+  const hover = () => h.pen("mouseMoved", x, y, { pointerType, button: "none", buttons: 0, force: 0 });
+  await hover();
+  assert.equal(await cursor(), "pointer");
+  await stroke(h, x, y, [], { pointerType });
+  assert.deepEqual(await state(), [1, "Hide Calculator", 0]);
+  await hover();
+  assert.notEqual(await cursor(), "pointer");
+  await stroke(h, x, y, [], { pointerType });
+  assert.deepEqual(await state(), [1, "Hide Calculator", 1]);
+});
+
+run('a line from "Show Calculator" is drawn whole on the open scratchpad', { cfg: { question: TOOL } }, async (h) => {
+  await h.page.click('[data-testid="toggle-drawing-area"]');
+  await sleep(300);
+  const b = await h.page.locator("#tool").boundingBox(), x = b.x + 40, y = b.y + 20;
+  await stroke(h, x, y);
+  await sleep(100);
+  const [line, ...more] = await h.strokes();
+  assert.deepEqual([line[0], line.at(-1), more], [[x, y], [x + 40, y], []]);
+  assert.equal(await h.page.locator("#tool").textContent(), "Show Calculator");
+});

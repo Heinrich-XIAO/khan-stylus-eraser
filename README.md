@@ -10,6 +10,8 @@ To move part of your drawing, draw a loop around it and hold the pen still for h
 
 While you're answering practice questions, focus mode is on: the left content list closes, and the top bars, streak banner and exercise title hide. It never makes the browser fullscreen; do that yourself if you want it. Each question starts at its top, with room above it for the Mac menu bar and title bar that slide over a fullscreen page. While those bars are there, the whole page moves down by as much as they cover. It ends on the summary page. The tablet's second express key turns it off; a full-screen icon then appears at the bottom, left of Skip and Check, to turn it back on.
 
+While the scratchpad is open, a tap on a button such as **Show Calculator** goes through to it. A line drawn across the button is still a line, and **Hide Calculator** stays under the scratchpad.
+
 The tablet's **bottom express key** presses the exercise's confirm button (Check, Next question, Try again, ...), and so does **Enter** on the keyboard. The **top express key** opens or closes the scratchpad, and the **second express key** turns focus mode on or off. macOS ignores the tablet's four express keys, so a small native helper (`native/tablet_buttons.swift`) reads them over HID and passes each press to the extension through native messaging. The keys do nothing while another app is in front.
 
 ## Dictation
