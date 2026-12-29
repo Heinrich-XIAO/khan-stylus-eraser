@@ -287,6 +287,14 @@
   // Khan Academy keeps the drawing for Undo at a press of the pen, so its pen
   // has to be the tool for a moment.
   async function keepForUndo() {
+    const tool = kaPad.state()?.tool;
+    if (tool) {
+      const pick = (tool) => { kaPad.setTool(tool, { unseen: true }); return frames(); };
+      if (tool !== "pen") await pick("pen");
+      kaPressPen(shapes());
+      if (tool !== "pen") await pick(tool);
+      return;
+    }
     const tools = [...pad().querySelectorAll('[role="radio"]')];
     if (!tools.length) tools.push(...document.querySelectorAll('[role="toolbar"] [role="radio"]'));
     const now = tools.find((t) => t.getAttribute("aria-checked") === "true"), other = now && now !== tools[0] ? now : null;
@@ -329,7 +337,7 @@
     const news = [...replace].map(([line, latex]) => ({ line, latex, ...typeset(latex, width) })).concat(add.map((latex) => ({ latex, ...typeset(latex, width) })));
     await keepForUndo();
     still();
-    const color = [...document.querySelectorAll('input[type="color"]')].find((el) => el.closest('[role="toolbar"]') || pad().contains(el))?.value || "#21242c";
+    const color = kaPad.state()?.color || [...document.querySelectorAll('input[type="color"]')].find((el) => el.closest('[role="toolbar"]') || pad().contains(el))?.value || "#21242c";
     remove.forEach((l) => l.el.remove());
     for (const { line, latex, d, ink } of news) {
       const above = line?.el.getBBox() ?? linesNow().at(-1)?.el.getBBox();

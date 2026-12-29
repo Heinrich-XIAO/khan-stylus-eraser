@@ -19,7 +19,9 @@ if (typeof window !== "undefined") (() => {
     // nextGapMs: how long the next question takes to load after Next has emptied the scratchpad.
     // undo: the Undo button; the drawing is copied at each press of the pen and each erasing that hits something, and Undo puts the last copy back. An erasing that hits nothing puts its own copy back.
     // wording: the same words for every question, and Next comes with the solution.
-    undo: false, loadDots: false, wording: "", hints: 0, postMs: 0, nextGapMs: 0 }, window.CFG);
+    // menu: as on the real page, the tools and Undo are in a "Drawing controls" menu outside the scratchpad, on the page only
+    // while it's open. It opens with the scratchpad. The tool is React's: "react", or "changed" for a site without the names pad.js knows.
+    menu: "", undo: false, loadDots: false, wording: "", hints: 0, postMs: 0, nextGapMs: 0 }, window.CFG);
   const F = window.__fixture = { log: [], strokes: [], loadedAt: Date.now() };
   const app = document.getElementById("app");
   const $ = (s) => document.querySelector(s);
@@ -41,7 +43,8 @@ if (typeof window !== "undefined") (() => {
     area.querySelector("[role=radiogroup]").insertAdjacentHTML("afterend", `<button aria-label="Undo" aria-keyshortcuts="Meta+Z" style="position:absolute;right:0;top:40px;z-index:2">U</button>`);
     area.querySelector("[aria-label=Undo]").onclick = () => { if (states.length) group.replaceChildren(...states.pop().children); };
   }
-  const isErasing = () => area.querySelector(`[aria-label="${T.eraser}"]`)?.getAttribute("aria-checked") === "true";
+  const tool = { now: "pen" }; // with CFG.menu
+  const isErasing = () => CFG.menu ? tool.now === "eraser" : area.querySelector(`[aria-label="${T.eraser}"]`)?.getAttribute("aria-checked") === "true";
   function eraseAt(e) {
     const [x, y] = at(e);
     const hit = ([ax, ay], [bx, by]) => {
@@ -91,7 +94,37 @@ if (typeof window !== "undefined") (() => {
   }
   const at = (e) => { if (CFG.hints) { const r = svg.getBoundingClientRect(); return [e.clientX - r.left - moved[0], e.clientY - r.top - moved[1]]; } if (!CFG.real) return [e.clientX, e.clientY]; homeLeft ??= $(".perseus-renderer").getBoundingClientRect().left; const r = svg.getBoundingClientRect(); return [e.clientX - r.left - shift(), e.clientY - r.top]; };
   addEventListener("resize", () => { if (CFG.real) group.setAttribute("transform", `matrix(1,0,0,1,${shift()},0)`); });
-  const openPad = (on) => { area.style.display = on ? "block" : "none"; };
+  const openPad = (on) => { area.style.display = on ? "block" : "none"; if (CFG.menu) drawArrow(on); };
+  // The menu, and React's two copies of the fibers above the scratchpad: the element keeps pointing to the first ones.
+  const bar = area.querySelector("[role=radiogroup]"), undoButton = area.querySelector("[aria-label=Undo]");
+  const menuEl = document.createElement("div");
+  if (CFG.menu) {
+    menuEl.id = "tools"; menuEl.setAttribute("role", "dialog"); menuEl.style.cssText = "position:fixed;left:0;bottom:0;z-index:9";
+    menuEl.innerHTML = `<div role="toolbar"></div>`;
+    bar.style.position = "static"; menuEl.firstChild.append(bar); if (undoButton) menuEl.firstChild.append(undoButton);
+    const undo = () => { if (states.length) group.replaceChildren(...states.pop().children); };
+    const [now, set] = CFG.menu === "changed" ? ["t", "s"] : ["activeTool", "setTool"];
+    const value = () => ({ [now]: tool.now, [set]: pick, undo, color: "#0c7f99" });
+    const rootNode = {}, make = () => { const root = { stateNode: rootNode, memoizedProps: null, return: null }, provider = { memoizedProps: { value: value() }, return: root }; root.child = provider; provider.child = { memoizedProps: {}, return: provider }; return root; };
+    const first = make(); rootNode.current = first;
+    area.__reactFiber$fixture = first.child.child;
+    function pick(t) {
+      tool.now = t;
+      bar.querySelectorAll("[role=radio]").forEach((b) => b.setAttribute("aria-checked", String(b.getAttribute("aria-label") === T[t])));
+      const next = make();
+      for (let a = first, b = next; a; a = a.child, b = b.child) { a.alternate = b; b.alternate = a; }
+      rootNode.current = next;
+    }
+    bar.querySelectorAll("[role=radio]").forEach((b) => b.addEventListener("click", () => pick(["pen", "text", "eraser"].find((t) => T[t] === b.getAttribute("aria-label")))));
+  }
+  function drawArrow(on) {
+    $("#arrow")?.remove(); menuEl.remove();
+    if (!on) return;
+    $("[data-testid=toggle-drawing-area]").insertAdjacentHTML("afterend", `<button id="arrow" aria-label="Drawing controls" aria-haspopup="dialog" aria-controls="tools">v</button>`);
+    const show = (open) => { $("#arrow").setAttribute("aria-expanded", String(open)); if (open) { document.body.append(menuEl); bar.querySelector("button").focus(); } else { menuEl.remove(); $("#arrow").focus(); } };
+    $("#arrow").onclick = () => show(!menuEl.isConnected);
+    show(true);
+  }
 
   // ---- exercise ----
   let set = null, cameBack = false;

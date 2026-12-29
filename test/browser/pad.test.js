@@ -1,0 +1,82 @@
+// The scratchpad's tools without their buttons (pad.js), and the "Drawing controls" menu that stays closed (content.js).
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { skip, launch, sleep, until } = require("./harness.js");
+const EX = "https://www.khanacademy.org/math/c/u1/l/e/a";
+const run = (name, cfg, fn) => test(name, { timeout: 60000, skip }, async () => {
+  const h = await launch({ at: EX, cfg: { undo: true, menu: "react", ...cfg } });
+  try { await fn(h); } finally { await h.close(); }
+});
+
+async function stroke(h, x, y, dx, opts = {}) {
+  await h.pen("mousePressed", x, y, opts);
+  for (let i = 1; dx && i <= 4; i++) await h.pen("mouseMoved", x + dx * i / 4, y, opts);
+  await h.pen("mouseReleased", x + dx, y, opts);
+  await sleep(120);
+}
+const right = { button: "right" };
+const starts = (h) => h.page.evaluate(() =>
+  [...document.querySelectorAll("#drawing-area-shapes-group > path")].map((p) => p.getAttribute("d").match(/^M(\d+ \d+)/)[1]));
+const menu = (h) => h.page.locator('[role="toolbar"]').count();
+async function open(h) {
+  await h.page.click('[data-testid="toggle-drawing-area"]');
+  await sleep(250);
+}
+
+run("the menu doesn't open with the scratchpad, and the arrow opens it", {}, async (h) => {
+  for (let i = 0; i < 2; i++) {
+    await open(h);
+    assert.equal(await menu(h), 0);
+    assert.equal(await h.page.evaluate(() => document.activeElement.tagName), "BODY", "the arrow doesn't keep the focus");
+    await h.page.click("#arrow");
+    await stroke(h, 200, 150, 40);
+    assert.equal(await menu(h), 1, "opened by the user, it stays");
+    await open(h); // closes the scratchpad
+  }
+});
+
+run("with the menu closed, the side button erases, and then the pen is back", {}, async (h) => {
+  await open(h);
+  await stroke(h, 200, 150, 40);
+  await stroke(h, 200, 250, 40);
+  await stroke(h, 190, 150, 40, right);
+  assert.deepEqual(await starts(h), ["200 250"]);
+  await stroke(h, 200, 300, 40);
+  assert.deepEqual(await starts(h), ["200 250", "200 300"]);
+  await stroke(h, 190, 250, 40, right);
+  assert.deepEqual(await starts(h), ["200 300"], "a second time too");
+  assert.equal(await menu(h), 0);
+});
+
+run("with the menu closed, a double right click is Undo", {}, async (h) => {
+  await open(h);
+  await stroke(h, 200, 150, 40);
+  await stroke(h, 200, 250, 40);
+  await stroke(h, 500, 350, 0, right);
+  await stroke(h, 500, 350, 0, right);
+  await sleep(300);
+  assert.deepEqual(await starts(h), ["200 150"]);
+});
+
+run("a site pad.js doesn't know keeps its menu open, and its buttons are pressed", { menu: "changed" }, async (h) => {
+  await open(h);
+  assert.equal(await menu(h), 1);
+  await stroke(h, 200, 150, 40);
+  await stroke(h, 200, 250, 40);
+  await stroke(h, 190, 150, 40, right);
+  assert.deepEqual(await starts(h), ["200 250"]);
+  await stroke(h, 200, 300, 40);
+  assert.deepEqual(await starts(h), ["200 250", "200 300"]);
+});
+
+run("the question history knows the tool with the menu closed", {}, async (h) => {
+  await open(h);
+  await stroke(h, 200, 150, 40);
+  await stroke(h, 190, 150, 40, right);
+  await h.answer("7");
+  const tools = async () => (await h.worker()).evaluate(async () =>
+    (await Promise.all((await HistoryDB.sessions()).map((s) => HistoryDB.timelines(s.id)))).flat().flatMap((t) => t.events)
+      .filter((e) => e.type === "stroke" || e.type === "tool").map((e) => `${e.type} ${e.tool ?? e.name}`));
+  await until(async () => (await tools()).length >= 4, 10000, "the strokes").catch(() => {});
+  assert.deepEqual((await tools()).sort(), ["stroke Eraser Tool", "stroke Pen Tool", "tool Eraser Tool", "tool Pen Tool"]);
+});

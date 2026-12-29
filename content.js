@@ -143,6 +143,61 @@ function kaPressPen(group) {
   if (group.lastElementChild !== last) group.lastElementChild.remove();
 }
 
+// The open scratchpad's tool, color and Undo, from pad.js, which needs no
+// buttons. If it can't tell, state() is null and the buttons do the work: they
+// are on the page while the "Drawing controls" menu is open.
+// unseen: not something the user did, so recorder.js leaves it out.
+const kaPad = (() => {
+  const ASK = "ka-stylus-eraser:pad", ANSWER = "ka-stylus-eraser:pad-answer", PICKED = "ka-stylus-eraser:picked";
+  function ask(what) { // pad.js answers before dispatchEvent returns
+    let answer = null;
+    const hear = (e) => { answer = JSON.parse(e.detail); };
+    document.addEventListener(ANSWER, hear);
+    document.dispatchEvent(new CustomEvent(ASK, { detail: JSON.stringify(what) }));
+    document.removeEventListener(ANSWER, hear);
+    return answer;
+  }
+  const picked = (name) => document.dispatchEvent(new CustomEvent(PICKED, { detail: name }));
+  const undoButton = () => document.querySelector('[aria-keyshortcuts$="+Z"]');
+  return {
+    PICKED,
+    NAMES: { pen: "Pen Tool", text: "Text Tool", eraser: "Eraser Tool" },
+    state: () => ask({}),
+    setTool(tool, { unseen = false } = {}) {
+      if (ask({ tool }) && !unseen) picked(this.NAMES[tool]);
+    },
+    canUndo: () => !!(ask({}) || undoButton()),
+    undo({ unseen = false } = {}) {
+      if (ask({ undo: true })) { if (!unseen) picked("Undo"); return; }
+      const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+      if (unseen) kaUnseen.add(click);
+      undoButton()?.dispatchEvent(click);
+    },
+  };
+})();
+
+// Khan Academy opens the "Drawing controls" menu with the scratchpad, over the
+// drawing. Close it, once each time: the arrow beside the pen opens it. Not if
+// pad.js can't do without its buttons.
+(() => {
+  const closed = new WeakSet();
+  function closeMenu() {
+    const toggle = document.querySelector('[data-testid="toggle-drawing-area"]');
+    const arrow = toggle?.parentElement.parentElement?.querySelector('[aria-haspopup="dialog"][aria-expanded="true"]');
+    if (!arrow || closed.has(arrow)) return;
+    const menu = document.getElementById(arrow.getAttribute("aria-controls"));
+    if (!menu?.querySelector('[role="radio"]') || !kaPad.state()) return;
+    closed.add(arrow);
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    kaUnseen.add(click);
+    arrow.dispatchEvent(click);
+    // The closed menu hands the focus to the arrow, where Space would open it.
+    const blur = () => { if (document.activeElement === arrow) arrow.blur(); };
+    requestAnimationFrame(() => { blur(); requestAnimationFrame(blur); });
+  }
+  kaObserve(closeMenu);
+})();
+
 // Lasso: a loop drawn around part of the drawing, with the pen then held still,
 // selects every stroke and note it touches, to drag, resize or duplicate. A tap
 // outside ends it. The scratchpad keeps its drawing in the page itself (an SVG
@@ -323,12 +378,9 @@ function kaPressPen(group) {
     shapes().append(...copies);
     // A note takes typing and dragging through handlers that Undo sets on the
     // notes it puts back: have it put back the drawing as it is now.
-    const undo = copies.some(isNote) && document.querySelector('[aria-keyshortcuts$="+Z"]');
-    if (undo) {
+    if (copies.some(isNote) && kaPad.canUndo()) {
       kaPressPen(shapes());
-      const click = new MouseEvent("click", { bubbles: true, cancelable: true });
-      kaUnseen.add(click);
-      undo.dispatchEvent(click);
+      kaPad.undo({ unseen: true });
       copies = [...shapes().children].slice(-copies.length);
     }
     select(copies);
@@ -456,7 +508,7 @@ function kaPressPen(group) {
 
   const synthetic = new WeakSet();
   // held: a second press, which is Undo if it stays a tap and erases if it moves.
-  let session = null; // { pointerId, prevTool, ready, queue, ended, held }
+  let session = null; // { pointerId, restore, ready, queue, ended, held }
   let down = null;    // the press under way, { x, y, at, moved, count }: how many shapes there were before it
   let tap = null;     // the last press, if it was a tap: down, with its end as at
   let lastEnd = 0;
@@ -528,15 +580,31 @@ function kaPressPen(group) {
     if (session.ready) replay(e); else session.queue.push(e);
   }
 
-  function start(events) {
+  // Pick the eraser. Returns what picks the tool from before again, null if it
+  // was the eraser, or undefined if there is no eraser to be found.
+  function pickEraser() {
+    const pad = kaPad.state();
+    if (pad) {
+      if (pad.tool === "eraser") return null;
+      kaPad.setTool("eraser");
+      return () => kaPad.setTool(pad.tool);
+    }
     const eraser = findEraser();
-    if (!eraser) { session = null; return log("no eraser button found"); }
+    if (!eraser) return undefined;
+    if (isActive(eraser)) return null;
+    const before = currentTool(eraser);
+    eraser.click();
+    return () => before?.click();
+  }
+
+  function start(events) {
+    const restore = pickEraser();
+    if (restore === undefined) { session = null; return log("no eraser found"); }
     swallow(events.at(-1));
-    const alreadyErasing = isActive(eraser);
-    session = { pointerId: events[0].pointerId, prevTool: alreadyErasing ? null : currentTool(eraser), ready: false, queue: events, ended: false };
-    log("start", { alreadyErasing, prevTool: session.prevTool });
+    const alreadyErasing = !restore;
+    session = { pointerId: events[0].pointerId, restore, ready: false, queue: events, ended: false };
+    log("start", { alreadyErasing });
     const s = session;
-    if (!alreadyErasing) eraser.click();
     // Let the app re-render with the eraser selected before replaying the stroke.
     (alreadyErasing ? Promise.resolve() : nextFrame()).then(() => {
       s.ready = true;
@@ -548,19 +616,18 @@ function kaPressPen(group) {
   function finish(s) {
     lastEnd = performance.now();
     if (session === s) session = null;
-    if (s.prevTool) setTimeout(() => s.prevTool.click(), 0);
-    log("end, restored", s.prevTool);
+    if (s.restore) setTimeout(s.restore, 0);
+    log("end");
   }
 
-  const findUndo = () => document.querySelector('[aria-keyshortcuts$="+Z"]');
   // By number: an eraser that hits nothing still puts copies in the strokes' place. Its own box is a rect.
   const shapeCount = () => document.querySelectorAll("#drawing-area-shapes-group > :not(rect)").length;
   // If the first tap hit something, that was a step of its own: take it back too.
   function undo() {
-    const erased = shapeCount() < tap.count, button = findUndo();
+    const erased = shapeCount() < tap.count;
     log("undo", { erased });
-    button?.click();
-    if (erased) button?.click();
+    kaPad.undo();
+    if (erased) kaPad.undo();
     tap = null;
     session = null;
     lastEnd = performance.now();
@@ -572,7 +639,7 @@ function kaPressPen(group) {
     if (e.type === "pointerdown") {
       if (session) return;
       if (!isEraseDown(e) || !onDrawingSurface(e.target)) { tap = null; return; }
-      const second = tap && now - tap.at < DOUBLE_MS && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < DOUBLE_PX && findUndo();
+      const second = tap && now - tap.at < DOUBLE_MS && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < DOUBLE_PX && kaPad.canUndo();
       down = { x: e.clientX, y: e.clientY, at: now, moved: false, count: shapeCount() };
       if (!second) { tap = null; return start([e]); }
       swallow(e);
@@ -606,7 +673,7 @@ function kaPressPen(group) {
 
   function onMenu(e) {
     if (session || performance.now() - lastEnd < 400 ||
-        (e.type === "contextmenu" && onDrawingSurface(e.target) && findEraser())) swallow(e);
+        (e.type === "contextmenu" && onDrawingSurface(e.target) && (kaPad.state() || findEraser()))) swallow(e);
   }
 
   const opts = { capture: true, passive: false, signal: kaLifetime };

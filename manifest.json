@@ -57,7 +57,8 @@
         "*://*.khanacademy.org/*"
       ],
       "js": [
-        "desmos.js"
+        "desmos.js",
+        "pad.js"
       ],
       "run_at": "document_idle",
       "world": "MAIN"

@@ -448,9 +448,14 @@
   }
   const isTool = (el) => tools().includes(el) || /\bTool$|^Undo$|^Drawing controls$/.test(el.getAttribute("aria-label") || "") || el.matches('input[type="color"]');
   const activeTool = () => {
+    const pad = kaPad.state();
+    if (pad) return kaPad.NAMES[pad.tool];
     const el = tools().find((el) => el.getAttribute("aria-checked") === "true");
     return el && toolName(el);
   };
+
+  // Picked by the stylus, without a click on the tool.
+  document.addEventListener(kaPad.PICKED, (e) => { emptying = null; track("tool", { name: e.detail }); }, { signal: kaLifetime });
 
   window.addEventListener("click", (e) => {
     // Desmos has buttons of its own, such as Help: desmos.js tells what they did.

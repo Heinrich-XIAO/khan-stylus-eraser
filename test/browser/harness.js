@@ -6,7 +6,7 @@
 //   KA_TMP           where the throwaway profiles go (default: the system temp folder)
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const ROOT = path.join(__dirname, "../..");
-const FILES = ["manifest.json", "background.js", "history-db.js", "takes-db.js", "ui.js", "content.js", "recorder.js", "progress.js", "work.js", "sheet.js", "pomodoro-core.js", "pomodoro.js", "feed-core.js", "feed.js", "tabs.js", "dictate-core.js", "dictate.js", "mathjax", "desmos.js",
+const FILES = ["manifest.json", "background.js", "history-db.js", "takes-db.js", "ui.js", "content.js", "recorder.js", "progress.js", "work.js", "sheet.js", "pomodoro-core.js", "pomodoro.js", "feed-core.js", "feed.js", "tabs.js", "dictate-core.js", "dictate.js", "mathjax", "desmos.js", "pad.js",
   "feed.html", "feed-page.js", "viewer.html", "viewer.js", "icons", "fonts"];
 
 function playwright() {
