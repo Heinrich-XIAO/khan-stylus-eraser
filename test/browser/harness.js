@@ -79,7 +79,7 @@ async function launch({ cfg = {}, storage = {}, at = "https://www.khanacademy.or
   const cdp = await context.newCDPSession(page);
   const h = {
     context, page, cdp, ext, worker, state,
-    feed: (sel) => page.locator(`:is([data-ka-feed], [data-ka-feed-launch]) ${sel}`),
+    feed: (sel) => page.locator(`:is([data-ka-feed], [data-ka-strip], [data-ka-feed-launch]) ${sel}`),
     storage: async (k) => (await (await worker()).evaluate((k) => chrome.storage.local.get(k), k))[k],
     log: () => page.evaluate(() => window.__fixture.log),
     strokes: () => page.evaluate(() => window.__fixture.strokes.map((s) => s.map((p) => [...p]))),

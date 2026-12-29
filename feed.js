@@ -417,17 +417,10 @@
   const host = document.createElement("div");
   host.setAttribute("data-ka-feed", "");
   const root = host.attachShadow({ mode: "open" });
+  const TAG = ".tag { flex: none; padding: 2px 8px; border-radius: 4px; background: #edf3fe; color: #1b50b3; font-size: 12px; line-height: 16px; font-weight: 700; white-space: nowrap; }";
   root.innerHTML = `<style>${KaUI.css}
     :host { position: fixed; inset: 0; z-index: 1070; pointer-events: none; }
-    .strip { pointer-events: auto; position: absolute; left: 0; right: 0; height: 57px; background: #fff; border-bottom: 1px solid #dbdcdd; }
-    .strip .in { display: flex; align-items: center; gap: 16px; max-width: 1200px; height: 100%; margin: 0 auto; padding: 0 20px; }
-    .strip .title { flex: 0 1 auto; min-width: 0; margin: 0; font-size: 20px; line-height: 24px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .goal { flex: none; margin-left: auto; min-width: 224px; }
-    .goal .left { display: block; font-size: 14px; font-weight: 700; line-height: 20px; font-variant-numeric: tabular-nums; }
-    .track { position: relative; height: 6px; margin-top: 4px; border-radius: 10px; background: rgba(33, 36, 44, .08); }
-    .time { display: block; position: relative; height: 6px; border-radius: 10px; background: #9059ff; transition: width .4s; }
-    .time::after { content: ""; position: absolute; right: -5px; top: -4px; width: 10px; height: 10px; border: 2px solid #fff; border-radius: 50%; background: #9059ff; box-sizing: content-box; }
-    .tag { flex: none; padding: 2px 8px; border-radius: 4px; background: #edf3fe; color: #1b50b3; font-size: 12px; line-height: 16px; font-weight: 700; white-space: nowrap; }
+    ${TAG}
     .banner { position: absolute; right: 16px; width: max-content; max-width: min(640px, calc(100vw - 32px)); }
     .sheet { pointer-events: auto; position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #dbdcdd; box-shadow: 0 1px 4px rgba(0, 0, 0, .1); animation: up .18s ease-out; }
     .sheet .in { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; min-height: 65px; padding: 8px 16px; }
@@ -438,12 +431,42 @@
     .sheet .do { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 16px; margin-left: auto; }
     .sheet .do .primary { min-width: 130px; }
     @keyframes up { from { transform: translateY(100%); } }
-    @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } .time { transition: none; } }
-    @media (max-width: 900px) { .goal .track { display: none; } }
+    @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
   </style>
-  <div class="bar strip" hidden><div class="in"><span class="tag"></span><h2 class="title"></h2><div class="goal"><span class="left"></span><div class="track"><span class="time"></span></div></div><button class="swap small tertiary" type="button">Swap</button><button class="stop small secondary" type="button">Stop</button></div></div>
   <div class="note banner" role="status" hidden>${KaUI.icon("info")}<span></span></div>
   <section class="sheet" aria-label="Problem feed" hidden><div class="in"><div class="say"></div><div class="do"></div></div></section>`;
+
+  // A strip is a row of the page, in the place of Khan Academy's streak strip,
+  // so the page makes room for it and it can't cover anything. Both strips, the
+  // feed's bar and the launch buttons', are marked data-ka-strip, and <html> has
+  // the class while one is there: focus mode's room above the question depends
+  // on it (content.js), also in the history's copies of the page. The streak
+  // strip keeps its width while it's away: streakEnd measures it.
+  const STRIP = `flex: none; height: ${KaUI.STRIP_PX}px; background: #fff; border-bottom: 1px solid #dbdcdd;`;
+  const STRIP_ROW = "display: flex; align-items: center; gap: 16px; max-width: 1200px; height: 100%; margin: 0 auto; padding: 0 20px;";
+  const pageStyle = document.createElement("style");
+  pageStyle.textContent = `html.${KaUI.STRIP} section.stp-animated-banner { height: 0 !important; min-height: 0 !important; border: 0 !important; overflow: hidden !important; visibility: hidden !important; }`;
+  const markStrip = () => html.classList.toggle(KaUI.STRIP, !!document.querySelector("[data-ka-strip]"));
+
+  const barHost = document.createElement("div");
+  barHost.setAttribute("data-ka-strip", "");
+  const barRoot = barHost.attachShadow({ mode: "open" });
+  barRoot.innerHTML = `<style>${KaUI.css}
+    :host { display: block; flex: none; }
+    .bar { ${STRIP} }
+    .in { ${STRIP_ROW} }
+    .title { flex: 0 1 auto; min-width: 0; margin: 0; font-size: 20px; line-height: 24px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .goal { flex: none; margin-left: auto; min-width: 224px; }
+    .goal:has(.left:empty) { min-width: 0; } /* nothing to show: the title gets the room */
+    .goal .left { display: block; font-size: 14px; font-weight: 700; line-height: 20px; font-variant-numeric: tabular-nums; }
+    .track { position: relative; height: 6px; margin-top: 4px; border-radius: 10px; background: rgba(33, 36, 44, .08); }
+    .time { display: block; position: relative; height: 6px; border-radius: 10px; background: #9059ff; transition: width .4s; }
+    .time::after { content: ""; position: absolute; right: -5px; top: -4px; width: 10px; height: 10px; border: 2px solid #fff; border-radius: 50%; background: #9059ff; box-sizing: content-box; }
+    ${TAG}
+    @media (prefers-reduced-motion: reduce) { .time { transition: none; } }
+    @media (max-width: 900px) { .goal .track { display: none; } }
+  </style><div class="bar"><div class="in"><span class="tag"></span><h2 class="title"></h2><div class="goal"><span class="left"></span><div class="track"><span class="time"></span></div></div><button class="swap small tertiary" type="button">Swap</button><button class="stop small secondary" type="button">Stop</button></div></div>`;
+  const $bar = (sel) => barRoot.querySelector(sel);
 
   // The launch button has a host of its own, which goes where the page has
   // room for a button: see placeLaunch.
@@ -454,15 +477,15 @@
     :host { display: block; }
     :host([place="footer"]) { margin-right: 16px !important; } /* over the page's reset */
     :host([place="course"]) { margin-left: auto !important; }
-    :host([place="strip"]) { position: fixed; left: 0; right: 0; z-index: 1070; }
+    :host([place="strip"]) { flex: none; }
     :host([place="streak"]) { margin-left: 16px !important; }
     .launch { display: flex; align-items: center; gap: 8px; }
     .launch .icon { width: 16px; height: 16px; }
     :host([place="corner"]) { position: fixed; right: 16px; bottom: 24px; z-index: 1070; }
     .launches { display: flex; align-items: center; gap: 16px; }
     h2 { display: none; margin: 0 auto 0 0; font-size: 20px; line-height: 24px; font-weight: 700; white-space: nowrap; }
-    :host([place="strip"]) .back { height: 57px; background: #fff; border-bottom: 1px solid #dbdcdd; }
-    :host([place="strip"]) .launches { max-width: 1200px; height: 100%; margin: 0 auto; padding: 0 20px; }
+    :host([place="strip"]) .back { ${STRIP} }
+    :host([place="strip"]) .launches { ${STRIP_ROW} }
     :host([place="strip"]) h2 { display: block; }
   </style><div class="back"><div class="launches"><h2>Problem feed</h2><button class="launch" type="button"></button></div></div>`;
   const $launch = (sel) => launchRoot.querySelector(sel);
@@ -513,6 +536,7 @@
   function launchSlot(place) {
     if (place === "course") return [courseTitle().parentElement.parentElement, null];
     if (place === "streak") return [streakEnd(), null];
+    if (place === "strip") return stripSlot();
     if (place !== "footer") return [document.body, null];
     // Up to the row that spans the footer, to stand left of Let's go.
     const footer = letsGoButton().closest('[data-testid="content-library-footer"]');
@@ -524,44 +548,52 @@
     const [parent, next] = launchSlot(place);
     if (launchHost.parentElement !== parent || launchHost.getAttribute("place") !== place) {
       launchHost.setAttribute("place", place);
+      launchHost.toggleAttribute("data-ka-strip", place === "strip");
       parent.insertBefore(launchHost, next);
       // A long greeting gives way to the button instead of pushing it out.
       if (place === "streak") Object.assign(parent.previousElementSibling.style, { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
     }
-    launchHost.style.top = place === "strip" ? `${stripTop()}px` : "";
   }
 
-  // The strips lie over Khan Academy's streak strip, or while focus mode hides
-  // it, over the room focus mode leaves above the question.
-  function stripTop() {
-    const under = find("section.stp-animated-banner") ?? find("#content-library-content-panel");
-    return under ? Math.max(0, Math.round(under.getBoundingClientRect().top - host.getBoundingClientRect().top)) : 0;
+  // The column under Khan Academy's header: the streak strip, if the account
+  // has one, then all the rest of the page. A strip goes at its top.
+  function stripSlot() {
+    const column = document.querySelector("section.stp-animated-banner")?.parentElement ?? document.querySelector("#main-content > div")
+      ?? document.querySelector("#content-library-content-panel")?.parentElement ?? document.body;
+    return [column, column.firstChild];
+  }
+  function placeBar(show) {
+    if (!show) return barHost.remove();
+    const [column, first] = stripSlot();
+    if (barHost.parentElement !== column) column.insertBefore(barHost, first);
   }
 
   function render() {
     if (kaLifetime.aborted) return;
     if (!host.isConnected) document.body.append(host);
+    if (!pageStyle.isConnected) (document.head || html).append(pageStyle);
     host.toggleAttribute("data-moving", moving); // for content.js
     const { session } = state;
     const cur = session?.current;
     const bar = onCard() || (moving && cur);
-    $(".bar").hidden = !bar || !!sheet;
-    const top = stripTop();
-    $(".bar").style.top = `${top}px`;
-    $(".note").style.top = `${top + 73}px`;
+    placeBar(bar);
+    const top = stripSlot()[0].getBoundingClientRect().top - host.getBoundingClientRect().top;
+    $(".note").style.top = `${Math.max(0, Math.round(top)) + KaUI.STRIP_PX + 16}px`;
     if (bar) {
       const at = Core.progress(state, cur.course);
-      $(".bar .tag").textContent = TAGS[cur.reason];
-      $(".bar .title").textContent = cur.title;
-      $(".bar .left").textContent = moving ? "Loading…" : !at ? "" : at.target === null ? `Course mastery: ${at.pct}%` : at.met ? "100% of today done"
+      $bar(".tag").textContent = TAGS[cur.reason];
+      $bar(".title").textContent = cur.title;
+      $bar(".left").textContent = moving ? "Loading…" : !at ? "" : at.target === null ? `Course mastery: ${at.pct}%` : at.met ? "100% of today done"
         : `${at.today === null ? `Course mastery: ${at.pct}% → ${at.target}%` : `${at.today}% of today done`}, about ${Math.max(1, Math.ceil(at.leftMs / 60e3))} min of work left`;
-      $(".track").hidden = moving || !at;
-      $(".time").style.width = `${at?.today ?? at?.pct ?? 0}%`;
-      $(".swap").hidden = moving || !Core.canSwap(session);
+      $bar(".track").hidden = moving || !at;
+      $bar(".time").style.width = `${at?.today ?? at?.pct ?? 0}%`;
+      // The sheet has buttons of its own. The bar stays, so the page doesn't jump.
+      $bar(".stop").hidden = !!sheet;
+      $bar(".swap").hidden = !!sheet || moving || !Core.canSwap(session);
     }
     const place = launchPlace();
     const showLaunch = !sheet && !moving && !bar && !!place;
-    if (!showLaunch) return launchHost.remove();
+    if (!showLaunch) { launchHost.remove(); return markStrip(); }
     for (const b of launchRoot.querySelectorAll("button")) {
       b.disabled = busy;
       b.classList.toggle("small", place === "strip" || place === "streak");
@@ -576,6 +608,7 @@
       $launch(".launch").dataset.shows = `${place} ${words}`;
     }
     placeLaunch(place);
+    markStrip();
   }
 
   const list = (titles) => titles.length < 2 ? titles.join("") : `${titles.slice(0, -1).join(", ")} and ${titles.at(-1)}`;
@@ -678,8 +711,8 @@
   }
 
   $launch(".launch").addEventListener("click", start);
-  $(".stop").addEventListener("click", () => showSheet("end"));
-  $(".swap").addEventListener("click", () => { Core.swap(state.session); next(); });
+  $bar(".stop").addEventListener("click", () => showSheet("end"));
+  $bar(".swap").addEventListener("click", () => { Core.swap(state.session); next(); });
   // Holding Enter on the last Check must not run on through the sheet.
   host.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.repeat) e.preventDefault(); });
   // Typing in the feed isn't an answer, nor a page shortcut.
@@ -713,5 +746,5 @@
     if (location.hash === "#ka-feed") { history.replaceState(history.state, "", location.pathname + location.search); start(); }
   });
 
-  kaLifetime.addEventListener("abort", () => { clearInterval(timer); clearTimeout(noteTimer); html.style.removeProperty("--ka-feed-sheet"); host.remove(); launchHost.remove(); });
+  kaLifetime.addEventListener("abort", () => { clearInterval(timer); clearTimeout(noteTimer); html.style.removeProperty("--ka-feed-sheet"); host.remove(); barHost.remove(); launchHost.remove(); pageStyle.remove(); html.classList.remove(KaUI.STRIP); });
 })();

@@ -212,3 +212,40 @@ run("opening an exercise without answering doesn't hide the practice before it",
   await start(h);
   assert.equal(path(h), EX("b"), "a was answered 4 of 4 two days ago");
 });
+
+// Khan Academy's page: a column as high as the window, with the streak strip on
+// top, then the list of lessons and the exercise side by side.
+run("a strip has a row of its own: the page moves down for it, sidebar included", {
+  at: KHAN + EX("b"),
+  storage: {
+    courses: course(["a", "b"].map((s) => skill(s))),
+    session: { id: 1, startedAt: Date.now(), lastAt: Date.now(), activeMs: 0, past: false, current: { slug: "a", path: EX("a"), title: "Skill a", course: COURSE, reason: "new", set: null, fromMs: 0 },
+      cards: [], queue: [], fails: {}, skipped: [], by: "test" },
+  },
+}, async (h) => {
+  await h.page.waitForSelector("#answer");
+  await h.page.evaluate(() => {
+    document.body.insertAdjacentHTML("afterbegin", `<main id="main-content"><div style="display:flex;flex-direction:column;height:100vh">
+      <section class="stp-animated-banner" style="flex:none;height:57px">Streak</section>
+      <div id="row" style="display:flex;flex:1;min-height:0"><aside style="width:200px">Lessons</aside></div></div></main>`);
+    document.querySelector("#row").append(document.querySelector("#app"));
+  });
+  const layout = () => h.page.evaluate(() => {
+    const box = (s) => document.querySelector(s)?.getBoundingClientRect();
+    const strip = box("[data-ka-strip]"), side = document.querySelector("aside"), top = box("aside").top;
+    return { strips: document.querySelectorAll("[data-ka-strip]").length, height: strip?.height, gap: strip && top - strip.bottom, exercise: box("#app").top - top,
+      onTop: document.elementFromPoint(20, top + 2) === side, bottom: box("#row").bottom - innerHeight, text: Math.round(box("#text").top) };
+  });
+  const row = { strips: 1, height: 57, gap: 0, exercise: 0, onTop: true, bottom: 0 };
+  const check = async (what) => { await sleep(600); const { text, ...rest } = await layout(); assert.deepEqual(rest, row, what); return text; };
+  const launching = await check("the launch strip in focus mode");
+  await h.feed(".launch").click();
+  await until(() => h.feed(".bar .stop").isVisible(), 5000, "the bar");
+  await h.page.waitForSelector("#answer");
+  assert.equal(await check("the bar in focus mode"), launching, "the question stays where it was");
+  await h.feed(".stop").click();
+  assert.equal(await check("under the sheet"), launching, "the question stays where it was");
+  await h.page.locator("[data-ka-feed] .sheet button").last().waitFor();
+  await h.tablet("second");
+  await check("the bar in the streak strip's place");
+});

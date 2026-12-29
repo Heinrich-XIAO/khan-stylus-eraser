@@ -4,6 +4,8 @@
 // Khan Academy's popovers (1060), under its dialogs (1080). Used inside shadow roots, which the page's own
 // styles don't reach.
 globalThis.KaUI = (() => {
+  // A strip across the page: its height, hairline included, and <html>'s class while feed.js shows one.
+  const STRIP_PX = 57, STRIP = "ka-stylus-strip";
   const FONT = 'Lato, "Noto Sans", Helvetica, Corbel, sans-serif';
   // Phosphor icons (MIT), the set Khan Academy uses.
   const PATHS = {
@@ -58,5 +60,5 @@ globalThis.KaUI = (() => {
   function footerSlot() {
     return [...document.querySelectorAll(FOOTER)].find((el) => el.getClientRects().length) ?? null;
   }
-  return { FONT, css, icon, footerSlot };
+  return { FONT, STRIP_PX, STRIP, css, icon, footerSlot };
 })();

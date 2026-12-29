@@ -630,7 +630,7 @@ function kaPressPen(group) {
     // A number line puts its dot wherever it is pressed.
     '.perseus-widget-interactive-number-line .graphie, ' +
     // The problem feed's bar and buttons (feed.js), the notice of tabs.js, and dictate.js's Retry.
-    '[data-ka-feed], [data-ka-feed-launch], [data-ka-tabs], [data-ka-dictate], [data-ka-pomodoro]';
+    '[data-ka-feed], [data-ka-strip], [data-ka-feed-launch], [data-ka-tabs], [data-ka-dictate], [data-ka-pomodoro]';
 
   // Graph points, number lines, bars and sorting cards are bare elements with
   // no role: their cursor tells that they can be dragged or clicked, or that a
@@ -938,7 +938,8 @@ function kaPressPen(group) {
   const FOCUS = "ka-stylus-focus";
   // When the user puts the window in fullscreen, macOS slides its menu bar and
   // the window's title bar over the page while the pointer is at the top edge.
-  // The question has that much room above it, which scrolls away with it, and
+  // The question has that much room above it, which scrolls away with it (less
+  // under one of feed.js's strips, which is part of that room), and
   // the whole page moves down while the bars are there (see watchBars).
   const MAC_BARS_PX = 62, BARS = "ka-stylus-mac-bars";
   const html = document.documentElement;
@@ -948,6 +949,7 @@ html.${FOCUS} div:has(> [role="status"][aria-label="Notification Banner"]),
 html.${FOCUS} section.stp-animated-banner,
 html.${FOCUS} #content-library-content-panel header:has([data-testid="content-library-content-title"]) { display: none !important; }
 html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile-zoom { padding-top: ${MAC_BARS_PX}px !important; }
+html.${FOCUS}.${KaUI.STRIP} #content-library-content-panel .exercise-chrome-content-for-mobile-zoom { padding-top: ${MAC_BARS_PX - KaUI.STRIP_PX}px !important; }
 html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile-zoom > div { border-top-color: transparent !important; }
 html.${FOCUS}.${BARS} { overflow: hidden !important; }
 html.${FOCUS}.${BARS} body { min-height: 100vh; transform: translateY(var(--${BARS})); }

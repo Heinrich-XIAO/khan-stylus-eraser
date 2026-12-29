@@ -25,7 +25,7 @@ Everything the extension shows must be indistinguishable from Khan Academy's own
 **Style** (`ui.js` is the source; these are for judging)
 - Lato. Ink `#21242c`, muted `#5f6167`, blue `#1865f2`, pressed `#1b50b3`, tint `#edf3fe`, hairline `#dbdcdd`, button border `#909296`. Progress is purple, `#9059ff`.
 - Radius 4px, never pills. Buttons are 40px high, or 32px in strips. Only popovers have a shadow. Banners are flat, with a 6px stripe at the left.
-- Strips are 57px high, and their content is at most 1200px wide. The footer is 66px.
+- A strip is a row of the page's own column, in the streak strip's place (`stripSlot` in `feed.js`), never `position: fixed` over it: the page then makes room by itself. Strips are 57px high, and their content is at most 1200px wide. The footer is 66px.
 - Lists are its activity table: a pale header in small capitals, 71px rows, hairlines, numbers at the right.
 - Something that folds has a chevron that flips.
 - One track per slider or progress bar, with every mark on it. Blue is for the knob only.
