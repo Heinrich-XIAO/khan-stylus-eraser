@@ -8,18 +8,18 @@ Starting to draw on an exercise with the pen opens the scratchpad if it's closed
 
 To move part of your drawing, draw a loop around it and hold the pen still for half a second at the end. Every stroke and note the loop touches is selected. Drag the selection to move it, drag a corner to resize it, or press **Duplicate** for a copy. Each of these is one step for Khan Academy's Undo. A tap outside the selection ends it. A loop with nothing in it stays a drawing, and so does one whose selection you didn't use, such as a circle around an answer. The mouse and a finger can do the same.
 
-While you're answering practice questions, focus mode is on: the left content list closes, and the top bars, streak banner and exercise title hide. It never makes the browser fullscreen; do that yourself if you want it. Each question starts at its top, with room above it for the Mac menu bar and title bar that slide over a fullscreen page. While those bars are there, the whole page moves down by as much as they cover. It ends on the summary page. The tablet's second express key turns it off; a **Focus** button then appears above the Check button to turn it back on.
+While you're answering practice questions, focus mode is on: the left content list closes, and the top bars, streak banner and exercise title hide. It never makes the browser fullscreen; do that yourself if you want it. Each question starts at its top, with room above it for the Mac menu bar and title bar that slide over a fullscreen page. While those bars are there, the whole page moves down by as much as they cover. It ends on the summary page. The tablet's second express key turns it off; a full-screen icon then appears at the bottom, left of Skip and Check, to turn it back on.
 
 The tablet's **bottom express key** presses the exercise's confirm button (Check, Next question, Try again, ...), and so does **Enter** on the keyboard. The **top express key** opens or closes the scratchpad, and the **second express key** turns focus mode on or off. macOS ignores the tablet's four express keys, so a small native helper (`native/tablet_buttons.swift`) reads them over HID and passes each press to the extension through native messaging. The keys do nothing while another app is in front.
 
 ## Dictation
 
-Hold the **Hold to talk** button at the bottom of an exercise, or **Space**, say math, and let go. You can also tap the button to start and tap it again to end. If you were in the answer field, it's typed there. Otherwise it's written on the scratchpad as a typeset line, under the last one you dictated or else under the question. The tablet's **third express key** does the same: press it to start, and again to end. Escape drops the take.
+Hold the microphone button at the bottom of an exercise, left of Skip and Check, or **Space**, say math, and let go. You can also tap the button to start and tap it again to end. If you were in the answer field, it's typed there. Otherwise it's written on the scratchpad as a typeset line, under the last one you dictated or else under the question. The tablet's **third express key** does the same: press it to start, and again to end. Escape drops the take.
 
 - It writes what you said and never solves or simplifies it. "Next line" starts a new line.
 - On the scratchpad you can edit by voice: "scratch that", "make it cubed instead of squared", "delete line 2". In an answer field you can only add.
 - A dictated line behaves like a pen stroke. The eraser, the lasso, Undo (one step per take) and the question history all work on it.
-- The pill at the bottom shows what was heard. It turns amber when a word could have meant something else.
+- A note above the button shows what was heard. Its dot is amber when a word could have meant something else.
 - A short tap of Space is still a space. Space keeps its usual job in scratchpad notes and on buttons reached with the keyboard.
 
 This is the core of [MathTex](https://github.com/Heinrich-XIAO/mathtex). While you hold the key, the recording goes to MathTex's server, which has it transcribed (its README says by whom) and makes the LaTeX. The question's text goes along, only as a hint for the notation. The microphone isn't recorded at other times. The browser asks for the microphone the first time, and keeps it open for 20 seconds after a take so that the next one starts at once.
@@ -42,11 +42,11 @@ Press **Pomodoro** in the bottom left corner of an exercise to work for 25 minut
 
 ## More than one tab
 
-When you open Khan Academy while another tab already has it, the new tab says so in its bottom left corner. **Go to that tab** switches to the other one (the last used, if there are several) and leaves this one open. **Dismiss** puts the notice away for as long as the tab is open. It also goes when you come back to the tab after closing the others.
+When you open Khan Academy while another tab already has it, the new tab says so in its bottom left corner. **Go to that tab** switches to the other one (the last used, if there are several) and leaves this one open. The **×** puts the notice away for as long as the tab is open. It also goes when you come back to the tab after closing the others.
 
 ## Problem feed
 
-One set of problems after another, picked for you, that stops by itself when you reach today's target. Press **Start the problem feed** on a course's page, or anywhere outside exercises and tests once it knows your courses. Everything happens on the normal exercise pages, so mastery, the scratchpad, focus mode, the express keys and the question history work as usual. A bar on top shows what this set is, how much of today's goal is done, and about how much work is left.
+One set of problems after another, picked for you, that stops by itself when you reach today's target. Press **Start the problem feed** on a course's page, or anywhere outside exercises and tests once it knows your courses. Everything happens on the normal exercise pages, so mastery, the scratchpad, focus mode, the express keys and the question history work as usual. A strip on top, where Khan Academy has its streak, shows what this set is, how much of today's goal is done, and about how much work is left.
 
 - **Starting from a quiz:** when you start a quiz, the feed starts by itself at that quiz, then goes on with your skills. If the feed was on a skill, that one comes back after the quiz. Unit tests and course challenges don't start it.
 - **What comes next:** the skill you left unfinished last time, then the next one in your course. After that, some sets are a **review** of a skill you haven't touched for a week, or **something different** from a later unit. **Swap** skips a set you haven't started, up to three times a session.
@@ -57,13 +57,13 @@ One set of problems after another, picked for you, that stops by itself when you
 
 Between two sets, the bottom express key and Enter press the feed's main button. The next skill opens without a page load; going back to a skill you've already opened loads the page.
 
-The **Problem feed** page (linked from the question history) has the courses, the daily targets, and whether it's working: how often you stop right after a bad set, how many of those you put right later, and how much you remember a week on. All of it stays in the browser, except the cells you choose to write to your sheet.
+The **Problem feed** page (linked from the question history) has the courses, the daily targets, and your last sessions. **Practice habits** there says whether it's working: how often you keep going after a bad set and after a good one, how many bad ones you put right later, and how much you remember a week on. All of it stays in the browser, except the cells you choose to write to your sheet.
 
 `feed-core.js` holds the decisions.
 
 ### Daily targets from a Google Sheet
 
-The targets come from your own sheet: days in column A (`Dec 26`), and for each course a column with its mastery and one with its target, such as `Calculus` and `Calculus Target`. A course belongs to the column whose name is in its title. Paste the sheet's link on the **Problem feed** page. The browser must be signed in to a Google account that can open it. The feed reads the sheet again before each set.
+The targets come from your own sheet: days in column A (`Dec 26`), and for each course a column with its mastery and one with its target, such as `Calculus` and `Calculus Target`. A course belongs to the column whose name is in its title. Paste the sheet's link on the **Problem feed** page, under **Connect a Google Sheet**. The browser must be signed in to a Google account that can open it. The feed reads the sheet again before each set.
 
 - **Mastery** is Khan Academy's: the share of the course's skills at proficient or mastered, by the levels on its page. Sets done since then are added as an estimate until the page shows again.
 - **Today's percentage** runs from the last mastery filled in before today (0%) to today's target (100%). At 76%, after 75% yesterday and with 79% as the target, a quarter of today is done. It goes up with each question you get right first time. Khan Academy counts whole skills, so a set takes its part back at the second miss, or if it ends without making its skill proficient.
@@ -74,7 +74,7 @@ Writing your mastery back into today's cell is optional, and asks you every time
 
 1. In the sheet, open **Extensions > Apps Script** and replace the code with `sheet/Code.gs`.
 2. Press **Deploy > New deployment**, type **Web app**, execute as **Me**, access **Only myself**, and authorize it.
-3. Paste the web app link, which ends in `/exec`, on the **Problem feed** page.
+3. Paste the web app link, which ends in `/exec`, on the **Problem feed** page, under **Google Sheet settings**.
 
 After **Done**, the feed then offers to write what the course's page shows. The Problem feed page has a button for each course. If the cell changed since you were asked, nothing is written.
 
@@ -84,9 +84,9 @@ The question history and the feed's clock count work the same way (`workedMs` in
 
 ## Question history
 
-Every question you answer in an exercise, quiz or test is kept, as it looked when you answered it: the question, your answer, whether each try was right or wrong, and your scratchpad drawing on top. On your [progress page](https://www.khanacademy.org/profile/me/progress), activity rows that have recorded questions get a **Questions** button that opens that practice. If you practised the exercise more than once that day, the row gets one button per practice, labelled with its start time. Click the extension's toolbar icon to see every recorded session.
+Every question you answer in an exercise, quiz or test is kept, as it looked when you answered it: the question, your answer, whether each try was right or wrong, and your scratchpad drawing on top. On your [progress page](https://www.khanacademy.org/profile/me/progress), activity rows that have recorded questions get a **Questions** link that opens that practice. If you practised the exercise more than once that day, the row gets one link per practice, labelled with its start time. Click the extension's toolbar icon to see every recorded session.
 
-Each question also keeps a timeline of everything done on it, with times: when it showed, what the Desmos calculator had in it (graph, formulas, tables, and the values it worked out) as you typed and moved it, every scratchpad stroke and the tool it used (pen, eraser, text, undo, color), each shape drawn, moved, changed or erased, each answer click or keystroke, Check and its result, hints, skips, and when the tab was hidden. The history page uses it to split each try into **working it out** (from when the question showed, or the last try's result, to the last answer input before Check) and **entering the answer** (from there to Check), counting only time really worked. A bar shows the tries, strokes and answer inputs over time. Drag the slider, click the bar or press **Replay** to see the question as it was at any moment: strokes and erasing as they were drawn, your answer as you entered it, the part of the page on screen, and the calculator.
+Each question also keeps a timeline of everything done on it, with times: when it showed, what the Desmos calculator had in it (graph, formulas, tables, and the values it worked out) as you typed and moved it, every scratchpad stroke and the tool it used (pen, eraser, text, undo, color), each shape drawn, moved, changed or erased, each answer click or keystroke, Check and its result, hints, skips, and when the tab was hidden. The history page uses it to split each try into **working it out** (from when the question showed, or the last try's result, to the last answer input before Check) and **entering the answer** (from there to Check), counting only time really worked. A track shows the tries, strokes and answer inputs over time. Drag its knob, click the track or press **Replay** (4 times as fast) to see the question as it was at any moment: strokes and erasing as they were drawn, your answer as you entered it, the part of the page on screen, and the calculator.
 
 The history stays in the browser (the extension's IndexedDB) and isn't uploaded. Only questions answered after installing this version are recorded.
 
@@ -97,6 +97,10 @@ The history stays in the browser (the extension's IndexedDB) and isn't uploaded.
 3. For the tablet buttons, run `native/install.sh`. It builds the helper and registers it with Chrome and Helium. Then reload the extension.
 
 Loaded unpacked, the extension reloads itself a second or two after its files change (once they stop changing, so a `git pull` is taken in whole), and open Khan Academy tabs get the new code without reloading the page. Question history tabs close on a reload. If a change breaks `background.js` or `manifest.json`, fix it and click reload on the extensions page once.
+
+## Look
+
+What the extension adds to a page is meant to look like Khan Academy's own. `ui.js` has the shared buttons, banner, popover and tooltip, with sizes and colors measured on the site in December 2026. When Khan Academy changes its design, that's the file to update. The icons are [Phosphor](https://phosphoricons.com) (MIT), which Khan Academy uses too, and `fonts/` is Lato (SIL Open Font License), for the extension's own pages.
 
 ## Tests
 

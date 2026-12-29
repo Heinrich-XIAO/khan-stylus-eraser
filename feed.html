@@ -5,35 +5,67 @@
 <title>Problem feed</title>
 <link rel="icon" href="icons/icon32.png">
 <style>
-  :root { --ink: #21242c; --muted: #5f6368; --line: #e3e5ea; --bg: #f7f8fa; --ok: #1f7a3d; --bad: #c2271b; --accent: #1865f2; }
+  @font-face { font-family: Lato; font-weight: 400; src: url(fonts/lato-400.woff2) format("woff2"); }
+  @font-face { font-family: Lato; font-weight: 700; src: url(fonts/lato-700.woff2) format("woff2"); }
+  :root { --ink: #21242c; --muted: #5f6167; --line: #dbdcdd; --bg: #f7f8fa; --ok: #00880b; --bad: #d92916; --accent: #1865f2; --pressed: #1b50b3; --tint: #edf3fe; }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
-  header { background: #0a2a66; color: #fff; padding: 18px 32px; display: flex; align-items: baseline; gap: 24px; }
-  header h1 { margin: 0; font-size: 20px; font-weight: 650; }
-  header a { color: #cfe0ff; }
-  main { max-width: 760px; margin: 0 auto; padding: 24px 32px 64px; }
-  h2 { font-size: 15px; color: var(--muted); font-weight: 600; margin: 32px 0 8px; }
-  .box { background: #fff; border: 1px solid var(--line); border-radius: 8px; }
-  .box > * + * { border-top: 1px solid var(--line); }
-  .row { display: flex; align-items: center; gap: 16px; padding: 12px 16px; }
+  body { margin: 0; font: 16px/22px Lato, "Noto Sans", Helvetica, Corbel, sans-serif; color: var(--ink); background: #fff; -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  header { display: flex; align-items: center; gap: 32px; height: 60px; padding: 0 max(20px, calc(50vw - 580px)); background: #0b2149; color: #fff; }
+  header nav { display: flex; gap: 32px; }
+  header a { color: #fff; font-weight: 700; }
+  header a:hover { text-decoration: underline 2px; text-underline-offset: 4px; }
+  h1 { margin: 0; font-size: 28px; line-height: 32px; font-weight: 700; }
+  .head { display: flex; align-items: center; gap: 16px; min-height: 40px; margin: 24px 0; }
+  .head > :last-child:not(h1) { margin-left: auto; }
+  main { max-width: 1200px; margin: 0 auto; padding: 0 20px 64px; }
+  h2 { font-size: 20px; line-height: 24px; font-weight: 700; margin: 32px 0 8px; }
+  button { font: 700 14px/20px Lato, "Noto Sans", Helvetica, sans-serif; height: 32px; padding: 0 12px; border: 0; border-radius: 4px; background: #fff; box-shadow: inset 0 0 0 1px #909296; color: var(--accent); cursor: pointer; }
+  button:hover, button:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--accent); }
+  button:active { background: var(--tint); color: var(--pressed); }
+  input[type="range"] { -webkit-appearance: none; appearance: none; height: 24px; margin: 0; background: none; cursor: pointer; }
+  input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 10px; background: linear-gradient(#1865f2, #1865f2) 0 / var(--fill, 0%) no-repeat rgba(33, 36, 44, .08); }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -4px; border: 2px solid #fff; border-radius: 50%; background: #1865f2; }
+  input[type="range"]:focus-visible { outline: 0; }
+  input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px #1865f2; }
+  input[type="range"]:disabled { opacity: .4; cursor: default; }
+  input[type="checkbox"] { accent-color: var(--accent); }
+  .box { border-bottom: 1px solid var(--line); }
+  .box > * { border-top: 1px solid var(--line); }
+  .row { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 12px 8px; }
   .row .grow { flex: 1; }
-  .row strong { font-weight: 600; }
-  .meta { color: var(--muted); font-size: 13px; }
-  .num { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; min-width: 88px; text-align: right; }
-  .marks { display: inline-flex; gap: 3px; }
-  .mark { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
-  .mark.bad { background: var(--bad); }
-  .mark.part { background: #c8ccd4; }
+  .row strong { font-weight: 400; }
+  .meta { color: var(--muted); font-size: 14px; line-height: 18px; }
+  .num { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 88px; text-align: right; }
+  .table .row, .table .cols { display: grid; grid-template-columns: 1fr 240px 120px 60px; gap: 16px; align-items: center; border-bottom: 1px solid var(--line); }
+  .table .row { min-height: 71px; }
+  .table .cols { min-height: 40px; padding: 5px 8px; background: var(--bg); border: 0; font-size: 12px; line-height: 15px; text-transform: uppercase; align-items: end; }
+  .table :is(.row, .cols) > :nth-child(n + 3) { text-align: right; }
+  .table .row > div { min-width: 0; }
+  .table .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .table .meta { margin-top: 3px; }
+  details { margin-top: 16px; }
+  summary { display: inline-flex; align-items: center; gap: 4px; height: 32px; border-radius: 4px; color: var(--accent); font: 700 14px/20px Lato, "Noto Sans", Helvetica, sans-serif; cursor: pointer; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: ""; width: 7px; height: 7px; margin: -4px 4px 0 6px; border: solid; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  details[open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
+  summary:hover { text-decoration: underline 2px; text-underline-offset: 4px; }
+  summary:focus-visible { outline: 2px solid var(--accent); }
+  summary:active { color: var(--pressed); }
+  details > .box { margin-top: 8px; }
   .box:empty { display: none; }
-  .box + .box { margin-top: 8px; }
-  .row button { font: 600 14px/1.2 system-ui, sans-serif; padding: 8px 12px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; cursor: pointer; }
-  input[type="url"] { font: inherit; width: 280px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; }
-  .start { display: inline-block; font: 600 15px/1.2 system-ui, sans-serif; padding: 13px 22px; border-radius: 8px; background: var(--accent); color: #fff; text-decoration: none; }
-  .start:hover { background: #0f52cc; }
+  .box:not(:empty) + .box { border-top: 0; }
+  .box:not(:empty) + .box > :first-child { border-top: 0; }
+  input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
+  input[type="url"] { font: inherit; width: 280px; height: 40px; padding: 0 16px; border: 1px solid #909296; border-radius: 4px; }
+  input[type="url"]:focus { outline: 0; border: 2px solid var(--accent); padding: 0 15px; }
+  .start { padding: 8px 16px; border-radius: 4px; background: var(--accent); color: #fff; font-weight: 700; line-height: 24px; outline-offset: 2px; }
+  .start:hover, .start:focus-visible { text-decoration: none; outline: 2px solid var(--accent); }
 </style>
 </head>
 <body>
-<header><h1>Problem feed</h1><a href="viewer.html">Question history</a></header>
+<header><nav><a href="viewer.html">Question history</a><a href="feed.html">Problem feed</a></nav></header>
 <main id="main"></main>
 <script src="sheet.js"></script>
 <script src="feed-core.js"></script>

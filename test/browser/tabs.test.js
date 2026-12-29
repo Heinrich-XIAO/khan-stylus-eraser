@@ -27,7 +27,7 @@ run("the notice stays through page loads until it's dismissed, then stays away",
   await told(two);
   await two.goto(KHAN + COURSE);
   await told(two);
-  await notice(two).getByText("Dismiss").click();
+  await notice(two).getByLabel("Dismiss").click();
   await quiet(two);
   await two.goto(EX);
   await quiet(two);

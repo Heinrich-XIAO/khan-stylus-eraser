@@ -51,16 +51,19 @@
     return r.parentElement && r.parentElement !== document.body ? r.parentElement : r;
   }
 
-  const time = (t) => new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  const dateTime = (t) => new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  // "9:08 a.m.", as in the page's own dates.
+  const ampm = (s) => s.replace(/\s([AP])M\b/, (_, half) => ` ${half.toLowerCase()}.m.`);
+  const time = (t) => ampm(new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
+  const dateTime = (t) => ampm(new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
 
   function button(session, label) {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = label;
     b.title = `See the questions and scratchpads from the practice started ${dateTime(session.startedAt)}`;
-    b.style.cssText = "padding:2px 10px;border:1px solid #1865f2;border-radius:12px;background:#fff;" +
-      "color:#1865f2;font:600 12px/18px system-ui,sans-serif;cursor:pointer;white-space:nowrap";
+    b.style.cssText = `padding:0;border:0;background:none;color:#1865f2;font:400 14px/18px ${KaUI.FONT};cursor:pointer;white-space:nowrap`;
+    b.addEventListener("pointerenter", () => { b.style.textDecoration = "underline"; });
+    b.addEventListener("pointerleave", () => { b.style.textDecoration = ""; });
     b.addEventListener("click", (e) => {
       e.preventDefault(); e.stopPropagation();
       chrome.runtime.sendMessage({ type: "history:open", ids: [session.id] });
@@ -72,7 +75,7 @@
   function buttons(matches, sameDay) {
     const box = document.createElement("span");
     box.setAttribute(MARK, "buttons");
-    box.style.cssText = "display:inline-flex;flex-wrap:wrap;gap:4px;margin-left:8px;vertical-align:middle";
+    box.style.cssText = "display:inline-flex;flex-wrap:wrap;gap:4px 12px;margin-left:8px;vertical-align:baseline";
     const label = (s) => matches.length === 1 ? "Questions" : sameDay ? time(s.startedAt) : dateTime(s.startedAt);
     box.append(...matches.map((s) => button(s, label(s))));
     return box;
@@ -98,12 +101,16 @@
       if (t.length > 2 && byTitle.has(t) && n.parentElement) consider(n.parentElement, byTitle.get(t));
     }
     for (const [row, { el, candidates }] of hits) {
-      if (row.hasAttribute(MARK)) continue;
+      if (row.querySelector(`[${MARK}="buttons"]`)) continue;
       const d = rowDay(textOf(row));
       const matches = d ? candidates.filter((s) => dayOf(s.startedAt) === d) : candidates;
       if (!matches.length) continue;
       row.setAttribute(MARK, "row");
-      el.after(buttons(matches.sort((a, b) => a.startedAt - b.startedAt), !!d));
+      // After the course's name, on the line under the activity's title: the
+      // cell has no room for another line.
+      const under = [...(el.closest("td")?.querySelectorAll("p") ?? [])].find((p) => p !== el && !p.contains(el));
+      const box = buttons(matches.sort((a, b) => a.startedAt - b.startedAt), !!d);
+      if (under) under.append(box); else el.after(box);
       log("linked", el.textContent.trim(), d, matches.map((s) => s.id));
     }
   }

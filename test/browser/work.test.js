@@ -44,7 +44,7 @@ run("the history page counts a 20 s pause and nothing of a 60 s one", { at: `${K
   const v = await h.context.newPage();
   await v.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/viewer.html?ids=${encodeURIComponent(id)}`);
   const text = await v.locator(".tl-summary").innerText();
-  const [, working, entering, total] = text.match(/Working it out\s+(\d+) s[^]*Entering the answer\s+(\d+) s[^]*?(\d+) s of work/) ?? assert.fail(text);
+  const [, working, entering, total] = text.match(/(\d+) sec working it out, (\d+) sec entering the answer[^]*Time on this question: (\d+) sec/) ?? assert.fail(text);
   near(+working, 20, "working it out");
   near(+entering, 10, "entering");
   near(+total, 30, "in all");

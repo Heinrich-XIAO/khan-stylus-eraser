@@ -39,7 +39,7 @@ run("after an update, going back to a skill still loads the page", {
   await sleep(500);
   await h.doSet(4); // 0 of 4: an easier one first
   await sheet();
-  await h.feed('.do button:text-is("Easier one first")').click();
+  await h.feed('.do button:text-is("Try an easier skill")').click();
   await on("a");
   await sleep(500);
   await h.hotReload();

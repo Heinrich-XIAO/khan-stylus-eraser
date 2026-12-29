@@ -148,7 +148,7 @@ run("Space works from the scratchpad's tools, and keeps its job in a note", { te
 });
 
 run("the button: held with the pen, or tapped to start and to end", {}, async (h) => {
-  const box = await until(() => pill(h).locator("..").boundingBox(), 3000, "the button");
+  const box = await until(() => h.page.locator("[data-ka-dictate] [part]").boundingBox(), 3000, "the button");
   assert.equal(await pill(h).innerText(), "Hold to talk");
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await blur(h);

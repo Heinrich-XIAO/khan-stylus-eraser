@@ -4,7 +4,10 @@ const main = document.getElementById("main");
 const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
 const KHAN = "https://www.khanacademy.org";
 
-const share = ({ n, of }) => (of ? `${Math.round((100 * n) / of)}%` : "–");
+// "Dec 28, 2026 at 1:33 p.m.", as Khan Academy writes it.
+const time = (t) => new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).replace(/\s([AP])M\b/, (_, half) => ` ${half.toLowerCase()}.m.`);
+const date = (t) => `${new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })} at ${time(t)}`;
+
 const row = (name, about, value) => el("div", { className: "row" },
   el("div", { className: "grow" }, el("strong", { textContent: name }), el("div", { className: "meta", textContent: about })), value);
 
@@ -25,27 +28,30 @@ function coursesBox(courses, skills) {
   return box;
 }
 
+// Null when there's nothing to count yet.
 function statsBox(log) {
-  const s = KaFeedCore.stats(log);
-  const line = (name, x, unit) => row(name, `${x.n} of ${x.of} ${unit}`, el("div", { className: "num", textContent: share(x) }));
-  return el("div", { className: "box" },
-    line("Stopped right after a bad set", s.stopAfterBad, "sets under 70%"),
-    line("Stopped right after a good set", s.stopAfterGood, "sets at 70% or more"),
-    line("Bad sets put right later", s.recovered, "sets under 70%"),
-    line("Remembered a week later", s.recall, "review questions right first time"));
+  const s = KaFeedCore.stats(log), not = ({ n, of }) => ({ n: of - n, of });
+  const lines = [
+    ["Kept going after a low score", "When you got under 70%", not(s.stopAfterBad)],
+    ["Kept going after a good score", "When you got 70% or more", not(s.stopAfterGood)],
+    ["Improved a low score", "When you reached 70% in the same skill later", s.recovered],
+    ["Remembered after a week", "Review questions right on the first try", s.recall],
+  ].filter(([, , { of }]) => of);
+  return lines.length ? el("div", { className: "box" }, ...lines.map(([name, about, { n, of }]) => row(name, about, el("div", { textContent: `${n} of ${of}` })))) : null;
 }
 
 function sessionsBox(log) {
-  const box = el("div", { className: "box" });
-  for (const s of log.slice(-20).reverse()) {
-    const marks = el("span", { className: "marks" }, ...s.cards.map((c) =>
-      el("span", { className: `mark${KaFeedCore.isBad(c) ? " bad" : ""}`, title: `${c.title}: ${c.right} of ${c.total}` })));
-    if (s.left) marks.append(el("span", { className: "mark part", title: `${s.left.title}: stopped after ${s.left.answered} of ${s.left.total}` }));
-    box.append(el("div", { className: "row" },
-      el("span", { className: "grow", textContent: new Date(s.startedAt).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) }),
-      marks, el("span", { className: "meta", textContent: `${Math.max(1, Math.round(s.activeMs / 60e3))} min` })));
-  }
-  return box;
+  const head = el("div", { className: "cols" }, ...["Activity", "Date", "Correct/total problems", "Time (min)"].map((textContent) => el("span", { textContent })));
+  return el("div", { className: "table" }, head, ...log.slice(-20).reverse().map((s) => {
+    const good = s.cards.filter((c) => !KaFeedCore.isBad(c)).length, sum = (key) => s.cards.reduce((n, c) => n + c[key], 0);
+    const names = [...s.cards.map((c) => `${c.title}: ${c.right} of ${c.total}`), ...(s.left ? [`${s.left.title}: stopped after ${s.left.answered} of ${s.left.total}`] : [])];
+    return el("div", { className: "row" },
+      el("div", { title: names.join("\n") }, el("div", { className: "title", textContent: [...new Set([...s.cards, ...(s.left ? [s.left] : [])].map((c) => c.title))].join(", ") }),
+        el("div", { className: "meta", textContent: `${good} of ${s.cards.length} set${s.cards.length === 1 ? "" : "s"} at 70% or more` })),
+      el("span", { textContent: date(s.startedAt) }),
+      el("span", { textContent: s.cards.length ? `${sum("right")}/${sum("total")}` : "–" }),
+      el("span", { textContent: Math.max(1, Math.round(s.activeMs / 60e3)) }));
+  }));
 }
 
 // Each course against today's target, and its cell to fill in. Only a mastery
@@ -83,8 +89,16 @@ function sheetSettings(plan, stored) {
     return el("label", { className: "row", htmlFor: key }, el("div", { className: "grow" }, el("strong", { textContent: name }), el("div", { className: "meta", textContent: about })), input);
   };
   return el("div", { className: "box" },
-    field("sheetUrl", "Google Sheet", plan?.error ?? (plan?.at ? `Read ${new Date(plan.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.` : "The sheet's link, for the daily targets."), KaSheet.csvUrl),
-    field("scriptUrl", "Script to write to it", "Optional. The web app link of the sheet's Apps Script; the README says how. You confirm every write.", KaSheet.isScriptUrl));
+    field("sheetUrl", "Google Sheet", plan?.error ?? (plan?.at ? `Read ${time(plan.at)}` : "Paste the link of the sheet with your daily targets."), KaSheet.csvUrl),
+    ...(stored.sheetUrl ? [field("scriptUrl", "Save your progress to the sheet (optional)", "Paste the link you got when you set up saving. We'll ask before each change.", KaSheet.isScriptUrl)] : []));
+}
+
+// A part of the page behind a button, which stays as it was left when the page is shown again.
+const opened = new Set();
+function fold(name, open, ...children) {
+  const box = el("details", { open: open || opened.has(name) }, el("summary", { textContent: name }), ...children);
+  box.addEventListener("toggle", () => opened[box.open ? "add" : "delete"](name));
+  return box;
 }
 
 async function show() {
@@ -92,12 +106,14 @@ async function show() {
   const { courses = {}, skills = {}, log = [], session, plan, ...stored } = await chrome.storage.local.get(["courses", "skills", "log", "session", "plan", "sheetUrl", "scriptUrl"]);
   // The hash tells feed.js to start; any course page will do, it goes on from there.
   const first = session?.current?.course ?? Object.values(courses).find((c) => c.on)?.path;
+  const habits = statsBox(log);
   main.replaceChildren(
-    ...(first ? [el("a", { className: "start", href: `${KHAN}${first}#ka-feed`, textContent: session ? "Continue the feed" : "Start the problem feed" })] : []),
+    el("div", { className: "head" }, el("h1", { textContent: "Problem feed" }), ...(first ? [el("a", { className: "start", href: `${KHAN}${first}#ka-feed`, textContent: session ? "Continue the feed" : "Start the problem feed" })] : [])),
     el("h2", { textContent: "Courses" }), coursesBox(courses, skills),
-    el("h2", { textContent: "Daily targets" }), targetsBox(courses, plan, stored.scriptUrl), sheetSettings(plan, stored),
-    el("h2", { textContent: "Is it working?" }), statsBox(log),
-    ...(log.length ? [el("h2", { textContent: "Last sessions" }), sessionsBox(log)] : []));
+    el("h2", { textContent: "Daily targets" }), targetsBox(courses, plan, stored.scriptUrl),
+    ...(stored.sheetUrl ? [] : [el("p", { className: "meta", textContent: "Set a target for each day in a Google Sheet, and the feed stops when you reach it." })]),
+    fold(stored.sheetUrl ? "Google Sheet settings" : "Connect a Google Sheet", !!plan?.error, sheetSettings(plan, stored)),
+    ...(log.length ? [el("h2", { textContent: "Your progress" }), sessionsBox(log), ...(habits ? [fold("Practice habits", false, habits)] : [])] : []));
 }
 
 // feed.html#sheet=<link>&script=<link> connects them, for a script or a

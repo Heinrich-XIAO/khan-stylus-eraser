@@ -6,8 +6,8 @@
 //   KA_TMP           where the throwaway profiles go (default: the system temp folder)
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const ROOT = path.join(__dirname, "../..");
-const FILES = ["manifest.json", "background.js", "history-db.js", "takes-db.js", "content.js", "recorder.js", "progress.js", "work.js", "sheet.js", "pomodoro-core.js", "pomodoro.js", "feed-core.js", "feed.js", "tabs.js", "dictate-core.js", "dictate.js", "mathjax", "desmos.js",
-  "feed.html", "feed-page.js", "viewer.html", "viewer.js", "icons"];
+const FILES = ["manifest.json", "background.js", "history-db.js", "takes-db.js", "ui.js", "content.js", "recorder.js", "progress.js", "work.js", "sheet.js", "pomodoro-core.js", "pomodoro.js", "feed-core.js", "feed.js", "tabs.js", "dictate-core.js", "dictate.js", "mathjax", "desmos.js",
+  "feed.html", "feed-page.js", "viewer.html", "viewer.js", "icons", "fonts"];
 
 function playwright() {
   const known = path.join(os.homedir(), ".local/share/playwright-mcp/node_modules/playwright-core");
@@ -79,7 +79,7 @@ async function launch({ cfg = {}, storage = {}, at = "https://www.khanacademy.or
   const cdp = await context.newCDPSession(page);
   const h = {
     context, page, cdp, ext, worker, state,
-    feed: (sel) => page.locator(`[data-ka-feed] ${sel}`),
+    feed: (sel) => page.locator(`:is([data-ka-feed], [data-ka-feed-launch]) ${sel}`),
     storage: async (k) => (await (await worker()).evaluate((k) => chrome.storage.local.get(k), k))[k],
     log: () => page.evaluate(() => window.__fixture.log),
     strokes: () => page.evaluate(() => window.__fixture.strokes.map((s) => s.map((p) => [...p]))),

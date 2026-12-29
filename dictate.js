@@ -26,34 +26,50 @@
   // Which question this is: a take that ends on another one isn't written there.
   const questionId = () => `${location.pathname} ${q('[data-testid^="exercise-progress-"][data-testid$="-current"]')?.dataset.testid.match(/\d+/)}`;
 
-  // ---- the button at the bottom, which also tells what's going on ----
+  // ---- the button in the footer, which also tells what's going on ----
   const host = document.createElement("div");
   host.setAttribute("data-ka-dictate", "");
   const root = host.attachShadow({ mode: "open" });
-  root.innerHTML = `<style>
-    :host { all: initial; position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%); z-index: 2147483646; pointer-events: none; user-select: none; }
-    [part] { cursor: pointer; pointer-events: auto; touch-action: none; box-sizing: border-box; display: flex; align-items: center; gap: 10px; max-width: min(640px, calc(100vw - 32px)); padding: 10px 16px; border-radius: 20px; background: #21242c; color: #fff; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; box-shadow: 0 2px 10px rgba(0, 0, 0, .22); }
-    [part]:hover { background: #3b3f4a; }
-    svg { flex: none; width: 16px; height: 16px; }
-    :not(.idle) > svg, .idle i { display: none; }
-    i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #9aa0ad; }
-    .recording i { background: #ff5a5f; animation: beat 1s infinite alternate; }
-    .working i { background: #a9c7ff; animation: beat .5s infinite alternate; }
+  root.innerHTML = `<style>${KaUI.css}
+    :host { display: inline-block; position: relative; z-index: 1070; flex: none; width: 40px; height: 40px; user-select: none; }
+    :host([floating]) { position: fixed; right: 16px; bottom: 82px; }
+    [part] { touch-action: none; }
+    .tip { display: flex; align-items: center; gap: 8px; max-width: min(480px, calc(100vw - 32px)); transform: translateX(calc(-50% + var(--shift, 0px))); cursor: default; }
+    .tip::after { left: calc(50% - var(--shift, 0px)); }
+    .idle .tip { opacity: 0; pointer-events: none; }
+    .idle:hover .tip, .idle:focus-visible .tip { opacity: 1; transition: opacity 0s .1s; }
+    i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #909296; }
+    .idle i, .note i { display: none; }
+    .recording i { background: #d92916; animation: beat 1s infinite alternate; }
+    .working i { background: #1865f2; animation: beat .5s infinite alternate; }
     .unsure i { background: #ffb100; }
     @keyframes beat { to { opacity: .3; } }
-    button { pointer-events: auto; font: inherit; font-weight: 600; padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: #a9c7ff; cursor: pointer; }
-    button[hidden] { display: none; }
-  </style><div part="talk" role="button" aria-label="Hold to talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg><i></i><span role="status"></span><button type="button">Retry</button></div>`;
+    @media (prefers-reduced-motion: reduce) { i { animation: none !important; } }
+    .tip button { height: 20px; margin-left: 8px; padding: 0; }
+  </style><div part="talk" class="icon-button" role="button" aria-label="Hold to talk">${KaUI.icon("mic")}<div class="tip popover"><i></i><span role="status"></span><button class="small tertiary" type="button">Retry</button></div></div>`;
   const talk = root.querySelector("div");
   const retryButton = root.querySelector("button");
-  let hideTimer = 0, retry = null;
+  let hideTimer = 0, retry = null, mode = "idle";
+  // In the footer beside Skip and Check; over the page while it has no such row.
+  function place() {
+    const slot = KaUI.footerSlot();
+    if (host.isConnected && (slot ? slot.parentElement === host.parentElement : !host.hasAttribute("floating") && host.getClientRects().length)) return;
+    host.toggleAttribute("floating", !slot);
+    if (slot) slot.before(host); else if (host.parentElement !== document.documentElement) document.documentElement.append(host);
+  }
   function show(kind, text, again = null) {
     clearTimeout(hideTimer);
-    talk.className = kind;
+    talk.className = `icon-button ${kind}${kind === "recording" ? " on" : ""}`;
+    mode = kind;
     root.querySelector("span").textContent = text;
     retry = again;
     retryButton.hidden = !again;
-    if (!host.isConnected) document.documentElement.append(host);
+    place();
+    // Centered on the button, as far as the page's edges allow.
+    const tip = root.querySelector(".tip");
+    tip.style.removeProperty("--shift");
+    const { left, right } = tip.getBoundingClientRect();
+    tip.style.setProperty("--shift", `${left < 16 ? 16 - left : Math.min(0, innerWidth - 16 - right)}px`);
     if (kind === "note" || kind === "unsure") hideTimer = setTimeout(idle, again ? 10e3 : 5e3);
   }
   // Nothing under way: the button, while a question shows.
@@ -65,7 +81,7 @@
   function look() {
     queued = false;
     if (kaLifetime.aborted) return;
-    if (!host.isConnected || talk.className === "idle") idle();
+    if (!host.isConnected || mode === "idle") idle(); else place();
   }
   kaObserve(() => { if (!queued) { queued = true; setTimeout(look, 100); } });
   look();

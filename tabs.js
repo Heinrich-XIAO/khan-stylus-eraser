@@ -10,14 +10,12 @@
   const host = document.createElement("div");
   host.setAttribute("data-ka-tabs", "");
   const root = host.attachShadow({ mode: "open" });
-  root.innerHTML = `<style>
-    :host { all: initial; position: fixed; left: 16px; bottom: 80px; z-index: 2147483645; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; }
-    div { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; max-width: min(640px, calc(100vw - 32px)); padding: 8px 8px 8px 16px; border-radius: 12px;
-      background: #21242c; color: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .22); }
-    button { font: 600 14px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 10px; border: 0; border-radius: 8px; background: none; color: #a9c7ff; cursor: pointer; }
-    button:hover { background: #3b3f4a; }
-    button:focus-visible { outline: 2px solid #a9c7ff; }
-  </style><div role="status"><span></span><button class="go" type="button">Go to that tab</button><button class="ok" type="button">Dismiss</button></div>`;
+  root.innerHTML = `<style>${KaUI.css}
+    :host { position: fixed; left: 16px; bottom: 82px; z-index: 1070; user-select: none; }
+    .banner { max-width: min(640px, calc(100vw - 32px)); }
+    .ok { margin-left: -9px; color: #5f6167; }
+    .ok .icon { width: 16px; height: 16px; }
+  </style><div class="banner" role="status">${KaUI.icon("info")}<span></span><button class="go small tertiary" type="button">Go to that tab</button><button class="ok icon-button small" type="button" aria-label="Dismiss">${KaUI.icon("close")}</button></div>`;
   const $ = (sel) => root.querySelector(sel);
 
   function done() {

@@ -164,7 +164,7 @@ function kaPressPen(group) {
       const halo = isNote(el) ? null : make("path", { fill: "none", stroke: BLUE, "stroke-opacity": 0.25, "stroke-width": 10, "stroke-linecap": "round", "stroke-linejoin": "round" }, ui);
       return { el, halo };
     });
-    make("rect", { class: "box", rx: 6, fill: BLUE, "fill-opacity": 0.05, stroke: BLUE, "stroke-width": 1.5, "stroke-dasharray": "6 4", style: "cursor:move" }, ui);
+    make("rect", { class: "box", rx: 4, fill: BLUE, "fill-opacity": 0.05, stroke: BLUE, "stroke-width": 1.5, "stroke-dasharray": "6 4", style: "cursor:move" }, ui);
     CORNERS.forEach(([, , cursor], i) => {
       const grip = make("g", { "data-corner": i, style: `cursor:${cursor}-resize` }, ui);
       make("rect", { width: GRIP_HIT, height: GRIP_HIT, fill: "transparent" }, grip);
@@ -174,8 +174,8 @@ function kaPressPen(group) {
     button.type = "button";
     button.tabIndex = -1;
     button.textContent = "Duplicate";
-    button.style.cssText = `width:100%;height:100%;margin:0;padding:0;border:0;border-radius:6px;background:${BLUE};color:#fff;font:600 14px/1 sans-serif;cursor:pointer`;
-    make("foreignObject", { width: 88, height: 30 }, ui).append(button);
+    button.style.cssText = `box-sizing:border-box;width:100%;height:100%;margin:0;padding:0;border:1px solid #909296;border-radius:4px;background:#fff;color:${BLUE};font:700 14px/20px ${KaUI.FONT};cursor:pointer`;
+    make("foreignObject", { width: 96, height: 32 }, ui).append(button);
     // Khan Academy empties the drawing for the next question and rebuilds it on
     // Undo, and moves it along when the exercise's box changes size.
     const observer = new MutationObserver(() => { if (items.every(({ el }) => el.isConnected)) layout(); else drop(); });
@@ -199,7 +199,7 @@ function kaPressPen(group) {
         grip.children[j].setAttribute("y", y - size / 2 + (down ? out : -out));
       });
     });
-    const button = ui.querySelector("foreignObject"), middle = box.x + box.width / 2 - 44;
+    const button = ui.querySelector("foreignObject"), middle = box.x + box.width / 2 - 48;
     button.setAttribute("x", Math.max(4, middle));
     button.setAttribute("y", box.y >= 44 ? box.y - 40 : box.y + box.height + 10);
   }
@@ -545,7 +545,7 @@ function kaPressPen(group) {
     // A number line puts its dot wherever it is pressed.
     '.perseus-widget-interactive-number-line .graphie, ' +
     // The problem feed's bar and buttons (feed.js), the notice of tabs.js, and dictate.js's Retry.
-    '[data-ka-feed], [data-ka-tabs], [data-ka-dictate], [data-ka-pomodoro]';
+    '[data-ka-feed], [data-ka-feed-launch], [data-ka-tabs], [data-ka-dictate], [data-ka-pomodoro]';
 
   // Graph points, number lines, bars and sorting cards are bare elements with
   // no role: their cursor tells that they can be dragged or clicked, or that a
@@ -866,16 +866,23 @@ html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile
 html.${FOCUS} #content-library-content-panel .exercise-chrome-content-for-mobile-zoom > div { border-top-color: transparent !important; }
 html.${FOCUS}.${BARS} { overflow: hidden !important; }
 html.${FOCUS}.${BARS} body { min-height: 100vh; transform: translateY(var(--${BARS})); }
-#ka-stylus-focus-button { position: fixed; bottom: 80px; right: 16px; z-index: 2147483647; padding: 6px 12px;
-  font: 600 14px/1.2 system-ui, sans-serif; color: #fff; background: #1865f2; border: 0; border-radius: 6px;
-  box-shadow: 0 2px 8px rgba(0,0,0,.25); cursor: pointer; }`;
+#ka-stylus-focus-button { all: unset; box-sizing: border-box; position: relative; flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px;
+  border-radius: 4px; color: #1865f2; cursor: pointer; }
+#ka-stylus-focus-button svg { width: 24px; height: 24px; }
+#ka-stylus-focus-button:hover, #ka-stylus-focus-button:focus-visible { box-shadow: inset 0 0 0 2px #1865f2; }
+#ka-stylus-focus-button:active { background: #edf3fe; color: #1b50b3; }
+#ka-stylus-focus-button::before { content: attr(aria-label); position: absolute; left: 50%; bottom: 60px; padding: 10px 16px; background: #fff; border: 1px solid #dbdcdd; border-radius: 4px;
+  box-shadow: 0 4px 8px rgba(33, 36, 44, .16); font: 16px/20px ${KaUI.FONT}; color: #21242c; white-space: nowrap; transform: translateX(-50%); visibility: hidden; }
+#ka-stylus-focus-button::after { content: ""; position: absolute; left: 50%; bottom: 52px; width: 17px; height: 17px; margin-left: -8.5px; box-sizing: border-box; background: #fff; border: solid #dbdcdd; border-width: 0 1px 1px 0;
+  transform: rotate(45deg); clip-path: polygon(100% 0, 100% 100%, 0 100%); visibility: hidden; }
+#ka-stylus-focus-button:is(:hover, :focus-visible)::before, #ka-stylus-focus-button:is(:hover, :focus-visible)::after { visibility: visible; transition: visibility 0s .1s; }`;
 
   // Shown after the user turns focus mode off during a question.
   const button = document.createElement("button");
   button.id = "ka-stylus-focus-button";
   button.type = "button";
-  button.textContent = "⤢ Focus";
-  button.title = "Back to focus mode";
+  button.innerHTML = KaUI.icon("focus");
+  button.setAttribute("aria-label", "Focus mode");
   button.addEventListener("click", (e) => {
     e.stopPropagation();
     optedOut = false;
@@ -982,11 +989,20 @@ html.${FOCUS}.${BARS} body { min-height: 100vh; transform: translateY(var(--${BA
     if (active && e.target instanceof Element && e.target.closest('[data-testid="exercise-next-question"]')) toTop = true;
   }, capture);
 
+  // In the footer, left of the microphone, Skip and Check.
+  function placeButton() {
+    const slot = KaUI.footerSlot();
+    if (!slot) { if (!button.isConnected) document.body.append(button); return; }
+    if (button.parentElement === slot.parentElement) return;
+    const mic = slot.parentElement.querySelector(":scope > [data-ka-dictate]");
+    (mic ?? slot).before(button);
+  }
+
   function update() {
     queued = false;
     clearTimeout(recheck);
     const asking = inQuestion();
-    if (asking && optedOut) { addStyle(); if (!button.isConnected) document.body.append(button); }
+    if (asking && optedOut) { addStyle(); placeButton(); }
     else button.remove();
     if (asking) { 
       lastQuestionAt = Math.max(lastQuestionAt, Date.now());

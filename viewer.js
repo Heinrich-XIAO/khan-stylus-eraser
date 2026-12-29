@@ -12,7 +12,12 @@ function el(tag, props = {}, ...kids) {
 }
 
 const day = (t) => new Date(t).toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
-const time = (t) => new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+// "1:33 p.m.", as Khan Academy writes it.
+const time = (t) => new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).replace(/\s([AP])M\b/, (_, half) => ` ${half.toLowerCase()}.m.`);
+const date = (t) => `${new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })} at ${time(t)}`;
+const icon = (path) => { const t = document.createElement("template"); t.innerHTML = `<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="${path}"/></svg>`; return t.content.firstChild; };
+const PENCIL = "M230.14,70.54,185.46,25.85a20,20,0,0,0-28.29,0L33.86,149.17A19.85,19.85,0,0,0,28,163.31V208a20,20,0,0,0,20,20H92.69a19.86,19.86,0,0,0,14.14-5.86L230.14,98.82a20,20,0,0,0,0-28.28ZM91,204H52V165l84-84,39,39ZM192,103,153,64l18.34-18.34,39,39Z"; // Phosphor (MIT)
+const BACK = "M228,128a12,12,0,0,1-12,12H69l51.52,51.51a12,12,0,0,1-17,17l-72-72a12,12,0,0,1,0-17l72-72a12,12,0,0,1,17,17L69,116H216A12,12,0,0,1,228,128Z";
 const lastStatus = (p) => p.attempts.at(-1)?.status ?? "unanswered";
 const byStart = (a, b) => a.startedAt - b.startedAt;
 
@@ -22,8 +27,8 @@ async function takesRow() {
   if (!takes.length) return;
   const seconds = Math.round(takes.reduce((sum, { audio }) => sum + (audio.size - 44) / 32000, 0));
   const save = el("button", { className: "save", textContent: "Download" }), drop = el("button", { textContent: "Delete" });
-  const row = el("div", { className: "row" }, el("span", { className: "title", textContent: "Dictation recordings" }),
-    el("span", { className: "meta", textContent: `${takes.length} take${takes.length === 1 ? "" : "s"} · ${seconds} s` }), save, drop);
+  const row = el("div", { className: "row" }, el("span", { className: "title grow", textContent: "Dictation recordings" }),
+    el("span", { className: "meta", textContent: `${takes.length} take${takes.length === 1 ? "" : "s"} · ${seconds} sec` }), save, drop);
   save.onclick = async () => {
     const href = URL.createObjectURL(await TakesDB.archive());
     el("a", { href, download: `dictation-takes-${new Date().toISOString().slice(0, 10)}.tar` }).click();
@@ -38,21 +43,23 @@ async function takesRow() {
 }
 
 async function list() {
+  main.append(el("div", { className: "head" }, el("h1", { textContent: "Question history" })));
   await takesRow();
   const sessions = (await HistoryDB.sessions()).sort((a, b) => b.startedAt - a.startedAt);
   if (!sessions.length) {
     main.append(el("p", { className: "empty", textContent: "Nothing recorded yet. Answer a question on a Khan Academy exercise and it shows up here." }));
     return;
   }
-  let heading = "";
+  const { courses = {} } = await chrome.storage.local.get("courses");
+  const table = el("div", { className: "table" }, el("div", { className: "cols" }, el("span", { textContent: "Activity" }), el("span", { textContent: "Date" }), el("span", { textContent: "Correct/total problems" })));
+  main.append(table);
   for (const s of sessions) {
-    if (day(s.startedAt) !== heading) main.append(el("h2", { textContent: heading = day(s.startedAt) }));
-    const problems = (await HistoryDB.problems(s.id)).sort(byStart);
-    const marks = el("span", { className: "marks" }, ...problems.map((p) => el("span", { className: `mark ${lastStatus(p)}`, title: lastStatus(p) })));
-    main.append(el("a", { className: "row", href: `?ids=${encodeURIComponent(s.id)}` },
-      el("span", { className: "title", textContent: s.title }),
-      marks,
-      el("span", { className: "meta", textContent: `${problems.length} question${problems.length === 1 ? "" : "s"} · ${time(s.startedAt)}` })));
+    const problems = await HistoryDB.problems(s.id);
+    const course = courses[s.path?.match(/^\/[^/]+\/[^/]+/)?.[0]]?.title;
+    table.append(el("a", { className: "row", href: `?ids=${encodeURIComponent(s.id)}` },
+      el("span", { className: "activity" }, icon(PENCIL), el("span", {}, el("div", { className: "title", textContent: s.title }), course ? el("div", { className: "meta", textContent: course }) : null)),
+      el("span", { textContent: date(s.startedAt) }),
+      el("span", { textContent: problems.length ? `${problems.filter((p) => p.attempts[0]?.status === "correct").length}/${problems.length}` : "–" })));
   }
 }
 
@@ -97,7 +104,9 @@ function frame(problem, styles, drawing, onLoad, replayable) {
   iframe.style.width = `${Math.max(width, problem.viewportWidth || width)}px`;
   iframe.style.height = "400px";
   const attrs = (o = {}) => Object.entries(o).map(([k, v]) => ` ${k.replace(/[^\w:-]/g, "")}="${attr(v)}"`).join("");
-  iframe.srcdoc = `<!DOCTYPE html><html${attrs(problem.htmlAttrs)}><head><meta charset="utf-8"><base href="https://www.khanacademy.org/">${sheets}` +
+  iframe.srcdoc = `<!DOCTYPE html><html${attrs(problem.htmlAttrs)}><head><meta charset="utf-8"><base href="https://www.khanacademy.org/">` +
+    // An extension page's own default font is smaller than a website's.
+    `<style>body{font:14px/1.4 Lato,"Noto Sans",Helvetica,Corbel,sans-serif;color:#21242c}</style>${sheets}` +
     // Focus mode's room above the question (content.js), which snapshots from before the panel's id was kept miss.
     `<style>html,body{margin:0;background:#fff;overflow:hidden}html.ka-stylus-focus .exercise-chrome-content-for-mobile-zoom{padding-top:62px!important}</style></head><body${attrs(problem.bodyAttrs)}>${withDrawing(problem.html, drawing, replayable)}</body></html>`;
   const viewport = el("div", { className: "replay-viewport" });
@@ -183,8 +192,9 @@ function analyze(events) {
 
 const duration = (ms) => {
   const s = Math.round(ms / 1000);
-  return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  return s < 60 ? `${s} sec` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} sec` : ""}`;
 };
+const clock = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
 // The drawing as it was at time t: the shape events up to t, replayed. After a
 // reload, what is still on the page is added anew; what it lost is before.
@@ -304,7 +314,7 @@ function calculatorView(states) {
 }
 
 const EVENT_LABELS = {
-  shown: "Question shown", reload: "Question reopened", hidden: "Tab hidden", visible: "Tab shown",
+  shown: "Question shown", reload: "Question reopened", hidden: "Left the page", visible: "Came back",
   scroll: "Scrolled", check: "Check", hint: "Hint", skip: "Skip", next: "Next question", "start-over": "Start over",
 };
 function eventLabel(e) {
@@ -319,52 +329,52 @@ function eventLabel(e) {
   return EVENT_LABELS[e.type] || e.type;
 }
 
-// Summary, a bar of the question's time with its tries, strokes and answer
-// inputs, and a slider that replays the page, drawing and scroll at that moment.
+// The legend's entries, in its order: which marks each stands for.
+const KEYS = [["working", "Working it out"], ["entering", "Entering the answer"], ["stroke", "Drawing"], ["erase", "Erasing"],
+  ["correct", "Correct"], ["incorrect", "Incorrect"], ["calculator", "Calculator"], ["hint", "Hint"], ["skip", "Skipped"], ["reload", "Reopened"], ["hidden", "Away from the page"]];
+
+// Summary, and the question's time as one track to replay it on, with its tries,
+// their results and what was drawn.
 function timelineView(a, setState) {
   const span = Math.max(1, a.end - a.start);
   const x = (t) => `${((t - a.start) / span) * 100}%`;
-  const box = (cls, from, to, title) => {
-    const b = el("span", { className: cls, title });
-    b.style.left = x(from);
-    b.style.width = `${Math.max(0.3, ((to - from) / span) * 100)}%`;
-    return b;
+  const bar = el("div", { className: "tl-bar" }), track = el("div", { className: "tl-phases" }), used = new Set();
+  bar.append(track);
+  const mark = (into, key, title, from, to) => {
+    used.add(key);
+    const m = el("span", { className: `tl-mark ${key}`, title });
+    m.style.left = x(from);
+    if (to !== undefined) m.style.width = `${Math.max(0.3, ((to - from) / span) * 100)}%`;
+    into.append(m);
   };
-  const bar = el("div", { className: "tl-bar" });
-  for (const [h, v] of a.hidden) bar.append(box("tl-hidden", h, Math.min(v, a.end), "Tab hidden"));
+  for (const [h, v] of a.hidden) if (h < a.end) mark(track, "hidden", "Away from the page", h, Math.min(v, a.end));
   for (const tr of a.tries) {
-    bar.append(box("tl-working", tr.from, tr.split, `Working it out: ${duration(tr.working)}`));
-    bar.append(box("tl-entering", tr.split, tr.check, `Entering the answer: ${duration(tr.entering)}`));
+    mark(track, "working", `Working it out: ${duration(tr.working)}`, tr.from, tr.split);
+    mark(track, "entering", `Entering the answer: ${duration(tr.entering)}`, tr.split, tr.check);
   }
-  for (const s of a.strokes) bar.append(box(`tl-stroke${/eras/i.test(s.tool || "") ? " erase" : ""}`, s.t, s.end, eventLabel(s)));
+  for (const s of a.strokes) mark(track, /eras/i.test(s.tool || "") ? "erase" : "stroke", eventLabel(s), s.t, s.end);
   for (const e of a.ev) {
-    if (!["answer", "calculator", "check", "result", "hint", "skip", "reload"].includes(e.type)) continue;
-    const m = el("span", { className: `tl-mark ${e.type} ${e.status || ""}`, title: `${duration(e.t - a.start)} · ${eventLabel(e)}` });
-    m.style.left = x(e.t);
-    bar.append(m);
+    const key = e.type === "result" ? e.status : e.type;
+    if (["calculator", "correct", "incorrect", "hint", "skip", "reload"].includes(key)) mark(bar, key, `${clock(e.t - a.start)} · ${eventLabel(e)}`, e.t);
   }
-  const cursor = el("span", { className: "tl-cursor" });
-  bar.append(cursor);
 
-  const lines = a.tries.map((tr, i) => el("div", { className: "tl-try" },
-    el("span", { className: `badge ${tr.status || ""}`, textContent: a.tries.length > 1 ? `Try ${i + 1}` : "Try" }),
-    el("span", { className: "tl-key working" }), `Working it out ${duration(tr.working)}`,
-    el("span", { className: "tl-key entering" }), `Entering the answer ${duration(tr.entering)}`));
-  const draw = a.strokes.length
-    ? `${a.strokes.length} stroke${a.strokes.length === 1 ? "" : "s"} (${a.erases} erasing), ${duration(a.drawingMs)} with the pen down`
-    : "No scratchpad strokes";
+  const parts = (tr) => [[tr.working, "working it out"], [tr.entering, "entering the answer"]].filter(([ms]) => ms >= 1000).map(([ms, what]) => `${duration(ms)} ${what}`);
+  const lines = a.tries.map((tr, i) => el("div", {}, el("strong", { textContent: `Try ${i + 1}` }),
+    ` ${parts(tr).join(", ") || "less than 1 sec"}`));
+  const strokes = a.strokes.length ? ` · ${a.strokes.length} stroke${a.strokes.length === 1 ? "" : "s"} on the scratchpad${a.erases ? `, ${a.erases} erasing` : ""}` : "";
   const summary = el("div", { className: "tl-summary" }, ...lines,
-    el("div", { className: "meta", textContent: `${draw} · ${duration(a.worked)} of work on the question` }));
+    el("div", { className: "meta", textContent: `Time on this question: ${duration(a.worked)}${strokes}` }));
+  const legend = el("div", { className: "tl-legend" },
+    ...KEYS.filter(([key]) => used.has(key)).map(([key, text]) => el("span", {}, el("span", { className: `tl-key ${key}` }), text)));
 
-  const slider = el("input", { type: "range", min: a.start, max: a.end, value: a.end, step: "any", className: "tl-slider" });
+  const slider = el("input", { type: "range", min: a.start, max: a.end, value: a.end, step: "any", className: "tl-slider", ariaLabel: "Replay position" });
   const at = el("span", { className: "meta tl-at" });
   const calculator = calculatorView(a.calculator);
   const show = () => {
     const t = +slider.value;
-    cursor.style.left = x(t);
     calculator?.show(t >= a.end ? null : t);
     const last = a.ev.filter((e) => e.t <= t && e.type !== "page").at(-1);
-    at.textContent = `${duration(t - a.start)}${last ? ` · ${eventLabel(last)}` : ""}`;
+    at.textContent = `${clock(t - a.start)} / ${clock(span)}${last && t < a.end ? ` · ${eventLabel(last)}` : ""}`;
     setState(t >= a.end ? null : {
       t,
       shapes: shapesAt(a.shapes, t),
@@ -375,13 +385,8 @@ function timelineView(a, setState) {
     });
   };
   slider.addEventListener("input", show);
-  bar.addEventListener("click", (e) => {
-    const r = bar.getBoundingClientRect();
-    slider.value = a.start + ((e.clientX - r.left) / r.width) * span;
-    show();
-  });
   let raf = 0, lastFrame = 0;
-  const stop = () => { cancelAnimationFrame(raf); raf = 0; play.textContent = "Replay (4×)"; };
+  const stop = () => { cancelAnimationFrame(raf); raf = 0; play.textContent = "Replay"; };
   const step = (now) => {
     const dt = Math.min(100, now - lastFrame);
     lastFrame = now;
@@ -390,7 +395,7 @@ function timelineView(a, setState) {
     if (+slider.value >= a.end) return stop();
     raf = requestAnimationFrame(step);
   };
-  const play = el("button", { textContent: "Replay (4×)", className: "tl-play", onclick: () => {
+  const play = el("button", { textContent: "Replay", title: "At 4 times the speed", className: "tl-play", onclick: () => {
     if (raf) return stop();
     if (+slider.value >= a.end) slider.value = a.start;
     play.textContent = "Pause";
@@ -398,7 +403,7 @@ function timelineView(a, setState) {
     raf = requestAnimationFrame(step);
   } });
   show();
-  return el("div", { className: "timeline" }, summary, bar, el("div", { className: "tl-controls" }, play, slider, at), calculator?.box);
+  return el("div", { className: "timeline" }, summary, legend, el("div", { className: "tl-track" }, bar, slider), el("div", { className: "tl-controls" }, play, at), calculator?.box);
 }
 
 async function show(id) {
@@ -413,9 +418,9 @@ async function show(id) {
     section.remove();
   } });
   const section = el("section", { className: "session" },
-    el("div", { className: "session-head" },
-      el("h2", {}, el("a", { href: `https://www.khanacademy.org${s.path}`, target: "_blank", textContent: s.title })),
-      el("span", { className: "meta", textContent: `${day(s.startedAt)} · ${time(s.startedAt)}` }),
+    el("div", { className: "head" },
+      el("div", {}, el("h1", { textContent: s.title }),
+        el("p", { className: "meta" }, `${date(s.startedAt)} · `, el("a", { href: `https://www.khanacademy.org${s.path}`, target: "_blank", textContent: "Go to exercise" }))),
       del));
   for (const p of problems.sort(byStart)) {
     const drawing = drawingOf.get(p.id);
@@ -487,6 +492,6 @@ async function show(id) {
 
 (async () => {
   if (!ids) return list();
-  main.append(el("p", {}, el("a", { href: "viewer.html", textContent: "← All sessions" })));
+  main.append(el("a", { className: "back", href: "viewer.html" }, icon(BACK), "Question history"));
   for (const id of ids) await show(id);
 })();

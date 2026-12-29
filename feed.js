@@ -1,7 +1,7 @@
 // The problem feed: one set of problems after another on Khan Academy's own
 // exercise pages, so mastery, the scratchpad, focus mode and the question
 // history all work as usual. feed-core.js decides what comes next; this drives
-// the page and shows the bar on top and the sheet between sets. feed.html has
+// the page and shows the strip on top and the sheet between sets. feed.html has
 // the settings and results.
 (() => {
   if (window !== window.top || location.hostname !== "www.khanacademy.org" || !chrome.storage?.local) return;
@@ -61,6 +61,7 @@
 
   const question = () => find(".perseus-renderer");
   const checkButton = () => find('[data-testid="exercise-check-answer"]');
+  const letsGoButton = () => find("button, a", (el) => /^let['’]s go!?$/i.test(label(el)));
 
   const label = (el) => el?.textContent.trim() ?? "";
   // Exercises this page has shown. Khan Academy keeps their old set in memory
@@ -416,69 +417,125 @@
   const host = document.createElement("div");
   host.setAttribute("data-ka-feed", "");
   const root = host.attachShadow({ mode: "open" });
-  root.innerHTML = `<style>
-    :host { all: initial; position: fixed; inset: 0; z-index: 2147483646; pointer-events: none; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #21242c; }
-    * { box-sizing: border-box; }
-    [hidden] { display: none !important; }
-    button { font: 600 15px/1.2 inherit; font-family: inherit; cursor: pointer; border: 0; background: none; color: #1865f2; border-radius: 8px; }
-    button:focus-visible { outline: 2px solid #1865f2; outline-offset: 2px; }
-    .bar { pointer-events: auto; position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: min(760px, calc(100vw - 32px));
-      height: 40px; padding: 0 8px 0 14px; background: #fff; border: 1px solid #e3e5ea; border-radius: 20px; box-shadow: 0 2px 10px rgba(10, 42, 102, .12); white-space: nowrap; overflow: hidden; }
-    .bar .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-    .bar .left { color: #5f6368; font-size: 13px; font-variant-numeric: tabular-nums; }
-    .bar button { font-size: 13px; padding: 7px 10px; color: #5f6368; }
-    .bar button:hover { color: #21242c; background: #f1f2f5; }
-    .time { position: absolute; left: 0; bottom: 0; height: 3px; background: #1865f2; transition: width .4s; }
-    .tag { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 10px; background: #e8effd; color: #0a4fc4; white-space: nowrap; }
-    .tag.unfinished, .tag.return { background: #fdf0dc; color: #8a5200; }
-    .tag.easier, .tag.review { background: #e3f4e8; color: #1f7a3d; }
-    .tag.wildcard { background: #efe6fb; color: #6a3bb5; }
-    .note { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); padding: 7px 14px; border-radius: 16px; background: #21242c; color: #fff; font-size: 14px; white-space: nowrap; }
-    .sheet { pointer-events: auto; position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #e3e5ea; box-shadow: 0 -6px 24px rgba(10, 42, 102, .14); animation: up .18s ease-out; }
-    .sheet .in { max-width: 1040px; margin: 0 auto; padding: 20px 24px; display: flex; gap: 24px; align-items: flex-end; flex-wrap: wrap; }
+  root.innerHTML = `<style>${KaUI.css}
+    :host { position: fixed; inset: 0; z-index: 1070; pointer-events: none; }
+    .strip { pointer-events: auto; position: absolute; left: 0; right: 0; height: 57px; background: #fff; border-bottom: 1px solid #dbdcdd; }
+    .strip .in { display: flex; align-items: center; gap: 16px; max-width: 1200px; height: 100%; margin: 0 auto; padding: 0 20px; }
+    .strip .title { flex: 0 1 auto; min-width: 0; margin: 0; font-size: 20px; line-height: 24px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .goal { flex: none; margin-left: auto; min-width: 224px; }
+    .goal .left { display: block; font-size: 14px; font-weight: 700; line-height: 20px; font-variant-numeric: tabular-nums; }
+    .track { position: relative; height: 6px; margin-top: 4px; border-radius: 10px; background: rgba(33, 36, 44, .08); }
+    .time { display: block; position: relative; height: 6px; border-radius: 10px; background: #9059ff; transition: width .4s; }
+    .time::after { content: ""; position: absolute; right: -5px; top: -4px; width: 10px; height: 10px; border: 2px solid #fff; border-radius: 50%; background: #9059ff; box-sizing: content-box; }
+    .tag { flex: none; padding: 2px 8px; border-radius: 4px; background: #edf3fe; color: #1b50b3; font-size: 12px; line-height: 16px; font-weight: 700; white-space: nowrap; }
+    .banner { position: absolute; right: 16px; width: max-content; max-width: min(640px, calc(100vw - 32px)); }
+    .sheet { pointer-events: auto; position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #dbdcdd; box-shadow: 0 1px 4px rgba(0, 0, 0, .1); animation: up .18s ease-out; }
+    .sheet .in { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; min-height: 65px; padding: 8px 16px; }
     .sheet .say { flex: 1 1 380px; }
-    .sheet h2 { margin: 0 0 4px; font-size: 20px; line-height: 1.3; }
-    .sheet p { margin: 4px 0 0; }
-    .sheet .do { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
-    .sheet .do button { padding: 13px 16px; }
-    .sheet .do button:hover { background: #f1f5fe; }
-    .sheet .do .quiet { color: #5f6368; }
-    .sheet .do [data-primary], .launch { background: #1865f2; color: #fff; }
-    .sheet .do [data-primary] { padding: 13px 22px; }
-    .sheet .do [data-primary]:hover, .launch:hover { background: #0f52cc; }
-    .launch { pointer-events: auto; position: absolute; right: 16px; bottom: 24px; padding: 13px 20px; border-radius: 24px; box-shadow: 0 2px 10px rgba(0, 0, 0, .22); }
-    .launch.top { top: 10px; bottom: auto; right: auto; left: 50%; transform: translateX(-50%); }
+    .sheet .say:has(p) { padding: 16px 0; }
+    .sheet h2 { margin: 0; font-size: 20px; line-height: 24px; font-weight: 700; }
+    .sheet p { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: 16px; line-height: 22px; }
+    .sheet .do { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 16px; margin-left: auto; }
+    .sheet .do .primary { min-width: 130px; }
     @keyframes up { from { transform: translateY(100%); } }
     @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } .time { transition: none; } }
+    @media (max-width: 900px) { .goal .track { display: none; } }
   </style>
-  <div class="bar" hidden><span class="tag"></span><span class="title"></span><span class="left"></span><button class="swap" type="button">Swap</button><button class="stop" type="button">Stop</button><span class="time"></span></div>
-  <div class="note" role="status" hidden></div>
-  <section class="sheet" aria-label="Problem feed" hidden><div class="in"><div class="say"></div><div class="do"></div></div></section>
-  <button class="launch" type="button" hidden></button>`;
+  <div class="bar strip" hidden><div class="in"><span class="tag"></span><h2 class="title"></h2><div class="goal"><span class="left"></span><div class="track"><span class="time"></span></div></div><button class="swap small tertiary" type="button">Swap</button><button class="stop small secondary" type="button">Stop</button></div></div>
+  <div class="note banner" role="status" hidden>${KaUI.icon("info")}<span></span></div>
+  <section class="sheet" aria-label="Problem feed" hidden><div class="in"><div class="say"></div><div class="do"></div></div></section>`;
+
+  // The launch button has a host of its own, which goes where the page has
+  // room for a button: see placeLaunch.
+  const launchHost = document.createElement("div");
+  launchHost.setAttribute("data-ka-feed-launch", "");
+  const launchRoot = launchHost.attachShadow({ mode: "open" });
+  launchRoot.innerHTML = `<style>${KaUI.css}
+    :host { display: block; }
+    :host([place="footer"]) { margin-right: 16px !important; } /* over the page's reset */
+    :host([place="course"]) { margin-left: auto !important; }
+    :host([place="strip"]) { position: fixed; left: 0; right: 0; z-index: 1070; }
+    :host([place="streak"]) { margin-left: 16px !important; }
+    .launch { display: flex; align-items: center; gap: 8px; }
+    .launch .icon { width: 16px; height: 16px; }
+    :host([place="corner"]) { position: fixed; right: 16px; bottom: 24px; z-index: 1070; }
+    .launches { display: flex; align-items: center; gap: 16px; }
+    h2 { display: none; margin: 0 auto 0 0; font-size: 20px; line-height: 24px; font-weight: 700; white-space: nowrap; }
+    :host([place="strip"]) .back { height: 57px; background: #fff; border-bottom: 1px solid #dbdcdd; }
+    :host([place="strip"]) .launches { max-width: 1200px; height: 100%; margin: 0 auto; padding: 0 20px; }
+    :host([place="strip"]) h2 { display: block; }
+  </style><div class="back"><div class="launches"><h2>Problem feed</h2><button class="launch" type="button"></button></div></div>`;
+  const $launch = (sel) => launchRoot.querySelector(sel);
   const $ = (sel) => root.querySelector(sel);
   const TAGS = { unfinished: "Unfinished", return: "Back to this", new: "New", review: "Review", wildcard: "Something different", easier: "Easier first", quiz: "Quiz" };
   const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
-  const tagged = (card) => el("p", {}, el("span", { className: `tag ${card.reason}`, textContent: TAGS[card.reason] }), ` ${card.title}`);
+  const tagged = (card) => el("p", {}, el("span", { className: "tag", textContent: TAGS[card.reason] }), card.title);
 
   let busy = false, sheet = null, noteTimer = 0;
   let sheetAt = ""; // the page the sheet came up on
 
   function note(text) {
-    $(".note").textContent = text;
+    $(".note span").textContent = text;
     $(".note").hidden = false;
     clearTimeout(noteTimer);
     noteTimer = setTimeout(() => { $(".note").hidden = true; }, 4000);
   }
 
-  // Where the launch button goes. Khan Academy's own main button (Check, Let's
-  // go, Up next) is in the bottom right corner of exercises, videos and
-  // articles: there it only shows to go on with an open session, on top. Never in a quiz,
-  // which starts the feed by itself, in a test, or on an account form.
+  // Where the launch button goes: beside Let's go in the footer of an
+  // exercise's start screen, beside a course's title, else at the end of the
+  // streak strip, or in a strip on top of an exercise in focus mode. Videos and articles only have it to go on with an open
+  // session. Never in a quiz, which starts the feed by itself, in a test, or on
+  // an account form.
   function launchPlace() {
     const path = location.pathname;
     if (/^\/(login|signup|settings|donate)\b|\/(quiz|test)\//.test(path)) return null;
-    if (/\/[eva]\//.test(path)) return state.session && "top";
-    return question() ? null : "corner";
+    if (/\/e\//.test(path)) {
+      if (!state.session) return null;
+      // Not before the exercise is there: a page still loading has no place for it.
+      if (letsGoButton() || question()) exerciseAt = path;
+      return letsGoButton() ? "footer" : exerciseAt === path ? "strip" : null;
+    }
+    if (/\/[va]\//.test(path)) return state.session && find("h1, h2") ? "strip" : null;
+    if (question()) return null;
+    return courseTitle() ? "course" : streakEnd() ? "streak" : find("h1, h2") ? "corner" : null;
+  }
+  // The right end of the streak strip, where Khan Academy has a button of its
+  // own on some pages: null if it's taken or there's no such strip.
+  function streakEnd() {
+    const row = find("section.stp-animated-banner > div");
+    if (!row || row.children.length < 2 || row.clientWidth < 900 || row.querySelector('[data-testid="stp-cta-button"]')) return null;
+    return row.lastElementChild;
+  }
+  let exerciseAt = ""; // the exercise page that has loaded
+  const courseTitle = () => find('[data-testid="course-unit-title"]');
+
+  // The parent the launch buttons go in, and the element they go before (null: at the end).
+  function launchSlot(place) {
+    if (place === "course") return [courseTitle().parentElement.parentElement, null];
+    if (place === "streak") return [streakEnd(), null];
+    if (place !== "footer") return [document.body, null];
+    // Up to the row that spans the footer, to stand left of Let's go.
+    const footer = letsGoButton().closest('[data-testid="content-library-footer"]');
+    let next = letsGoButton();
+    while (footer?.contains(next.parentElement.parentElement) && next.parentElement.offsetWidth < footer.offsetWidth * 0.8) next = next.parentElement;
+    return [next.parentElement, next];
+  }
+  function placeLaunch(place) {
+    const [parent, next] = launchSlot(place);
+    if (launchHost.parentElement !== parent || launchHost.getAttribute("place") !== place) {
+      launchHost.setAttribute("place", place);
+      parent.insertBefore(launchHost, next);
+      // A long greeting gives way to the button instead of pushing it out.
+      if (place === "streak") Object.assign(parent.previousElementSibling.style, { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
+    }
+    launchHost.style.top = place === "strip" ? `${stripTop()}px` : "";
+  }
+
+  // The strips lie over Khan Academy's streak strip, or while focus mode hides
+  // it, over the room focus mode leaves above the question.
+  function stripTop() {
+    const under = find("section.stp-animated-banner") ?? find("#content-library-content-panel");
+    return under ? Math.max(0, Math.round(under.getBoundingClientRect().top - host.getBoundingClientRect().top)) : 0;
   }
 
   function render() {
@@ -489,21 +546,36 @@
     const cur = session?.current;
     const bar = onCard() || (moving && cur);
     $(".bar").hidden = !bar || !!sheet;
+    const top = stripTop();
+    $(".bar").style.top = `${top}px`;
+    $(".note").style.top = `${top + 73}px`;
     if (bar) {
       const at = Core.progress(state, cur.course);
-      $(".bar .tag").className = `tag ${cur.reason}`;
       $(".bar .tag").textContent = TAGS[cur.reason];
       $(".bar .title").textContent = cur.title;
-      $(".bar .left").textContent = moving ? "Loading…" : !at ? "" : at.target === null ? `${at.pct}% mastery` : at.met ? "100% of today done"
-        : `${at.today === null ? `${at.pct}% → ${at.target}% mastery` : `${at.today}% of today done`}, about ${Math.max(1, Math.ceil(at.leftMs / 60e3))} min of work left`;
-      $(".time").style.width = `${at?.today ?? 0}%`;
+      $(".bar .left").textContent = moving ? "Loading…" : !at ? "" : at.target === null ? `Course mastery: ${at.pct}%` : at.met ? "100% of today done"
+        : `${at.today === null ? `Course mastery: ${at.pct}% → ${at.target}%` : `${at.today}% of today done`}, about ${Math.max(1, Math.ceil(at.leftMs / 60e3))} min of work left`;
+      $(".track").hidden = moving || !at;
+      $(".time").style.width = `${at?.today ?? at?.pct ?? 0}%`;
       $(".swap").hidden = moving || !Core.canSwap(session);
     }
     const place = launchPlace();
-    $(".launch").hidden = !!sheet || moving || bar || !place;
-    $(".launch").classList.toggle("top", place === "top");
-    $(".launch").disabled = busy;
-    $(".launch").textContent = busy ? "Finding your next problem…" : session ? "Continue the feed" : "Start the problem feed";
+    const showLaunch = !sheet && !moving && !bar && !!place;
+    if (!showLaunch) return launchHost.remove();
+    for (const b of launchRoot.querySelectorAll("button")) {
+      b.disabled = busy;
+      b.classList.toggle("small", place === "strip" || place === "streak");
+    }
+    // Let's go, and Check, stay the page's one filled button.
+    $launch(".launch").className = `launch ${place === "strip" || place === "streak" ? "small " : ""}${place === "streak" || place === "corner" ? "primary" : "secondary"}`;
+    const words = busy ? "Finding your next problem…" : session ? "Continue the feed" : "Start the problem feed";
+    // The arrow is on Khan Academy's own button in the streak strip.
+    if ($launch(".launch").dataset.shows !== `${place} ${words}`) {
+      $launch(".launch").textContent = words;
+      if (place === "streak" && !busy) $launch(".launch").insertAdjacentHTML("beforeend", KaUI.icon("arrow"));
+      $launch(".launch").dataset.shows = `${place} ${words}`;
+    }
+    placeLaunch(place);
   }
 
   const list = (titles) => titles.length < 2 ? titles.join("") : `${titles.slice(0, -1).join(", ")} and ${titles.at(-1)}`;
@@ -530,11 +602,11 @@
       const [first] = session.queue, easier = first?.reason === "easier" ? first : null;
       const again = session.queue.find((c) => c.reason === "return");
       const slips = mistakes.length * 2 >= set.total - set.right && mistakes.length > 0;
-      say.push(el("h2", { textContent: `${set.right} of ${set.total} on ${card.title}` }));
-      if (mistakes.length) say.push(el("p", { textContent: `What went wrong: ${list([...new Set(mistakes)].map((m) => m[0].toLowerCase() + m.slice(1)))}.` }));
-      say.push(el("p", { textContent: again && !over ? (easier ? "Take one easier skill first, then come back to it." : "Give it one more go.")
+      say.push(el("h2", { textContent: `You got ${set.right} of ${set.total} correct` }));
+      if (mistakes.length) say.push(el("p", { textContent: `Watch out for: ${list([...new Set(mistakes)].map((m) => m[0].toLowerCase() + m.slice(1)))}.` }));
+      say.push(el("p", { textContent: again && !over ? (easier ? "Try an easier skill first, then come back to this one." : "Give it one more go.")
         : `${over ? "Today's target is reached." : "That's enough of it for today."} It's saved as your first problem next time.` }));
-      if (easier) actions.push([over ? "Finish on an easier one" : "Easier one first", () => next()]);
+      if (easier) actions.push([over ? "Finish on an easier skill" : "Try an easier skill", () => next()]);
       if (again && !over) actions[slips ? "unshift" : "push"]([easier ? "Just slips: try again" : "Try again", () => { Core.retryNow(session); next(); }]);
       if (!actions.length && !over) actions.push(["Next", () => next()]);
       actions.push(stop);
@@ -569,7 +641,7 @@
     $(".say").replaceChildren(...say);
     // The primary button sits at the right end, where Khan Academy's own is.
     const buttons = actions.map(([label, run], i) => {
-      const b = el("button", { type: "button", textContent: label, className: label === stop[0] ? "quiet" : "" });
+      const b = el("button", { type: "button", textContent: label, className: !i ? "primary" : label === stop[0] || actions.length > 2 && i > 1 ? "tertiary" : "secondary" });
       if (!i) b.setAttribute("data-primary", "");
       // A second quick press of the tablet button or Enter was meant for the page.
       b.addEventListener("click", (e) => { if (e.detail || Date.now() - finishedAt > UNSEEN_MS) run(); });
@@ -577,6 +649,8 @@
     });
     $(".do").replaceChildren(...buttons.reverse());
     $(".sheet").hidden = false;
+    // Over the exercise's footer, not over the list of lessons beside it.
+    $(".sheet").style.left = `${find('[data-testid="content-library-footer"]')?.getBoundingClientRect().left ?? 0}px`;
     html.style.setProperty("--ka-feed-sheet", `${$(".sheet").offsetHeight}px`); // for pomodoro.js
     render();
     liftPopover();
@@ -603,13 +677,15 @@
     render();
   }
 
-  $(".launch").addEventListener("click", start);
+  $launch(".launch").addEventListener("click", start);
   $(".stop").addEventListener("click", () => showSheet("end"));
   $(".swap").addEventListener("click", () => { Core.swap(state.session); next(); });
   // Holding Enter on the last Check must not run on through the sheet.
   host.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.repeat) e.preventDefault(); });
   // Typing in the feed isn't an answer, nor a page shortcut.
-  for (const t of ["keydown", "keyup", "keypress"]) host.addEventListener(t, (e) => e.stopPropagation());
+  for (const t of ["keydown", "keyup", "keypress"]) for (const h of [host, launchHost]) h.addEventListener(t, (e) => e.stopPropagation());
+  // The strips follow the page's layout.
+  addEventListener("resize", () => { if (host.isConnected) render(); }, { signal: kaLifetime });
 
   // ---- Start up ----
 
@@ -637,5 +713,5 @@
     if (location.hash === "#ka-feed") { history.replaceState(history.state, "", location.pathname + location.search); start(); }
   });
 
-  kaLifetime.addEventListener("abort", () => { clearInterval(timer); clearTimeout(noteTimer); html.style.removeProperty("--ka-feed-sheet"); host.remove(); });
+  kaLifetime.addEventListener("abort", () => { clearInterval(timer); clearTimeout(noteTimer); html.style.removeProperty("--ka-feed-sheet"); host.remove(); launchHost.remove(); });
 })();
