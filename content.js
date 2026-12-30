@@ -1280,3 +1280,57 @@ html.${FOCUS}.${BARS} body { min-height: 100vh; transform: translateY(var(--${BA
   for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(t, onPointer, opts);
   for (const t of ["mousemove", "mouseup"]) window.addEventListener(t, onMouse, opts);
 })();
+
+// Keep the scratchpad aligned vertically with the question when the exercise
+// grows taller (after answering, showing rationales, or opening hints): Khan
+// Academy shifts #drawing-area-shapes-group down by half of the height change,
+// even though the question stays at the top. Counter-shift every existing shape
+// by -dy so old strokes stay where they were drawn and new strokes match them.
+(() => {
+  const ROUND = (n) => Math.round(n * 100) / 100;
+  function groupY(group) {
+    const list = group?.transform?.baseVal;
+    let y = 0;
+    for (let i = 0; i < (list?.numberOfItems ?? 0); i++) y += list.getItem(i).matrix.f;
+    return y;
+  }
+  function shiftY(el, dy) {
+    if (el.localName === "rect") return;
+    if (el.localName === "foreignObject") {
+      const y = parseFloat(el.getAttribute("y"));
+      if (Number.isFinite(y)) el.setAttribute("y", ROUND(y + dy));
+      return;
+    }
+    if (el.localName === "path") {
+      const d = el.getAttribute("d");
+      if (!d) return;
+      let i = 0;
+      el.setAttribute("d", d.replace(/-?(\d+\.?\d*|\.\d+)(e-?\d+)?/gi, (n) => ` ${ROUND(parseFloat(n) + (i++ % 2 ? dy : 0))}`));
+      return;
+    }
+    for (const c of el.children) shiftY(c, dy);
+  }
+
+  let observed = null, lastY = 0;
+  const obs = new MutationObserver(() => {
+    if (!observed) return;
+    const y = groupY(observed), dy = y - lastY;
+    lastY = y;
+    if (Math.abs(dy) < 0.01) return;
+    const shapes = [...observed.children].filter((el) => el.localName !== "rect");
+    if (!shapes.length) return;
+    for (const el of shapes) shiftY(el, -dy);
+  });
+
+  function attach() {
+    const g = document.querySelector("#drawing-area-shapes-group");
+    if (g === observed) return;
+    obs.disconnect();
+    observed = g;
+    lastY = groupY(g);
+    if (g) obs.observe(g, { attributes: true, attributeFilter: ["transform"] });
+  }
+  kaObserve(attach);
+  attach();
+  kaLifetime.addEventListener("abort", () => obs.disconnect());
+})();

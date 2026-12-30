@@ -80,3 +80,23 @@ run("the question history knows the tool with the menu closed", {}, async (h) =>
   await until(async () => (await tools()).length >= 4, 10000, "the strokes").catch(() => {});
   assert.deepEqual((await tools()).sort(), ["stroke Eraser Tool", "stroke Pen Tool", "tool Eraser Tool", "tool Pen Tool"]);
 });
+
+run("answering or opening hints doesn't offset the scratchpad from the question", { hints: 400 }, async (h) => {
+  const gaps = () => h.page.evaluate(() => {
+    const qTop = document.querySelector("#text").getBoundingClientRect().top;
+    return [...document.querySelectorAll("#drawing-area-shapes-group > path")].map((p) => Math.round(p.getBoundingClientRect().top - qTop));
+  });
+  await open(h);
+  await stroke(h, 200, 150, 40);
+  const [before] = await gaps();
+  await open(h);
+  await h.answer("1");
+  await h.page.click('[data-testid="exercise-skip-button"]'); // "Hints": grows the exercise by 400 px
+  await sleep(300);
+  await open(h);
+  const [after] = await gaps();
+  assert.ok(Math.abs(after - before) <= 1, `existing stroke moved from ${before} to ${after}`);
+  await stroke(h, 260, 150, 40);
+  const [, second] = await gaps();
+  assert.ok(Math.abs(second - before) <= 1, `new stroke at ${second}, expected ${before}`);
+});
