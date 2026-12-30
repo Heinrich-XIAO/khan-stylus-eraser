@@ -249,3 +249,21 @@ run("a strip has a row of its own: the page moves down for it, sidebar included"
   await h.tablet("second");
   await check("the bar in the streak strip's place");
 });
+
+run("the day's bar has a part per course, as wide as the skills it needs", { cfg: { levels: {} }, storage: { ...LINKS, courses: { ...course([skill("a"), skill("b"), skill("c"), skill("d")]),
+  "/math/z": { id: "/math/z", path: "/math/z", title: "Zoology", on: true, seenAt: 1, skills: ["w", "x", "y", "z"].map((s) => ({ ...skill(s), path: `/math/z/u1/l/e/${s}` })) } } } }, async (h) => {
+  await (await h.worker()).evaluate(() => {
+    const day = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" }), real = self.fetch;
+    self.fetch = async (url, init) => String(url).startsWith("https://docs.google.com/")
+      ? new Response(`,Course,Course Target,Zoology,Zoology Target\r\n${day},,25%,,75%`, { headers: { "content-type": "text/csv" } }) : real(url, init);
+  });
+  await start(h);
+  const key = async () => (await h.feed(".key span").allInnerTexts()).join();
+  const share = () => h.feed(".split").evaluate((t) => { const w = (e) => e.getBoundingClientRect().width; return [...t.children].map((p) => [Math.round((4 * w(p)) / w(t)), Math.round((100 * w(p.firstChild)) / w(p))]); });
+  await until(async () => await key() === "Course 0/1,Zoology 0/3", 3000, "the courses");
+  assert.deepEqual(await share(), [[1, 0], [3, 0]]);
+  const now = (await h.feed(".key .now").innerText()).startsWith("Course") ? 0 : 1;
+  await h.doSet(0, 3);
+  await until(async () => (await share())[now][1] === (now ? 25 : 75), 3000, "three right answers");
+  assert.equal((await share())[1 - now][1], 0);
+});

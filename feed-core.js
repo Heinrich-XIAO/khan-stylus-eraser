@@ -319,32 +319,39 @@ const KaFeedCore = (() => {
     return Math.max(0, accuracy(card.set) - earlier);
   }
 
-  // How far a course is today: { pct, target, met, today, leftMs }, or only its
-  // pct on a day without a target. today is the percentage done of the skills
-  // from where the day started to the target, the set underway included, and 0
-  // if mastery has dropped from the target or above.
-  // leftMs is the work still to do, an estimate.
+  // How far a course is today: { pct, target, met, name, need, done, leftMs }, or
+  // only its pct on a day without a target. need is how many skills today asks
+  // for, from where the day started to the target, and done how many of them
+  // there are, the set underway included. leftMs is the work still to do, an estimate.
   function progress({ courses, skills, session, log, plan }, id, now = Date.now()) {
     const course = courses[id];
     if (!course?.skills.length) return null;
-    const pct = mastery(course, skills), { target = null } = Sheet.today(plan, course.title, now) ?? {};
+    const pct = mastery(course, skills), { target = null, name } = Sheet.today(plan, course.title, now) ?? {};
     if (target === null) return { pct, target };
     const met = pct >= target;
     // The fewest skills that show as the target, rounded as pct is.
     const goal = Math.ceil(((Math.ceil(target) - 0.5) / 100) * course.skills.length - 1e-9);
     const from = dayStart(course, skills, now), have = proficient(course, skills), cur = session.current;
-    const today = met ? 100 : from >= goal ? 0 : Math.min(99, Math.max(0, Math.round((100 * (have + underway(course, skills, cur, now) - from)) / (goal - from))));
+    const need = Math.max(0, goal - Math.min(from, have));
+    const done = met ? need : Math.min(need, Math.max(0, have + underway(course, skills, cur, now) - from));
     const spent = canGain(course, skills, cur) ? cardMs(session) : 0;
-    return { pct, target, met, today, leftMs: met ? 0 : Math.max(0, (goal - have) * pace(log, session) - spent) };
+    return { pct, target, met, name, need, done, leftMs: met ? 0 : Math.max(0, (goal - have) * pace(log, session) - spent) };
+  }
+
+  // All of today: { today, leftMs, parts }, the parts being the progress of each
+  // course with a target, or null without any. today is the percentage done of
+  // the skills they need together.
+  function day(state, now = Date.now()) {
+    const parts = enabled(state.courses).map((c) => ({ id: c.id, ...progress(state, c.id, now) })).filter((p) => p.target !== null);
+    if (!parts.length) return null;
+    const sum = (key) => parts.reduce((n, p) => n + p[key], 0);
+    return { today: parts.every((p) => p.met) ? 100 : Math.min(99, Math.round((100 * sum("done")) / sum("need"))), leftMs: sum("leftMs"), parts };
   }
 
   // Every course with a target today has reached it, and the learner hasn't
   // chosen to go on.
   const reached = (state, id, now) => !!progress(state, id, now)?.met;
-  function doneToday(state, now) {
-    const aimed = enabled(state.courses).filter((c) => (progress(state, c.id, now)?.target ?? null) !== null);
-    return !state.session.past && aimed.length > 0 && aimed.every((c) => reached(state, c.id, now));
-  }
+  const doneToday = (state, now) => !state.session.past && day(state, now)?.today === 100;
   // The next card, from the courses still short of today's target.
   function pickToday(state) {
     if (state.session.past) return pickNext(state);
@@ -402,7 +409,7 @@ const KaFeedCore = (() => {
   }
 
   return { GOOD, LEVELS, parseSkillPath, accuracy, isBad, isDone, isQuiz, startQuiz, mergeCourse, unfinished, pickNext, newSession, finishSet, retryNow,
-    withBonus, kept, started, canSwap, swap, endSession, importHistory, mastery, cardMs, progress, doneToday, pickToday, toNumber, diagnose, stats };
+    withBonus, kept, started, canSwap, swap, endSession, importHistory, mastery, cardMs, progress, day, doneToday, pickToday, toNumber, diagnose, stats };
 })();
 
 if (typeof module !== "undefined") module.exports = KaFeedCore;

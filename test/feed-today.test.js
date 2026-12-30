@@ -12,7 +12,7 @@ const set = (when, right = 4) => ({ course: ID, sets: [{ at: when, right, total:
 const PLAN = { courses: S.parse(",Statistics,Statistics Target\nDec 28,63%,71%\nDec 29,,73%\nDec 30,,75%\nDec 31,,77%") };
 const setup = (course, skills = {}) => ({ courses: { [ID]: course }, skills, session: F.newSession(NOW), log: [], plan: PLAN });
 const read = (s, n, now) => { s.courses[ID] = F.mergeCourse(s.courses[ID], page(n), now, s); };
-const today = (s, now = NOW) => F.progress(s, ID, now).today;
+const today = (s, now = NOW) => F.day(s, now).today;
 
 test("nothing done today is 0%, though yesterday isn't in the sheet", () => {
   assert.equal(today(setup(known(86, at(29, 20)))), 0);
@@ -83,4 +83,19 @@ test("time on a quiz isn't taken off the work left", () => {
   F.startQuiz(s, { path: `${ID}/u/quiz/q`, title: "Quiz 1" }, NOW);
   s.session.activeMs += 10 * 60e3;
   assert.equal(left(), before);
+});
+
+test("the day is every course's skills together, each a part as big as what it needs", () => {
+  const names = ["Calculus", "Chemistry", "Statistics"], need = [1, 5, 3];
+  const s = setup();
+  s.courses = Object.fromEntries(names.map((title, i) => [title, { id: title, title, on: true, seenAt: at(29, 20), skills: levels(50 - need[i], 100).map((k) => ({ ...k, slug: title + k.slug })) }]));
+  s.courses.other = { id: "other", title: "Biology", on: true, seenAt: 1, skills: levels(1, 9) }; // no target
+  s.plan = { courses: S.parse(`,${names.flatMap((n) => [n, `${n} Target`])}\nDec 30,,50%,,50%,,50%`) };
+  const parts = () => F.day(s, NOW).parts.map((p) => [p.name, p.done, p.need]);
+  assert.deepEqual([F.day(s, NOW).today, parts()], [0, [["Calculus", 0, 1], ["Chemistry", 0, 5], ["Statistics", 0, 3]]]);
+  s.skills = Object.fromEntries(["Calculuss60", "Chemistrys60", "Chemistrys61"].map((k) => [k, set(at(30, 9))]));
+  assert.deepEqual([F.day(s, NOW).today, parts()], [33, [["Calculus", 1, 1], ["Chemistry", 2, 5], ["Statistics", 0, 3]]]);
+  assert.equal(F.doneToday(s, NOW), false);
+  s.plan = null;
+  assert.equal(F.day(s, NOW), null);
 });

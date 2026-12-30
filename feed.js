@@ -428,9 +428,9 @@
     .sheet { pointer-events: auto; position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #dbdcdd; box-shadow: 0 1px 4px rgba(0, 0, 0, .1); animation: up .18s ease-out; }
     .sheet .in { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; min-height: 65px; padding: 8px 16px; }
     .sheet .say { flex: 1 1 380px; }
-    .sheet .say:has(p) { padding: 16px 0; }
+    .sheet .say:has(p + p) { padding: 8px 0; }
     .sheet h2 { margin: 0; font-size: 20px; line-height: 24px; font-weight: 700; }
-    .sheet p { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: 16px; line-height: 22px; }
+    .sheet p { display: flex; align-items: center; gap: 8px; margin: 4px 0 0; font-size: 16px; line-height: 20px; }
     .sheet .do { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 16px; margin-left: auto; }
     .sheet .do .primary { min-width: 130px; }
     @keyframes up { from { transform: translateY(100%); } }
@@ -461,15 +461,47 @@
     .title { flex: 0 1 auto; min-width: 0; margin: 0; font-size: 20px; line-height: 24px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .goal { flex: none; margin-left: auto; min-width: 224px; }
     .goal:has(.left:empty) { min-width: 0; } /* nothing to show: the title gets the room */
-    .goal .left { display: block; font-size: 14px; font-weight: 700; line-height: 20px; font-variant-numeric: tabular-nums; }
+    .goal .left { display: block; font-size: 13px; font-weight: 400; line-height: 16px; color: #21242c; font-variant-numeric: tabular-nums; }
+    .goal .left b { font-weight: 700; }
     .track { position: relative; height: 6px; margin-top: 4px; border-radius: 10px; background: rgba(33, 36, 44, .08); }
     .time { display: block; position: relative; height: 6px; border-radius: 10px; background: #9059ff; transition: width .4s; }
     .time::after { content: ""; position: absolute; right: -5px; top: -4px; width: 10px; height: 10px; border: 2px solid #fff; border-radius: 50%; background: #9059ff; box-sizing: content-box; }
+    .track.split { display: flex; gap: 3px; margin-top: 4px; background: none; }
+    .part { flex: 1 1 0; min-width: 8px; border-radius: 1px; overflow: hidden; background: rgba(33, 36, 44, .10); }
+    .part:first-child { border-radius: 10px 1px 1px 10px; }
+    .part:last-child { border-radius: 1px 10px 10px 1px; }
+    .part:only-child { border-radius: 10px; }
+    .part span { display: block; height: 100%; background: var(--hue); transition: width .4s; }
+    .key { display: flex; gap: 12px; margin-top: 4px; font-size: 12px; line-height: 14px; color: #5f6167; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .key span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 50%; background: var(--hue); }
+    .key .now { color: #21242c; font-weight: 700; }
     ${TAG}
-    @media (prefers-reduced-motion: reduce) { .time { transition: none; } }
-    @media (max-width: 900px) { .goal .track { display: none; } }
-  </style><div class="bar"><div class="in"><span class="tag"></span><h2 class="title"></h2><div class="goal"><span class="left"></span><div class="track"><span class="time"></span></div></div><button class="swap small tertiary" type="button">Swap</button><button class="stop small secondary" type="button">Stop</button></div></div>`;
+    @media (prefers-reduced-motion: reduce) { .time, .part span { transition: none; } }
+    @media (max-width: 900px) { .goal .track, .goal .key { display: none; } }
+  </style><div class="bar"><div class="in"><span class="tag"></span><h2 class="title"></h2><div class="goal"><span class="left"></span><div class="track"><span class="time"></span></div><div class="track split" aria-hidden="true"></div><div class="key"></div></div><button class="swap small tertiary" type="button">Swap</button><button class="stop small secondary" type="button">Stop</button></div></div>`;
   const $bar = (sel) => barRoot.querySelector(sel);
+  // A part of the bar for each course with skills to do today, as wide as its
+  // share of them, filled as far as they're done over the gray track. Avoids
+  // Khan Academy's mastery purple and Familiar/Attempted orange.
+  const HUES = ["#1865f2", "#14bf96", "#c8376b", "#0b2149", "#007c91"];
+  function showParts(parts, now) {
+    const shown = parts.map((p, i) => ({ ...p, hue: HUES[i % HUES.length] })).filter((p) => p.need);
+    const track = $bar(".split"), key = $bar(".key"), ids = shown.map((p) => p.id).join();
+    if (track.dataset.ids !== ids) { // kept otherwise, for the fill to grow
+      track.dataset.ids = ids;
+      track.replaceChildren(...shown.map(() => el("span", { className: "part" }, el("span"))));
+      key.replaceChildren(...shown.map(() => el("span")));
+    }
+    shown.forEach((p, i) => {
+      const part = track.children[i], name = key.children[i];
+      for (const e of [part, name]) e.style.setProperty("--hue", p.hue);
+      part.style.flexGrow = p.need;
+      part.firstChild.style.width = `${(100 * p.done) / p.need}%`;
+      name.textContent = `${p.name} ${Math.floor(p.done)}/${p.need}`;
+      name.className = p.id === now ? "now" : "";
+    });
+    track.hidden = key.hidden = !shown.length;
+  }
 
   // The launch button has a host of its own, which goes where the page has
   // room for a button: see placeLaunch.
@@ -583,13 +615,18 @@
     const top = stripSlot()[0].getBoundingClientRect().top - host.getBoundingClientRect().top;
     $(".note").style.top = `${Math.max(0, Math.round(top)) + KaUI.STRIP_PX + 16}px`;
     if (bar) {
-      const at = Core.progress(state, cur.course);
+      const day = Core.day(state), at = day ? null : Core.progress(state, cur.course);
       $bar(".tag").textContent = TAGS[cur.reason];
       $bar(".title").textContent = cur.title;
-      $bar(".left").textContent = moving ? "Loading…" : !at ? "" : at.target === null ? `Course mastery: ${at.pct}%` : at.met ? "100% of today done"
-        : `${at.today}% of today done, about ${Math.max(1, Math.ceil(at.leftMs / 60e3))} min of work left`;
+      const left = $bar(".left");
+      if (moving) left.textContent = "Loading…";
+      else if (at) left.replaceChildren("Course mastery: ", el("b", { textContent: `${at.pct}%` }));
+      else if (!day) left.textContent = "";
+      else if (day.today === 100) left.replaceChildren(el("b", { textContent: "100%" }), " of today done");
+      else left.replaceChildren(el("b", { textContent: `${day.today}%` }), " of today done, about ", el("b", { textContent: `${Math.max(1, Math.ceil(day.leftMs / 60e3))} min` }), " of work left");
       $bar(".track").hidden = moving || !at;
-      $bar(".time").style.width = `${at?.today ?? at?.pct ?? 0}%`;
+      $bar(".time").style.width = `${at?.pct ?? 0}%`;
+      showParts(moving || !day ? [] : day.parts, cur.course);
       // The sheet has buttons of its own. The bar stays, so the page doesn't jump.
       $bar(".stop").hidden = !!sheet;
       $bar(".swap").hidden = !!sheet || moving || !Core.canSwap(session);
