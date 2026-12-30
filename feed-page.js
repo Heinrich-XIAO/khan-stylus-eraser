@@ -102,7 +102,7 @@ function fold(name, open, ...children) {
 }
 
 async function show() {
-  await chrome.runtime.sendMessage({ type: "sheet:read" }).catch(() => {});
+  await chrome.runtime.sendMessage({ type: "sheet:read", force: true }).catch(() => {});
   const { courses = {}, skills = {}, log = [], session, plan, ...stored } = await chrome.storage.local.get(["courses", "skills", "log", "session", "plan", "sheetUrl", "scriptUrl"]);
   // The hash tells feed.js to start; any course page will do, it goes on from there.
   const first = session?.current?.course ?? Object.values(courses).find((c) => c.on)?.path;
@@ -128,3 +128,5 @@ async function connectLinks() {
 
 connectLinks().then(show);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) show(); });
+// Showing the page again replaces its elements: not while a link is typed or the keyboard is on a control.
+setInterval(() => { if (!document.hidden && !main.querySelector(":focus-visible")) show(); }, 60e3);

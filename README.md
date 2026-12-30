@@ -67,7 +67,7 @@ The **Problem feed** page (linked from the question history) has the courses, th
 
 ### Daily targets from a Google Sheet
 
-The targets come from your own sheet: days in column A (`Dec 26`), and for each course a column with its mastery and one with its target, such as `Calculus` and `Calculus Target`. A course belongs to the column whose name is in its title. Paste the sheet's link on the **Problem feed** page, under **Connect a Google Sheet**. The browser must be signed in to a Google account that can open it. The feed reads the sheet again before each set.
+The targets come from your own sheet: days in column A (`Dec 26`), and for each course a column with its mastery and one with its target, such as `Calculus` and `Calculus Target`. A course belongs to the column whose name is in its title. Paste the sheet's link on the **Problem feed** page, under **Connect a Google Sheet**. The browser must be signed in to a Google account that can open it. The feed reads the sheet again before each set, and the **Problem feed** page whenever you open or return to it and every minute while it shows.
 
 - **Mastery** is Khan Academy's: the share of the course's skills at proficient or mastered, by the levels on its page. Sets done since then are added as an estimate until the page shows again.
 - **Lessons and videos:** clicking a Related content video or article under a problem opens it in the same tab as part of the feed instead of a new tab; before a brand-new skill and after a low score, the sheet also offers **Watch video** (or **Read article**). On any video or article page, the feed strip stays on top with a **Back to problem** button, active watching counts toward the session's time, and the session won't time out while you watch.

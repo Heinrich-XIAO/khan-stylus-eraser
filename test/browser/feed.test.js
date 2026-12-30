@@ -151,6 +151,28 @@ run("the feed's page shows today's target and that the sheet couldn't be read", 
   assert.deepEqual(errors, []);
 });
 
+run("the feed's page reads the sheet again when shown and every minute, but not while a link is typed", { storage: { courses: course([skill("a")]), ...LINKS } }, async (h) => {
+  await sheetWith(79)(h);
+  const p = await h.context.newPage(), fill = async (value) => (await h.worker()).evaluate((v) => { self.cell = v; }, value);
+  const says = (value) => p.getByText(`In the sheet: ${value}.`).waitFor({ timeout: 3000 });
+  await p.clock.install();
+  await p.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/feed.html`);
+  await says("empty");
+  await fill("41%");
+  await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await says("41%"); // well within a minute of the last read
+  await fill("42%");
+  await p.clock.runFor(60e3);
+  await says("42%");
+  await p.getByText("Google Sheet settings").click();
+  await p.locator("#sheetUrl").fill("https://docs.goo");
+  await fill("43%");
+  await p.clock.runFor(60e3);
+  await sleep(500);
+  assert.equal(await p.locator("#sheetUrl").inputValue(), "https://docs.goo");
+  await says("42%");
+});
+
 // What MathQuill builds for a typed 1/5 (mathquill.js, LatexCmds.fraction).
 const MQ = `<span class="mq-editable-field"><textarea id="answer"></textarea><span class="mq-root-block" id="root">&nbsp;</span></span>`;
 const fraction = (a, b) => `<span class="mq-fraction mq-non-leaf"><span class="mq-numerator"><span>${a}</span></span><span class="mq-denominator"><span>${b}</span></span><span style="display:inline-block;width:0">\u200b</span></span>`;
