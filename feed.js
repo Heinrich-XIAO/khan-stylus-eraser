@@ -218,12 +218,18 @@
   // Each thing done adds the time since the one before it, if that was work
   // (work.js). away: the spans since then not spent on a set.
   const TICK_MS = 1000, SAVE_MS = 15e3;
-  const working = () => onCard() && !sheet && !document.hidden;
-  let lastDid = Date.now(), lastTick = lastDid, savedAt = lastDid, away = [], unsaved = false;
+  const working = () => onCard() && !sheet && !document.hidden && document.hasFocus();
+  let lastDid = Date.now(), awayFrom = working() ? null : lastDid, savedAt = lastDid, away = [], unsaved = false;
+  function syncAway(now = Date.now()) {
+    if (!working()) awayFrom ??= now;
+    else if (awayFrom !== null) { away.push([awayFrom, now]); awayFrom = null; }
+  }
   function did(e) {
     // Hovering isn't work: only moves with the pen or button down.
     if ((e.type === "pointermove" && !e.buttons) || !working()) return;
-    const now = Date.now(), ms = workedMs([lastDid, now], away);
+    const now = Date.now();
+    syncAway(now);
+    const ms = workedMs([lastDid, now], away);
     lastDid = now;
     away = [];
     state.session.activeMs += ms;
@@ -231,13 +237,12 @@
     unsaved = true;
   }
   for (const t of ["pointerdown", "pointermove", "pointerup", "keydown", "input", "click"]) addEventListener(t, did, { capture: true, passive: true, signal: kaLifetime });
+  document.addEventListener("visibilitychange", () => syncAway(), { signal: kaLifetime });
+  addEventListener("blur", () => syncAway(), { signal: kaLifetime });
+  addEventListener("focus", () => syncAway(), { signal: kaLifetime });
   const timer = setInterval(() => {
     const now = Date.now();
-    if (!working()) {
-      if (away.at(-1)?.[1] === lastTick) away.at(-1)[1] = now;
-      else away.push([Math.max(lastTick, lastDid), now]);
-    }
-    lastTick = now;
+    syncAway(now);
     if (!unsaved || !state.session) return;
     render();
     if (now - savedAt < SAVE_MS) return;

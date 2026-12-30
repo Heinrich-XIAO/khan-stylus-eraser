@@ -216,6 +216,7 @@
       pageTimer = 0;
       log("new problem", problem.id);
       track("shown");
+      if (document.hidden || !document.hasFocus()) track("hidden");
       if (calculator?.open) track("calculator", calculator);
       recordPage(snapshot());
       recordScroll();
@@ -739,11 +740,18 @@
     }
   });
 
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) return track("visible");
+  let isAway = document.hidden || !document.hasFocus();
+  function syncVisibility() {
+    const nowAway = document.hidden || !document.hasFocus();
+    if (nowAway === isAway) return;
+    isAway = nowAway;
+    if (!isAway) return track("visible");
     flushCalculator();
     track("hidden");
     flushDrawingChange();
     if (problem) save("hidden");
-  }, { signal: kaLifetime });
+  }
+  document.addEventListener("visibilitychange", syncVisibility, { signal: kaLifetime });
+  window.addEventListener("blur", syncVisibility, { signal: kaLifetime });
+  window.addEventListener("focus", syncVisibility, { signal: kaLifetime });
 })();

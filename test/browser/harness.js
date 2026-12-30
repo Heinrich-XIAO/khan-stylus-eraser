@@ -90,8 +90,19 @@ async function launch({ cfg = {}, storage = {}, at = "https://www.khanacademy.or
     hide: async (page, hidden) => (await worker()).evaluate(async ([url, hidden]) => {
       const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [hidden], func: (hidden) => {
-        Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden }); document.dispatchEvent(new Event("visibilitychange")); } });
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+        document.hasFocus = () => !hidden;
+        document.dispatchEvent(new Event("visibilitychange"));
+      } });
     }, [page.url(), hidden]),
+    // Tell the extension's scripts that the browser window lost or regained focus while the tab stayed visible.
+    focus: async (page, focused) => (await worker()).evaluate(async ([url, focused]) => {
+      const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [focused], func: (focused) => {
+        document.hasFocus = () => focused;
+        window.dispatchEvent(new Event(focused ? "focus" : "blur"));
+      } });
+    }, [page.url(), focused]),
     // Answer the question showing, then press the button that follows.
     answer: async (value) => { await page.fill("#answer", value); await page.click('[data-testid="exercise-check-answer"]'); },
     // Do the whole set; wrong is how many questions are missed first.

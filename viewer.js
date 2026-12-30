@@ -150,7 +150,7 @@ function analyze(events) {
   const ev = [...events].sort((a, b) => a.t - b.t);
   const hidden = [];
   for (const [i, e] of ev.entries()) {
-    if (e.type === "hidden") hidden.push([e.t, Infinity]);
+    if (e.type === "hidden") { if (hidden.at(-1)?.[1] !== Infinity) hidden.push([e.t, Infinity]); }
     // Back on a question left for another page: away since the last thing done on it.
     else if (e.type === "reload" && i && hidden.at(-1)?.[1] !== Infinity) hidden.push([ev[i - 1].t, e.t]);
     // A reload records "hidden" as the page unloads, and no "visible": anything
