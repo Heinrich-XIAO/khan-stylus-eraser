@@ -505,15 +505,17 @@
     :host { position: fixed; inset: 0; z-index: 1070; pointer-events: none; }
     ${TAG}
     .banner { position: absolute; right: 16px; width: max-content; max-width: min(640px, calc(100vw - 32px)); }
-    .sheet { pointer-events: auto; position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #dbdcdd; box-shadow: 0 1px 4px rgba(0, 0, 0, .1); animation: up .18s ease-out; }
+    .sheet { pointer-events: auto; position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #dbdcdd; animation: up .18s ease-out; }
     .sheet .in { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; min-height: 65px; padding: 8px 16px; }
     .sheet .say { flex: 1 1 380px; }
     .sheet .say:has(p + p) { padding: 8px 0; }
     .sheet h2 { margin: 0; font-size: 20px; line-height: 24px; font-weight: 700; }
     .sheet p { display: flex; align-items: center; gap: 8px; margin: 4px 0 0; font-size: 16px; line-height: 20px; }
     .sheet .do { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 16px; margin-left: auto; }
-    .sheet .do .primary { min-width: 130px; }
-    @keyframes up { from { transform: translateY(100%); } }
+    .sheet .do [data-primary] { min-width: 130px; }
+    /* At the narrow width the footer below changes too: the buttons stay in line with its own. */
+    @media (max-width: 767px) { .sheet .in { gap: 12px 24px; padding: 12px 8px 12px 16px; } .sheet .say:has(p + p) { padding: 0; } .sheet .do { gap: 12px; } }
+    @keyframes up { from { transform: translateY(100%); clip-path: inset(0 0 100%); } } /* from behind the footer, not over it */
     @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
   </style>
   <div class="note banner" role="status" hidden>${KaUI.icon("info")}<span></span></div>
@@ -528,7 +530,8 @@
   const STRIP = `flex: none; height: ${KaUI.STRIP_PX}px; background: #fff; border-bottom: 1px solid #dbdcdd;`;
   const STRIP_ROW = "display: flex; align-items: center; gap: 16px; max-width: 1200px; height: 100%; margin: 0 auto; padding: 0 20px;";
   const pageStyle = document.createElement("style");
-  pageStyle.textContent = `html.${KaUI.STRIP} section.stp-animated-banner { height: 0 !important; min-height: 0 !important; border: 0 !important; overflow: hidden !important; visibility: hidden !important; }`;
+  pageStyle.textContent = `html.${KaUI.STRIP} section.stp-animated-banner { height: 0 !important; min-height: 0 !important; border: 0 !important; overflow: hidden !important; visibility: hidden !important; }
+    html.ka-feed-sheet [role="tooltip"] { visibility: hidden !important; }`; // a tooltip of the footer's would show its tip only, below the sheet
   const markStrip = () => html.classList.toggle(KaUI.STRIP, !!document.querySelector("[data-ka-strip]"));
 
   const barHost = document.createElement("div");
@@ -702,7 +705,7 @@
     placeBar(bar);
     const top = stripSlot()[0].getBoundingClientRect().top - host.getBoundingClientRect().top;
     $(".note").style.top = `${Math.max(0, Math.round(top)) + KaUI.STRIP_PX + 16}px`;
-    if (sheet) $(".sheet").style.left = `${find('[data-testid="content-library-footer"]')?.getBoundingClientRect().left ?? 0}px`;
+    if (sheet) placeSheet();
     if (bar) {
       const day = Core.day(state), at = day ? null : Core.progress(state, cur.course);
       const item = !media && !moving ? lessonMedia(cur.path)[0] : null;
@@ -823,8 +826,10 @@
     if (minutes) actions.unshift([`Take a ${minutes} min break`, () => { kaPomodoroPage.takeBreak(); finishedAt = Date.now(); showSheet(kind, card, set); }]);
     $(".say").replaceChildren(...say);
     // The primary button sits at the right end, where Khan Academy's own is.
+    // The footer below has the view's one filled button.
+    const [first, second] = pageFooter() ? ["secondary", "tertiary"] : ["primary", "secondary"];
     const buttons = actions.map(([label, run], i) => {
-      const b = el("button", { type: "button", textContent: label, className: !i ? "primary" : label === stop[0] || actions.length > 2 && i > 1 ? "tertiary" : "secondary" });
+      const b = el("button", { type: "button", textContent: label, className: !i ? first : label === stop[0] || i > 1 ? "tertiary" : second });
       if (!i) b.setAttribute("data-primary", "");
       // A second quick press of the tablet button or Enter was meant for the page.
       b.addEventListener("click", (e) => { if (e.detail || Date.now() - finishedAt > UNSEEN_MS) run(); });
@@ -832,27 +837,44 @@
     });
     $(".do").replaceChildren(...buttons.reverse());
     $(".sheet").hidden = false;
-    // Over the exercise's footer, not over the list of lessons beside it.
-    $(".sheet").style.left = `${find('[data-testid="content-library-footer"]')?.getBoundingClientRect().left ?? 0}px`;
-    html.style.setProperty("--ka-feed-sheet", `${$(".sheet").offsetHeight}px`); // for pomodoro.js
+    html.classList.add("ka-feed-sheet");
+    placeSheet();
+    html.style.setProperty("--ka-feed-sheet", `${innerHeight - sheetTop()}px`); // for pomodoro.js
     render();
     liftPopover();
     $("[data-primary]").focus({ preventScroll: true });
   }
 
+  // On top of Khan Academy's footer, whose buttons stay in reach, and not over
+  // the list of lessons beside it. At the bottom of a page without a footer.
+  const pageFooter = () => find('[data-testid="content-library-footer"]');
+  function placeSheet() {
+    const footer = pageFooter()?.getBoundingClientRect();
+    $(".sheet").style.left = `${footer?.left ?? 0}px`;
+    $(".sheet").style.borderLeft = footer ? "1px solid #dbdcdd" : ""; // the page's own line, which runs on beside the footer
+    $(".sheet").style.bottom = `${footer ? Math.max(0, innerHeight - footer.top) : 0}px`;
+  }
+  // Its place once it has slid in.
+  const sheetTop = () => innerHeight - parseFloat($(".sheet").style.bottom) - $(".sheet").offsetHeight;
+
   // Khan Academy's popover on the last answer, with its step-by-step solution,
-  // sits where its own, lower bar ends: keep it clear of the sheet.
+  // sits right above the footer: keep it clear of the sheet.
+  // It moves into place some time after it is added, and when the page scrolls.
+  const popoverMoves = new MutationObserver(liftPopover);
   function liftPopover() {
+    popoverMoves.disconnect();
     const box = find('[data-testid="popover-close-btn"]')?.closest('[style*="transform"], [style*="top:"]');
-    if (!sheet || !box) return;
+    if (!box) return;
     box.style.translate = "";
-    // The sheet's place once it has slid in.
-    const over = box.getBoundingClientRect().bottom + 8 - (innerHeight - $(".sheet").offsetHeight);
+    if (!sheet) return;
+    const over = box.getBoundingClientRect().bottom + 8 - sheetTop();
     if (over > 0) box.style.translate = `0 ${-over}px`;
+    popoverMoves.observe(box, { attributes: true, attributeFilter: ["style"] });
   }
 
   function closeSheet() {
     sheet = null;
+    html.classList.remove("ka-feed-sheet");
     $(".sheet").hidden = true;
     html.style.removeProperty("--ka-feed-sheet");
     // Or Enter would press the feed's last button again instead of Check.
@@ -900,5 +922,5 @@
     if (location.hash === "#ka-feed") { history.replaceState(history.state, "", location.pathname + location.search); start(); }
   });
 
-  kaLifetime.addEventListener("abort", () => { clearInterval(timer); clearTimeout(noteTimer); html.style.removeProperty("--ka-feed-sheet"); host.remove(); barHost.remove(); launchHost.remove(); pageStyle.remove(); html.classList.remove(KaUI.STRIP); });
+  kaLifetime.addEventListener("abort", () => { popoverMoves.disconnect(); clearInterval(timer); clearTimeout(noteTimer); html.style.removeProperty("--ka-feed-sheet"); host.remove(); barHost.remove(); launchHost.remove(); pageStyle.remove(); html.classList.remove(KaUI.STRIP, "ka-feed-sheet"); });
 })();

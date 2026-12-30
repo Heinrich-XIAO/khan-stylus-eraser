@@ -331,3 +331,22 @@ for (const [how, act] of [
   else { await h.page.click('button:text-is("Next question")'); await h.doSet(0, 3); }
   await sheet(h, /4 of 4/);
 });
+
+run("the sheet stands on Khan Academy's footer, and its popover clears the sheet", {}, async (h) => {
+  await start(h);
+  await h.page.evaluate(() => document.body.insertAdjacentHTML("beforeend", `<div data-testid="content-library-footer" style="position:fixed;left:200px;right:0;bottom:0;height:66px;background:#fff"><div role="tooltip">Show solution</div></div>
+    <div id="popover" style="position:fixed;right:0;top:0;height:100px;transform:translateY(0)"><button data-testid="popover-close-btn">x</button></div>`));
+  await h.doSet();
+  await sheet(h, /4 of 4/);
+  // The page puts it in place only after adding it.
+  await h.page.evaluate(() => { document.querySelector("#popover").style.transform = `translateY(${innerHeight - 170}px)`; });
+  await sleep(500);
+  const box = (sel) => h.page.locator(sel).boundingBox(), up = await h.feed(".sheet").boundingBox(), footer = await box('[data-testid="content-library-footer"]'), popover = await box("#popover");
+  assert.deepEqual([up.x, up.y + up.height], [footer.x, footer.y]);
+  assert.ok(popover.y + popover.height <= up.y, "the popover ends above the sheet");
+  assert.equal(await h.feed(".sheet .primary").count(), 0, "the footer has the filled button");
+  assert.equal(await h.page.locator('[role="tooltip"]').isVisible(), false, "no tooltip sticks out from under the sheet");
+  // On a page without one it goes back to the bottom.
+  await h.page.evaluate(() => document.querySelector('[data-testid="content-library-footer"]').remove());
+  await until(async () => { const b = await h.feed(".sheet").boundingBox(); return b.y + b.height === (await h.page.evaluate(() => innerHeight)); }, 3000, "the sheet at the bottom");
+});
