@@ -152,7 +152,7 @@ if (typeof window !== "undefined") (() => {
       <div>${shownDots().map((s, i) => `<span data-testid="exercise-progress-${i}-${s}${i === current() ? "-current" : ""}">o</span>`).join("")}</div>
       <button data-testid="toggle-drawing-area" aria-pressed="false">${T.draw}</button>
       <button id="hint">Get a hint</button><button data-testid="exercise-skip-button">${T.skip}</button>
-      <span id="main"></span></div></div></div>${CFG.iframe}`;
+      <span id="main"></span>${CFG.lessonVideo ? `<a href="/math/c/${unitOf(set.slug)}/l/v/${CFG.lessonVideo}">Lesson video</a>` : ""}</div></div></div>${CFG.iframe}`;
     $("#ex").append(area);
     if (CFG.real) {
       const content = $("#content-library-content-panel"), renderer = $(".perseus-renderer"), foot = [...$("#ex").parentElement.children].filter((c) => c.id !== "ex"), title = content.querySelector("header");
@@ -237,6 +237,10 @@ if (typeof window !== "undefined") (() => {
     F.opened = false;
     const m = path.match(/^\/math\/c(?:\/([^/]+))?$/);
     if (m) return list(m[1]);
+    if (/\/[va]\//.test(path)) {
+      app.innerHTML = `<main><h1 data-testid="content-library-content-title">Lesson video</h1></main>`;
+      return;
+    }
     if (path.startsWith("/profile/")) {
       app.innerHTML = `<table><tr><td><a href="/math/c/u1/l/e/a">Skill a</a></td><td>today</td></tr></table>`;
     } else app.innerHTML = "<h1>Home</h1>";

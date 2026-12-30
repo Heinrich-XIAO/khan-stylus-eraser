@@ -267,3 +267,22 @@ run("the day's bar has a part per course, as wide as the skills it needs", { cfg
   await until(async () => (await share())[now][1] === (now ? 25 : 75), 3000, "three right answers");
   assert.equal((await share())[1 - now][1], 0);
 });
+
+run("a new skill offers its lesson video, keeps the feed strip on the video, and comes back without re-prompting", {
+  cfg: { lessonVideo: "intro-vid" },
+}, async (h) => {
+  await start(h);
+  await until(() => h.feed(".sheet h2").innerText().then((t) => /Watch the lesson first/.test(t)), 5000, "intro sheet");
+  await h.feed('.sheet button:text-is("Watch video")').click();
+  await until(() => path(h).endsWith("/v/intro-vid"), 5000, "video page");
+  await until(() => h.feed(".bar .tag").innerText().then((t) => t === "Video"), 5000, "video strip");
+  assert.equal(await h.feed(".bar .back").isVisible(), true);
+  await h.feed(".bar .back").click();
+  await until(() => path(h) === EX("a"), 5000, "back to exercise");
+  await h.page.waitForSelector("#answer");
+  await sleep(400);
+  assert.equal(await h.feed(".sheet").isVisible(), false, "no second intro prompt after watching");
+  assert.equal(await h.feed(".bar .lesson").isVisible(), true, "Watch video button in strip");
+  await h.doSet(3);
+  await until(() => h.feed('.sheet button:text-is("Watch video")').isVisible(), 5000, "Watch video on low-score sheet");
+});

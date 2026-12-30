@@ -77,3 +77,33 @@ run("switching away from the browser window counts as away from the page", {
   near(+total, 18, "history total (excluding 25 s unfocused)");
   assert.ok(await v.locator('.tl-mark[title^="Away from the page"]').count() >= 1, "away mark in timeline");
 });
+
+run("watching a video in a new tab counts toward the feed's active time without inflating the exercise", {
+  at: KHAN + COURSE, storage: { courses: course([skill("a"), skill("b")]) },
+}, async (h) => {
+  await h.feed(".launch").click();
+  await h.page.waitForSelector("#answer");
+  await until(() => h.feed(".left").innerText().then((t) => /%/.test(t)), 5000, "the bar");
+  await h.focus(h.page, false);
+  const v = await h.context.newPage();
+  await v.goto(`${KHAN}${COURSE}/u1/l/v/intro-vid`);
+  await until(() => v.locator("[data-ka-strip] .back").isVisible(), 5000, "feed strip on video tab");
+  await (await h.worker()).evaluate(async (url) => {
+    const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
+      const vid = document.createElement("video");
+      Object.defineProperty(vid, "paused", { get: () => false });
+      Object.defineProperty(vid, "ended", { get: () => false });
+      document.body.append(vid);
+    } });
+  }, v.url());
+  await sleep(1200);
+  await (await h.worker()).evaluate(async ([url, ms]) => {
+    const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [ms], func: (ms) => { const now = Date.now; Date.now = () => now() + ms; } });
+  }, [v.url(), 20000]);
+  await sleep(1500);
+  const s = await h.storage("session");
+  near(s.activeMs / 1000, 20, "feed activeMs includes video watching");
+  near(s.current.fromMs / 1000, 20, "fromMs advances so exercise estimate isn't inflated");
+});

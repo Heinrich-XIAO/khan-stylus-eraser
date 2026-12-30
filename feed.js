@@ -122,14 +122,67 @@
   }
 
   const onCard = () => !moving && state.session?.current && state.session.current.slug === slugHere();
+  const onMedia = () => !moving && !!state.session?.current && /\/[va]\//.test(location.pathname);
   const nextButton = () => find('[data-testid*="next-question"], [data-testid*="show-summary"]');
+  const YT_ORIGIN = /^https:\/\/(?:www\.)?youtube(?:-nocookie)?\.com$/;
+  let ytPlaying = false, ytPath = location.pathname;
+  addEventListener("message", (e) => {
+    if (typeof e.data !== "string" || !YT_ORIGIN.test(e.origin)) return;
+    try {
+      const state = JSON.parse(e.data)?.info?.playerState;
+      if (typeof state === "number") { ytPlaying = state === 1; ytPath = location.pathname; }
+    } catch {}
+  }, { signal: kaLifetime });
+  const videoPlaying = () => (ytPlaying && ytPath === location.pathname) || [...document.querySelectorAll("video")].some((v) => !v.paused && !v.ended);
+
+  function lessonMedia(cardPath = state.session?.current?.path) {
+    if (!cardPath) return [];
+    const seen = new Set(), items = [];
+    const add = (a) => {
+      let p;
+      try { p = new URL(a.href, location.origin).pathname; } catch { return; }
+      const m = p.match(/\/([va])\//);
+      if (!m || seen.has(p)) return;
+      seen.add(p);
+      const title = label(a).replace(/^(?:Video|Article)\b[\s\S]*?\d+:\d+\s*/i, "").replace(/\s*\d+:\d+\s*$/, "").trim() || p.split("/").pop();
+      items.push({ kind: m[1] === "v" ? "video" : "article", path: p, title });
+    };
+    for (const a of document.querySelectorAll('#content-library-content-panel a[href*="/v/"], #content-library-content-panel a[href*="/a/"]')) add(a);
+    const lesson = cardPath.replace(/\/e\/[^/?#]+$/, "/");
+    const links = [...document.querySelectorAll("a[href]")].filter((a) => {
+      try { return new URL(a.href, location.origin).pathname.startsWith(lesson); } catch { return false; }
+    });
+    const at = links.findIndex((a) => {
+      if (a.getAttribute("aria-current") === "page") return true;
+      try { return new URL(a.href, location.origin).pathname === cardPath; } catch { return false; }
+    });
+    for (const a of at > 0 ? links.slice(0, at).reverse() : links) add(a);
+    for (const a of links) add(a);
+    return items;
+  }
+
+  async function openMedia(item) {
+    closeSheet();
+    moving = true;
+    render();
+    const there = await route(item.path, { coming: false, arrived: () => location.pathname === item.path && !!find("h1, [data-testid='content-library-content-title']") });
+    if (kaLifetime.aborted) return;
+    if (!there) { leaving(false); location.assign(item.path); return; }
+    moving = false;
+    render();
+  }
 
   const SUMMARY_MS = 700;
   let onLast = false; // the set's last question is, or was just, on the page
   let goneAt = 0;     // since when no question shows
+  let introShown = ""; // slug whose "watch the lesson first?" sheet already showed
   function watchSet() {
     if (kaLifetime.aborted || !onCard() || sheet) { goneAt = 0; return; }
     const cur = state.session.current, shown = readSet();
+    if (shown && cur.reason === "new" && !Core.started(cur) && !cur.watched && introShown !== cur.slug) {
+      const media = lessonMedia(cur.path)[0];
+      if (media) { introShown = cur.slug; showSheet("intro", cur, media); return; }
+    }
     if (!shown) {
       // From the last question to the summary without its button, as by Skip:
       // the set is over. Between two questions the dots go only for a moment.
@@ -218,37 +271,47 @@
   // Each thing done adds the time since the one before it, if that was work
   // (work.js). away: the spans since then not spent on a set.
   const TICK_MS = 1000, SAVE_MS = 15e3;
-  const working = () => onCard() && !sheet && !document.hidden && document.hasFocus();
+  const working = () => (onCard() || onMedia()) && !sheet && !document.hidden && document.hasFocus();
   let lastDid = Date.now(), awayFrom = working() ? null : lastDid, savedAt = lastDid, away = [], unsaved = false;
   function syncAway(now = Date.now()) {
     if (!working()) awayFrom ??= now;
     else if (awayFrom !== null) { away.push([awayFrom, now]); awayFrom = null; }
   }
-  function did(e) {
-    // Hovering isn't work: only moves with the pen or button down.
-    if ((e.type === "pointermove" && !e.buttons) || !working()) return;
-    const now = Date.now();
+  function flushWork(now = Date.now()) {
+    if (!unsaved || !state.session) return;
+    savedAt = now;
+    unsaved = false;
+    save("session");
+  }
+  function recordWork(now = Date.now()) {
     syncAway(now);
     const ms = workedMs([lastDid, now], away);
     lastDid = now;
     away = [];
     state.session.activeMs += ms;
+    if (onMedia() && state.session.current) state.session.current.fromMs += ms;
     state.session.lastAt = now;
     unsaved = true;
   }
-  for (const t of ["pointerdown", "pointermove", "pointerup", "keydown", "input", "click"]) addEventListener(t, did, { capture: true, passive: true, signal: kaLifetime });
-  document.addEventListener("visibilitychange", () => syncAway(), { signal: kaLifetime });
-  addEventListener("blur", () => syncAway(), { signal: kaLifetime });
-  addEventListener("focus", () => syncAway(), { signal: kaLifetime });
+  function did(e) {
+    // Hovering isn't work: only moves with the pen or button down. Scrolling counts on articles/videos.
+    if ((e.type === "pointermove" && !e.buttons) || (e.type === "scroll" && !onMedia()) || !working()) return;
+    recordWork(Date.now());
+  }
+  for (const t of ["pointerdown", "pointermove", "pointerup", "keydown", "input", "click", "scroll"]) addEventListener(t, did, { capture: true, passive: true, signal: kaLifetime });
+  const onLeaveOrFocus = () => { const now = Date.now(); syncAway(now); if (!working()) flushWork(now); };
+  document.addEventListener("visibilitychange", onLeaveOrFocus, { signal: kaLifetime });
+  addEventListener("blur", onLeaveOrFocus, { signal: kaLifetime });
+  addEventListener("focus", onLeaveOrFocus, { signal: kaLifetime });
+  addEventListener("pagehide", () => flushWork(), { signal: kaLifetime });
   const timer = setInterval(() => {
     const now = Date.now();
     syncAway(now);
+    if (onMedia() && working() && videoPlaying()) recordWork(now);
     if (!unsaved || !state.session) return;
     render();
     if (now - savedAt < SAVE_MS) return;
-    savedAt = now;
-    unsaved = false;
-    save("session");
+    flushWork(now);
   }, TICK_MS);
 
   // ---- Courses ----
@@ -483,7 +546,7 @@
     ${TAG}
     @media (prefers-reduced-motion: reduce) { .time, .part span { transition: none; } }
     @media (max-width: 900px) { .goal .track, .goal .key { display: none; } }
-  </style><div class="bar"><div class="in"><span class="tag"></span><h2 class="title"></h2><div class="goal"><span class="left"></span><div class="track"><span class="time"></span></div><div class="track split" aria-hidden="true"></div><div class="key"></div></div><button class="swap small tertiary" type="button">Swap</button><button class="stop small secondary" type="button">Stop</button></div></div>`;
+  </style><div class="bar"><div class="in"><span class="tag"></span><h2 class="title"></h2><div class="goal"><span class="left"></span><div class="track"><span class="time"></span></div><div class="track split" aria-hidden="true"></div><div class="key"></div></div><button class="lesson small tertiary" type="button" hidden>Watch video</button><button class="swap small tertiary" type="button">Swap</button><button class="back small secondary" type="button" hidden>Back to problem</button><button class="stop small secondary" type="button">Stop</button></div></div>`;
   const $bar = (sel) => barRoot.querySelector(sel);
   // A part of the bar for each course with skills to do today, as wide as its
   // share of them, filled as far as they're done over the gray track. Avoids
@@ -615,14 +678,20 @@
     host.toggleAttribute("data-moving", moving); // for content.js
     const { session } = state;
     const cur = session?.current;
-    const bar = onCard() || (moving && cur);
+    const media = onMedia();
+    const bar = onCard() || media || (moving && cur);
     placeBar(bar);
     const top = stripSlot()[0].getBoundingClientRect().top - host.getBoundingClientRect().top;
     $(".note").style.top = `${Math.max(0, Math.round(top)) + KaUI.STRIP_PX + 16}px`;
+    if (sheet) $(".sheet").style.left = `${find('[data-testid="content-library-footer"]')?.getBoundingClientRect().left ?? 0}px`;
     if (bar) {
       const day = Core.day(state), at = day ? null : Core.progress(state, cur.course);
-      $bar(".tag").textContent = TAGS[cur.reason];
-      $bar(".title").textContent = cur.title;
+      const item = !media && !moving ? lessonMedia(cur.path)[0] : null;
+      if (item) cur.media = item;
+      $bar(".tag").textContent = media ? (location.pathname.includes("/a/") ? "Article" : "Video") : TAGS[cur.reason];
+      $bar(".title").textContent = media
+        ? (label(document.querySelector('[data-testid="content-library-content-title"]')) || label(document.querySelector("h1")) || cur.title)
+        : cur.title;
       const left = $bar(".left");
       if (moving) left.textContent = "Loading…";
       else if (at) left.replaceChildren("Course mastery: ", el("b", { textContent: `${at.pct}%` }));
@@ -633,8 +702,12 @@
       $bar(".time").style.width = `${at?.pct ?? 0}%`;
       showParts(moving || !day ? [] : day.parts, cur.course);
       // The sheet has buttons of its own. The bar stays, so the page doesn't jump.
+      $bar(".lesson").hidden = !!sheet || moving || media || !item;
+      if (item) $bar(".lesson").textContent = item.kind === "article" ? "Read article" : "Watch video";
+      $bar(".swap").hidden = !!sheet || moving || media || !Core.canSwap(session);
+      $bar(".back").hidden = !!sheet || moving || !media;
       $bar(".stop").hidden = !!sheet;
-      $bar(".swap").hidden = !!sheet || moving || !Core.canSwap(session);
+      $bar(".stop").className = `stop small ${media ? "tertiary" : "secondary"}`;
     }
     const place = launchPlace();
     const showLaunch = !sheet && !moving && !bar && !!place;
@@ -667,7 +740,13 @@
     const { session } = state;
     const say = [], actions = []; // actions: [label, run], the first one primary
     const stop = ["Stop here", () => showSheet("end")];
-    if (kind === "good") {
+    if (kind === "intro") {
+      say.push(el("h2", { textContent: "Watch the lesson first?" }),
+        el("p", {}, el("span", { className: "tag", textContent: set.kind === "article" ? "Article" : "Video" }), set.title));
+      const seen = () => { card.watched = true; save("session"); };
+      actions.push(["Start practice", () => { seen(); closeSheet(); }],
+        [set.kind === "article" ? "Read article" : "Watch video", () => { seen(); openMedia(set); }], stop);
+    } else if (kind === "good") {
       const upNext = Core.pickToday(state), quiz = Core.isQuiz(card);
       say.push(el("h2", { textContent: quiz ? `${set.right} of ${set.total} on the quiz.` : `${set.right} of ${set.total}. ${Core.accuracy(set) >= Core.GOOD ? "You can do this one." : "Close: it comes back next time."}` }));
       if (upNext) say.push(tagged(upNext));
@@ -684,9 +763,16 @@
       if (mistakes.length) say.push(el("p", { textContent: `Watch out for: ${list([...new Set(mistakes)].map((m) => m[0].toLowerCase() + m.slice(1)))}.` }));
       say.push(el("p", { textContent: again && !over ? (easier ? "Try an easier skill first, then come back to this one." : "Give it one more go.")
         : `${over ? "Today's target is reached." : "That's enough of it for today."} It's saved as your first problem next time.` }));
+      const media = lessonMedia(card.path)[0] ?? card.media;
       if (easier) actions.push([over ? "Finish on an easier skill" : "Try an easier skill", () => next()]);
       if (again && !over) actions[slips ? "unshift" : "push"]([easier ? "Just slips: try again" : "Try again", () => { Core.retryNow(session); next(); }]);
       if (!actions.length && !over) actions.push(["Next", () => next()]);
+      if (media) actions.push([media.kind === "article" ? "Read article" : "Watch video", () => {
+        session.queue = session.queue.filter((c) => c.slug !== card.slug);
+        session.current = { ...card, reason: "return", set: null, watched: true, fromMs: session.activeMs };
+        save("session");
+        openMedia(media);
+      }]);
       actions.push(stop);
     } else if (kind === "end") {
       const over = Core.doneToday(state);
@@ -756,6 +842,13 @@
   }
 
   $launch(".launch").addEventListener("click", start);
+  $bar(".lesson").addEventListener("click", () => {
+    const media = lessonMedia()[0];
+    if (!media) return;
+    if (state.session?.current) { state.session.current.watched = true; save("session"); }
+    openMedia(media);
+  });
+  $bar(".back").addEventListener("click", () => { if (state.session?.current) open(state.session.current); });
   $bar(".stop").addEventListener("click", () => showSheet("end"));
   $bar(".swap").addEventListener("click", () => { Core.swap(state.session); next(); });
   // Holding Enter on the last Check must not run on through the sheet.
