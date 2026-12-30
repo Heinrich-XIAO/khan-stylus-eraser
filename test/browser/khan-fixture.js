@@ -152,7 +152,7 @@ if (typeof window !== "undefined") (() => {
       <div>${shownDots().map((s, i) => `<span data-testid="exercise-progress-${i}-${s}${i === current() ? "-current" : ""}">o</span>`).join("")}</div>
       <button data-testid="toggle-drawing-area" aria-pressed="false">${T.draw}</button>
       <button id="hint">Get a hint</button><button data-testid="exercise-skip-button">${T.skip}</button>
-      <span id="main"></span>${CFG.lessonVideo ? `<a href="/math/c/${unitOf(set.slug)}/l/v/${CFG.lessonVideo}">Lesson video</a>` : ""}</div></div></div>${CFG.iframe}`;
+      <span id="main"></span>${CFG.lessonVideo ? `<a target="_blank" href="/math/c/${unitOf(set.slug)}/l/v/${CFG.lessonVideo}">Lesson video</a>` : ""}</div></div></div>${CFG.iframe}`;
     $("#ex").append(area);
     if (CFG.real) {
       const content = $("#content-library-content-panel"), renderer = $(".perseus-renderer"), foot = [...$("#ex").parentElement.children].filter((c) => c.id !== "ex"), title = content.querySelector("header");

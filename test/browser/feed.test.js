@@ -282,7 +282,14 @@ run("a new skill offers its lesson video, keeps the feed strip on the video, and
   await h.page.waitForSelector("#answer");
   await sleep(400);
   assert.equal(await h.feed(".sheet").isVisible(), false, "no second intro prompt after watching");
-  assert.equal(await h.feed(".bar .lesson").isVisible(), true, "Watch video button in strip");
+  // Clicking a target="_blank" Related content link stays in the same tab as part of the feed.
+  const tabsBefore = h.context.pages().length;
+  await h.page.click('#content-library-content-panel a[href*="/v/"]');
+  await until(() => path(h).endsWith("/v/intro-vid"), 5000, "same-tab navigation to video");
+  assert.equal(h.context.pages().length, tabsBefore, "no new tab opened");
+  await h.feed(".bar .back").click();
+  await until(() => path(h) === EX("a"), 5000, "back to exercise again");
+  await h.page.waitForSelector("#answer");
   await h.doSet(3);
   await until(() => h.feed('.sheet button:text-is("Watch video")').isVisible(), 5000, "Watch video on low-score sheet");
 });

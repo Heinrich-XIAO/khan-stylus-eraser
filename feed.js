@@ -172,6 +172,19 @@
     render();
   }
 
+  // Clicking a Related content video/article stays in the same tab as part of the feed.
+  addEventListener("click", (e) => {
+    if (!onCard() || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target instanceof Element && e.target.closest('#content-library-content-panel a[href*="/v/"], #content-library-content-panel a[href*="/a/"]');
+    if (!a) return;
+    let path;
+    try { const u = new URL(a.href, location.origin); if (u.origin !== location.origin) return; path = u.pathname; } catch { return; }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (state.session?.current) { state.session.current.watched = true; save("session"); }
+    openMedia({ path });
+  }, { capture: true, signal: kaLifetime });
+
   const SUMMARY_MS = 700;
   let onLast = false; // the set's last question is, or was just, on the page
   let goneAt = 0;     // since when no question shows
@@ -546,7 +559,7 @@
     ${TAG}
     @media (prefers-reduced-motion: reduce) { .time, .part span { transition: none; } }
     @media (max-width: 900px) { .goal .track, .goal .key { display: none; } }
-  </style><div class="bar"><div class="in"><span class="tag"></span><h2 class="title"></h2><div class="goal"><span class="left"></span><div class="track"><span class="time"></span></div><div class="track split" aria-hidden="true"></div><div class="key"></div></div><button class="lesson small tertiary" type="button" hidden>Watch video</button><button class="swap small tertiary" type="button">Swap</button><button class="back small secondary" type="button" hidden>Back to problem</button><button class="stop small secondary" type="button">Stop</button></div></div>`;
+  </style><div class="bar"><div class="in"><span class="tag"></span><h2 class="title"></h2><div class="goal"><span class="left"></span><div class="track"><span class="time"></span></div><div class="track split" aria-hidden="true"></div><div class="key"></div></div><button class="swap small tertiary" type="button">Swap</button><button class="back small secondary" type="button" hidden>Back to problem</button><button class="stop small secondary" type="button">Stop</button></div></div>`;
   const $bar = (sel) => barRoot.querySelector(sel);
   // A part of the bar for each course with skills to do today, as wide as its
   // share of them, filled as far as they're done over the gray track. Avoids
@@ -702,8 +715,6 @@
       $bar(".time").style.width = `${at?.pct ?? 0}%`;
       showParts(moving || !day ? [] : day.parts, cur.course);
       // The sheet has buttons of its own. The bar stays, so the page doesn't jump.
-      $bar(".lesson").hidden = !!sheet || moving || media || !item;
-      if (item) $bar(".lesson").textContent = item.kind === "article" ? "Read article" : "Watch video";
       $bar(".swap").hidden = !!sheet || moving || media || !Core.canSwap(session);
       $bar(".back").hidden = !!sheet || moving || !media;
       $bar(".stop").hidden = !!sheet;
@@ -842,12 +853,6 @@
   }
 
   $launch(".launch").addEventListener("click", start);
-  $bar(".lesson").addEventListener("click", () => {
-    const media = lessonMedia()[0];
-    if (!media) return;
-    if (state.session?.current) { state.session.current.watched = true; save("session"); }
-    openMedia(media);
-  });
   $bar(".back").addEventListener("click", () => { if (state.session?.current) open(state.session.current); });
   $bar(".stop").addEventListener("click", () => showSheet("end"));
   $bar(".swap").addEventListener("click", () => { Core.swap(state.session); next(); });
