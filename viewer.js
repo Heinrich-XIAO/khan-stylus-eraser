@@ -297,7 +297,7 @@ function replayed({ before, items }, drawing) {
 
 // Desmos' LaTeX as a line of text: "\\frac{x^{2}}{3}" is "(x^2)/(3)".
 function plainMath(latex) {
-  let s = latex.replace(/\\left|\\right|\\operatorname|\\[ ,;!]/g, "").replace(/\\cdot|\\times/g, "·").replace(/\\le(?![a-z])/g, "≤").replace(/\\ge(?![a-z])/g, "≥")
+  let s = latex.replace(/\\left|\\right|\\operatorname|\\[ ,;!]/g, "").replace(/\\cdot(?![a-z])/g, "·").replace(/\\times(?![a-z])/g, "×").replace(/\\div(?![a-z])/g, "÷").replace(/\\%/g, "%").replace(/\\le(?![a-z])/g, "≤").replace(/\\ge(?![a-z])/g, "≥")
     .replace(/\\pi(?![a-z])/g, "π").replace(/\\theta(?![a-z])/g, "θ").replace(/\\int(?![a-z])/g, "∫").replace(/\\sum(?![a-z])/g, "∑");
   for (let was = ""; was !== s;) {
     was = s;
@@ -309,22 +309,49 @@ function plainMath(latex) {
 const formulaText = ({ latex, text, value, table, params }) => {
   if (table) return `table of ${table.map((c) => plainMath(c.latex)).join(", ")}`;
   if (params) return `${plainMath(latex)} (${Object.entries(params).map(([k, v]) => `${plainMath(k)} = ${+v.toPrecision(5)}`).join(", ")})`;
-  const line = latex ? plainMath(latex) : text, shown = value === undefined ? "" : `${+value.toPrecision(8)}`;
+  const line = latex ? plainMath(latex) : text, shown = value === undefined ? "" : `${+value.toPrecision(10)}`;
   return shown && !line.endsWith(`=${shown}`) ? `${line} = ${shown}` : line;
 };
 
+// MathJax is 2 MB, so the page only gets it once there's math to show.
+let mathJax = null;
+const loadMathJax = () => mathJax ??= new Promise((ready, failed) => {
+  window.MathJax = { startup: { typeset: false }, options: { enableMenu: false }, svg: { fontCache: "none" } };
+  document.head.append(el("script", { src: "mathjax/tex-svg.js", onload: () => MathJax.startup.promise.then(ready, failed), onerror: failed }));
+});
+// Math as Khan Academy sets it. What MathJax can't read, such as a line that
+// was only half typed, stays as text.
+function mathView(latex, text) {
+  const view = el("span", { textContent: text });
+  const typeset = () => {
+    const svg = MathJax.tex2svg(latex).querySelector("svg");
+    if (!svg || svg.querySelector('[data-mml-node="merror"]')) return;
+    view.setAttribute("role", "img");
+    view.ariaLabel = text;
+    view.replaceChildren(svg);
+  };
+  if (!latex) return view;
+  if (window.MathJax?.tex2svg) typeset(); else loadMathJax().then(typeset, () => {});
+  return view;
+}
+const numberLatex = (n) => `${+n.toPrecision(10)}`.replace(/e\+?(-?\d+)$/, "\\times10^{$1}");
+function formulaLatex({ latex, value, params }) {
+  if (params) return `${latex}\\quad ${Object.entries(params).map(([k, v]) => `${k}=${+v.toPrecision(5)}`).join(",\\;")}`;
+  return value === undefined || latex.endsWith(`=${+value.toPrecision(10)}`) ? latex : `${latex}=${numberLatex(value)}`;
+}
+
 function tableView(columns) {
-  const row = (tag, cells) => el("tr", {}, ...cells.map((c) => el(tag, { textContent: plainMath(c ?? "") })));
+  const row = (tag, cells) => el("tr", {}, ...cells.map((c) => el(tag, {}, mathView(c ?? "", plainMath(c ?? "")))));
   const rows = Math.max(0, ...columns.map((c) => c.values.length));
   return el("table", {}, row("th", columns.map((c) => c.latex)), ...Array.from({ length: rows }, (_, i) => row("td", columns.map((c) => c.values[i]))));
 }
 
-// What the calculator showed: its graph and formulas at time t, or, at the end
-// (null), the last there was in it.
-function calculatorView(states) {
+// What a calculator showed: its graph, if it has one, and formulas at time t,
+// or, at the end (null), the last there was in it.
+function calculatorView(states, name) {
   if (!states.some((e) => e.open)) return null;
   const image = el("img", { alt: "The calculator's graph" }), list = el("ul");
-  const box = el("div", { className: "calc" }, image, el("div", {}, el("strong", { textContent: "Calculator" }), list));
+  const box = el("div", { className: "calc" }, image, el("div", {}, el("strong", { textContent: name }), list));
   let shown = null;
   const show = (t) => {
     const now = t === null ? states.findLast((e) => e.formulas?.length) ?? states.findLast((e) => e.open) : states.findLast((e) => e.t <= t);
@@ -332,11 +359,14 @@ function calculatorView(states) {
     if (box.hidden || now === shown) return;
     shown = now;
     // An event has the graph only when it looked different from the one before.
-    image.src = states.slice(0, states.indexOf(now) + 1).findLast((e) => e.image)?.image ?? "";
+    // Once closed, the next one to open can be of another kind.
+    const until = states.slice(0, states.indexOf(now) + 1), graph = until.slice(until.findLastIndex((e) => !e.open) + 1).findLast((e) => e.image)?.image;
+    image.hidden = !graph;
+    if (graph) image.src = graph;
     list.replaceChildren(...now.formulas.map((f) => {
-      const line = el("li", { className: f.hidden ? "off" : "", textContent: f.table ? "" : formulaText(f) });
-      if (f.table) line.append(tableView(f.table));
-      line.style.setProperty("--color", f.color);
+      const line = el("li", { className: [f.hidden && "off", f.text && "text"].filter(Boolean).join(" ") }, f.table ? tableView(f.table) : f.latex ? mathView(formulaLatex(f), formulaText(f)) : formulaText(f));
+      // A line that comes to a number draws nothing, so its color is nowhere in the graph.
+      if (f.color && f.value === undefined) line.style.setProperty("--color", f.color);
       return line;
     }));
   };
@@ -399,10 +429,11 @@ function timelineView(a, setState) {
 
   const slider = el("input", { type: "range", min: a.start, max: a.end, value: a.end, step: "any", className: "tl-slider", ariaLabel: "Replay position" });
   const at = el("span", { className: "meta tl-at" });
-  const calculator = calculatorView(a.calculator);
+  const calculators = [calculatorView(a.calculator.filter((e) => !e.which), "Calculator"),
+    calculatorView(a.calculator.filter((e) => e.which === "financial"), "Financial Calculators")].filter(Boolean);
   const show = () => {
     const t = +slider.value;
-    calculator?.show(t >= a.end ? null : t);
+    for (const c of calculators) c.show(t >= a.end ? null : t);
     const last = a.ev.filter((e) => e.t <= t && e.type !== "page").at(-1);
     at.textContent = `${clock(t - a.start)} / ${clock(span)}${last && t < a.end ? ` · ${eventLabel(last)}` : ""}`;
     setState(t >= a.end ? null : {
@@ -433,7 +464,7 @@ function timelineView(a, setState) {
     raf = requestAnimationFrame(step);
   } });
   show();
-  return el("div", { className: "timeline" }, summary, legend, el("div", { className: "tl-track" }, bar, slider), el("div", { className: "tl-controls" }, play, at), calculator?.box);
+  return el("div", { className: "timeline" }, summary, legend, el("div", { className: "tl-track" }, bar, slider), el("div", { className: "tl-controls" }, play, at), ...calculators.map((c) => c.box));
 }
 
 async function show(id) {

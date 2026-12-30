@@ -217,7 +217,7 @@
       log("new problem", problem.id);
       track("shown");
       if (document.hidden || !document.hasFocus()) track("hidden");
-      if (calculator?.open) track("calculator", calculator);
+      for (const calculator of calculators.values()) if (calculator.open) track("calculator", calculator);
       recordPage(snapshot());
       recordScroll();
     }
@@ -331,9 +331,10 @@
   //   shape {op, id, html, end?}  a drawn shape was added, changed (its state once the pen
   //                         lifted) or removed; t is when the stroke/change began, end when it finished
   //   answer {how, target, value}   the answer was clicked, typed ("input") or dragged ("press")
-  //   calculator {open, formulas, state, image}   what Desmos shows (desmos.js), as it changes;
+  //   calculator {which, open, formulas, state, image}   what a calculator shows (desmos.js), as it
+  //                         changes; which: "financial" for the ones for loans, Desmos' without;
   //                         formulas: [{ latex, text or table, color, hidden, value, params }], state: all of
-  //                         it, for Desmos' own setState, image: its graph, when that looks different
+  //                         it, for Desmos' own setState, image: its graph, if it has one, when that looks different
   //   check, result {status}, hint, skip, next, start-over, click {target}
   function track(type, data = {}, p = problem) {
     if (!p) return;
@@ -342,11 +343,11 @@
     storeEvent(p.id, { problemId: p.id, sessionId: p.sessionId, event });
   }
 
-  // The calculator stays open, with what's in it, from one question to the next.
-  let calculator = null; // its last event's fields, with the last image
+  // A calculator stays open, with what's in it, from one question to the next.
+  const calculators = new Map(); // which -> its last event's fields, with the last image
   document.addEventListener("ka-stylus-eraser:calculator", (e) => {
     const { t, ...shows } = JSON.parse(e.detail);
-    calculator = shows.open ? { image: calculator?.image, ...shows } : shows;
+    calculators.set(shows.which, shows.open ? { image: calculators.get(shows.which)?.image, ...shows } : shows);
     if (ensureProblem()) track("calculator", { t: Math.max(t, problem.startedAt), ...shows });
   }, { signal: kaLifetime });
   const flushCalculator = () => document.dispatchEvent(new CustomEvent("ka-stylus-eraser:calculator-flush"));
