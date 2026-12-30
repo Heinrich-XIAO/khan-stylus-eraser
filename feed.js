@@ -277,19 +277,22 @@
   // What was read is kept on the page: to the copy a hot reload starts, an old
   // tab's levels are no news.
   let readFrom = html.dataset.kaFeedCourse ?? "";
-  function refreshCourse() {
+  async function refreshCourse() {
     const id = location.pathname;
     if (!state.courses[id]) return;
     const seen = readCourse(), key = JSON.stringify(seen);
     if (!seen || key === readFrom) return;
     readFrom = html.dataset.kaFeedCourse = key;
-    state.courses[id] = Core.mergeCourse(state.courses[id], seen, Date.now());
-    save("courses");
+    // Practice outside the feed tells whether what's new is from today.
+    await importPractice();
+    if (kaLifetime.aborted || key !== readFrom) return;
+    state.courses[id] = Core.mergeCourse(state.courses[id], seen, Date.now(), state);
+    save("courses", "skills");
   }
 
   async function addCourse(id) {
     const seen = location.pathname === id ? readCourse() : await route(id, { arrived: readCourse, ms: 12000 });
-    if (seen) state.courses[id] = Core.mergeCourse(state.courses[id], seen, Date.now());
+    if (seen) state.courses[id] = Core.mergeCourse(state.courses[id], seen, Date.now(), state);
     return seen;
   }
 
@@ -407,7 +410,7 @@
     const levels = () => { const seen = readCourse(); return seen?.id === course && seen.skills.some((s) => s.level) && seen; };
     const seen = await until(() => state.session || location.pathname !== course || levels(), 8000);
     if (!seen?.skills || state.session) return;
-    state.courses[course] = Core.mergeCourse(state.courses[course], seen, Date.now());
+    state.courses[course] = Core.mergeCourse(state.courses[course], seen, Date.now(), state);
     save("courses");
     offerWrite(course);
   }
@@ -584,7 +587,7 @@
       $bar(".tag").textContent = TAGS[cur.reason];
       $bar(".title").textContent = cur.title;
       $bar(".left").textContent = moving ? "Loading…" : !at ? "" : at.target === null ? `Course mastery: ${at.pct}%` : at.met ? "100% of today done"
-        : `${at.today === null ? `Course mastery: ${at.pct}% → ${at.target}%` : `${at.today}% of today done`}, about ${Math.max(1, Math.ceil(at.leftMs / 60e3))} min of work left`;
+        : `${at.today}% of today done, about ${Math.max(1, Math.ceil(at.leftMs / 60e3))} min of work left`;
       $bar(".track").hidden = moving || !at;
       $bar(".time").style.width = `${at?.today ?? at?.pct ?? 0}%`;
       // The sheet has buttons of its own. The bar stays, so the page doesn't jump.

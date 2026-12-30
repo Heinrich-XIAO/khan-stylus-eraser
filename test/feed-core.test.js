@@ -220,10 +220,10 @@ test("the feed is done for today once every course with a target is there, unles
   assert.equal(F.doneToday({ ...setup(), log: [], plan: null }, NOW), false, "no sheet: it never stops by itself");
 });
 
-test("today's percentage goes from the last mastery before today to today's target", () => {
+test("today's percentage goes from the mastery the day started at to today's target", () => {
   const skills = Array.from({ length: 100 }, (_, i) => skill(`s${i}`, "u1", i < 76 ? 3 : 0));
-  const today = (from, target) => F.progress({ courses: { m: course("m", skills) }, skills: {}, session: session(), log: [],
-    plan: { courses: { M: { [require("../sheet.js").dayOf(NOW)]: { from, now: null, target } } } } }, "m", NOW).today;
+  const day = (from) => ({ at: new Date(NOW).setHours(0, 0, 0, 0), from });
+  const today = (from, target) => F.progress({ courses: { m: course("m", skills, { day: day(from) }) }, skills: {}, session: session(), log: [], plan: plan(null, target) }, "m", NOW).today;
   assert.equal(today(75, 79), 25);
   assert.equal(today(76, 79), 0);
   assert.equal(today(77, 79), 0, "lost some since");
@@ -231,13 +231,12 @@ test("today's percentage goes from the last mastery before today to today's targ
   assert.equal(today(80, 76), 100, "already past it yesterday");
   assert.equal(today(82, 80), 0, "past it yesterday, under it now");
   assert.equal(today(80, 80), 0);
-  assert.equal(today(null, 79), null);
 });
 
 test("each right answer moves today's percentage, and the end of the set settles it", () => {
   const skills = Array.from({ length: 100 }, (_, i) => skill(`s${i}`, "u1", i < 75 ? 3 : 0));
   const s = { courses: { m: course("m", skills) }, skills: {}, session: session(), log: [],
-    plan: { courses: { M: { [require("../sheet.js").dayOf(NOW)]: { from: 75, now: null, target: 77 } } } } };
+    plan: { courses: { M: { [require("../sheet.js").dayOf(NOW)]: { now: null, target: 77 } } } } };
   const today = () => F.progress(s, "m", NOW).today;
   const set = (slug, right, answered) => { s.session.current = { slug, title: slug, course: "m", reason: "new", fromMs: 0, set: { right, answered, total: 4 } }; return today(); };
   assert.deepEqual([set("s80", 0, 0), set("s80", 1, 1), set("s80", 1, 2), set("s80", 2, 3), set("s80", 2, 4), set("s80", 3, 4)], [0, 13, 13, 25, 0, 38]);

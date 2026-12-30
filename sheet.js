@@ -2,8 +2,7 @@
 // a column per course ("Calculus") and one for its target ("Calculus Target");
 // column A has the day ("Dec 26"). background.js fetches it; feed.js and
 // feed-page.js read the plan it stores:
-//   plan  { url, at, error, courses: { Calculus: { "12-26": { from: 75 | null, now: 76 | null, target: 79 } } } }
-// from is where the day starts: the last mastery filled in before it.
+//   plan  { url, at, error, courses: { Calculus: { "12-26": { now: 76 | null, target: 79 } } } }
 const KaSheet = (() => {
   const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
@@ -38,14 +37,12 @@ const KaSheet = (() => {
       const targetAt = name && head.indexOf(`${name} Target`);
       if (!name || targetAt < 0) return;
       // Once a course has got to its last target, the days after it are blank.
-      let target = null, from = null;
+      let target = null;
       courses[name] = {};
       for (const row of rows) {
         const day = dayIn(row[0]);
         target = percent(row[targetAt]) ?? target;
-        const now = percent(row[at]);
-        if (day) courses[name][day] = { from, now, target };
-        from = now ?? from;
+        if (day) courses[name][day] = { now: percent(row[at]), target };
       }
     });
     return courses;

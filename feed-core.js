@@ -3,8 +3,9 @@
 // Nothing here touches the page or storage, so it runs in tests as is
 // (test/feed-core.test.js). feed.js drives the page; feed-page.js shows stats.
 //
-//   courses  { id: { id, title, path, on, seenAt, skills: [{ slug, path, title, unit, level, levelAt }] } }
-//            in course order; levelAt is when the course page first showed this level
+//   courses  { id: { id, title, path, on, seenAt, day: { at, from }, skills: [{ slug, path, title, unit, level, levelAt }] } }
+//            in course order; levelAt is when the course page first showed this level;
+//            from is how many skills were proficient when the day that began at `at` started
 //   skills   { slug: { path, title, course, sets: [{ at, right, total, aside, partial }] } }   latest set last;
 //            aside: a surprise or a review, away from where the learner is in the course;
 //            partial: how many were answered, if the feed was stopped on it
@@ -47,16 +48,32 @@ const KaFeedCore = (() => {
   // The course as its page shows it now, over what was known of it. A level
   // that went up, but not to proficient, is what a set just earned: only a
   // drop, or getting to proficient, says more than the learner's own sets.
-  // Signed out, it shows no levels at all, which says nothing.
-  function mergeCourse(old, seen, now) {
+  // Signed out, or before they load, it shows no levels at all, which says nothing.
+  // state: the sets done, which tell what of the news is today's.
+  function mergeCourse(old, seen, now, state = {}) {
     const before = new Map(old?.skills.map((s) => [s.slug, s]));
-    if (seen.skills.every((s) => !s.level)) seen = { ...seen, skills: seen.skills.map((s) => ({ ...s, level: before.get(s.slug)?.level ?? 0 })) };
-    return { on: true, ...old, ...seen, seenAt: now, skills: seen.skills.map((s) => {
+    const blank = seen.skills.every((s) => !s.level);
+    if (blank) seen = { ...seen, skills: seen.skills.map((s) => ({ ...s, level: before.get(s.slug)?.level ?? 0 })) };
+    const course = { on: true, ...old, ...seen, seenAt: blank ? old?.seenAt ?? 0 : now, skills: seen.skills.map((s) => {
       const was = before.get(s.slug);
       const old = was?.level ?? 0, news = s.level < old || (s.level > old && s.level >= PROFICIENT);
       return { ...s, levelAt: news ? now : was?.levelAt ?? 0 };
     }) };
+    if (blank) return course;
+    // The first look of the day, with nothing done yet: what's new is from before today.
+    const at = midnight(now), first = !old?.seenAt || (old.seenAt < at && !worked(course.id, state, at));
+    return { ...course, day: { at, from: first ? proficient(course, {}) : dayStart(old, state.skills ?? {}, now) } };
   }
+
+  const midnight = (now) => new Date(now).setHours(0, 0, 0, 0);
+
+  // Did the learner finish a set or a quiz of the course since then?
+  const worked = (id, { skills = {}, session, log = [] }, since) =>
+    Object.values(skills).some((r) => r.course === id && r.sets.some((s) => s.at >= since))
+    || [...log.flatMap((s) => s.cards), ...(session?.cards ?? [])].some((c) => c.course === id && c.at >= since);
+
+  // How many skills were proficient when today started.
+  const dayStart = (course, skills, now) => course.day?.at === midnight(now) ? course.day.from : proficient(course, skills, midnight(now));
 
   const enabled = (courses) => Object.values(courses).filter((c) => c.on && c.skills.length);
   const asCard = (skill, course, reason) => ({ slug: skill.slug, path: skill.path, title: skill.title, course: course.id, reason });
@@ -271,9 +288,9 @@ const KaFeedCore = (() => {
   // A course's mastery is its share of skills at proficient or mastered (Khan
   // Academy's rule since 2026; familiar adds nothing): as its page showed them
   // last, with the sets done since. The page has the final say when it shows.
-  const isProficient = (s, course, skills) => s.level >= PROFICIENT
-    || !!skills[s.slug]?.sets.some((set) => set.at > course.seenAt && !set.partial && accuracy(set) >= GOOD);
-  const proficient = (course, skills) => course.skills.filter((s) => isProficient(s, course, skills)).length;
+  const isProficient = (s, course, skills, until = Infinity) => s.level >= PROFICIENT
+    || !!skills[s.slug]?.sets.some((set) => set.at > course.seenAt && set.at < until && !set.partial && accuracy(set) >= GOOD);
+  const proficient = (course, skills, until) => course.skills.filter((s) => isProficient(s, course, skills, until)).length;
   const mastery = (course, skills) => Math.round((100 * proficient(course, skills)) / course.skills.length);
 
   // Work time per skill made proficient, from the latest sets. The first few
@@ -287,31 +304,38 @@ const KaFeedCore = (() => {
 
   const cardMs = (session) => session.activeMs - (session.current?.fromMs ?? session.activeMs);
 
-  // The part of a skill earned in the set underway, a right answer at a time,
-  // while the set can still make it proficient: after one miss the bonus
+  // Can this card make a skill of the course proficient? Not a quiz, nor a review of one that is.
+  function canGain(course, skills, card) {
+    const skill = card?.course === course.id && course.skills.find((s) => s.slug === card.slug);
+    return !!skill && !isProficient(skill, course, skills);
+  }
+
+  // The part of a skill earned today in the set underway, a right answer at a
+  // time, while the set can still make it proficient: after one miss the bonus
   // question can, after two nothing does. The end settles it.
-  function underway(course, skills, card) {
-    const skill = card?.course === course.id && card.set && course.skills.find((s) => s.slug === card.slug);
-    if (!skill || isProficient(skill, course, skills)) return 0;
-    return card.set.answered - card.set.right < 2 ? accuracy(card.set) : 0;
+  function underway(course, skills, card, now) {
+    if (!canGain(course, skills, card) || !card.set || card.set.answered - card.set.right >= 2) return 0;
+    const last = lastSet(skills, card.slug), earlier = last?.partial && last.at < midnight(now) ? accuracy(last) : 0;
+    return Math.max(0, accuracy(card.set) - earlier);
   }
 
   // How far a course is today: { pct, target, met, today, leftMs }, or only its
-  // pct on a day without a target. today is the percentage done of the way from
-  // the last mastery before today to the target, the set underway included, null
-  // if the sheet has none, and 0 if mastery has dropped from the target or above.
+  // pct on a day without a target. today is the percentage done of the skills
+  // from where the day started to the target, the set underway included, and 0
+  // if mastery has dropped from the target or above.
   // leftMs is the work still to do, an estimate.
   function progress({ courses, skills, session, log, plan }, id, now = Date.now()) {
     const course = courses[id];
     if (!course?.skills.length) return null;
-    const pct = mastery(course, skills), { target = null, from = null } = Sheet.today(plan, course.title, now) ?? {};
+    const pct = mastery(course, skills), { target = null } = Sheet.today(plan, course.title, now) ?? {};
     if (target === null) return { pct, target };
     const met = pct >= target;
-    const need = Math.max(0, (target / 100) * course.skills.length - proficient(course, skills));
-    const exact = (100 * (proficient(course, skills) + underway(course, skills, session.current))) / course.skills.length;
-    const today = met ? 100 : from === null ? null : from >= target ? 0 : Math.min(99, Math.max(0, Math.round((100 * (exact - from)) / (target - from))));
-    const spent = session.current?.course === id ? cardMs(session) : 0;
-    return { pct, target, met, today, leftMs: met ? 0 : Math.max(0, need * pace(log, session) - spent) };
+    // The fewest skills that show as the target, rounded as pct is.
+    const goal = Math.ceil(((Math.ceil(target) - 0.5) / 100) * course.skills.length - 1e-9);
+    const from = dayStart(course, skills, now), have = proficient(course, skills), cur = session.current;
+    const today = met ? 100 : from >= goal ? 0 : Math.min(99, Math.max(0, Math.round((100 * (have + underway(course, skills, cur, now) - from)) / (goal - from))));
+    const spent = canGain(course, skills, cur) ? cardMs(session) : 0;
+    return { pct, target, met, today, leftMs: met ? 0 : Math.max(0, (goal - have) * pace(log, session) - spent) };
   }
 
   // Every course with a target today has reached it, and the learner hasn't
