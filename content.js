@@ -68,12 +68,13 @@ function kaSample(sample, Type, type, changes) {
   let picked = null;  // { choice, checked } the choice last held; checked: what Check said when it was pressed
   let tappedAt = -Infinity;
 
-  const isTool = (button) => /^\s*(show|hide)\s/i.test(button.textContent) && !button.disabled && button.getAttribute("aria-disabled") !== "true";
+  const BUTTON = 'button, [role="button"], [data-ka-ztable]'; // the last is ztable.js's, which has its label there
+  const isTool = (button) => /^\s*(show|hide)\s/i.test(button.getAttribute("data-ka-ztable") ?? button.textContent) && !button.disabled && button.getAttribute("aria-disabled") !== "true";
   function toolButton(e) {
     const pad = e.target instanceof Element && !e.target.closest(OWN) && e.target.closest(PAD);
     if (!pad) return null;
     const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !pad.contains(el));
-    const button = under?.closest('button, [role="button"]');
+    const button = under?.closest(BUTTON);
     return button && isTool(button) ? button : null;
   }
 
@@ -205,7 +206,7 @@ function kaSample(sample, Type, type, changes) {
   function cutHoles() {
     queued = false;
     const pad = document.querySelector(PAD), area = pad?.getBoundingClientRect();
-    const tools = area?.width ? [...document.querySelectorAll('button, [role="button"]')].filter((b) => isTool(b) && !pad.contains(b) && !b.closest('[role="dialog"]')) : [];
+    const tools = area?.width ? [...document.querySelectorAll(BUTTON)].filter((b) => isTool(b) && !pad.contains(b) && !b.closest('[role="dialog"]')) : [];
     // Whatever moves a tool also changes the size of something around it.
     const around = new Set(pad ? [pad] : []);
     for (const tool of tools) for (let el = tool; el && !el.contains(pad); el = el.parentElement) around.add(el);
@@ -796,7 +797,7 @@ const kaPad = (() => {
     // A number line puts its dot wherever it is pressed.
     '.perseus-widget-interactive-number-line .graphie, ' +
     // The problem feed's bar and buttons (feed.js), the notice of tabs.js, and dictate.js's Retry.
-    '[data-ka-feed], [data-ka-strip], [data-ka-feed-launch], [data-ka-tabs], [data-ka-dictate], [data-ka-pomodoro], [data-ka-prev], [data-ka-prev-modal]';
+    '[data-ka-feed], [data-ka-strip], [data-ka-feed-launch], [data-ka-tabs], [data-ka-dictate], [data-ka-pomodoro], [data-ka-prev], [data-ka-prev-modal], [data-ka-ztable], [data-ka-ztable-window]';
 
   // Graph points, number lines, bars and sorting cards are bare elements with
   // no role: their cursor tells that they can be dragged or clicked, or that a

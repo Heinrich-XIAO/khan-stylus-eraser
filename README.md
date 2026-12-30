@@ -16,6 +16,8 @@ While the scratchpad is open, a tap on a button such as **Show Calculator** or *
 
 Once you move on to the next question in a set, the back arrow in the exercise's footer (**Previous question**) shows the one before it: the question, your answer, your drawing and its step-by-step solution, even if you never opened it. Its arrows go to the earlier ones. **Esc** or **Close** returns to where you were.
 
+In AP Statistics, exercises, quizzes and tests have a **Show Z-table** button beside **Show Calculator**. It opens the standard normal table, from −3.4 to 3.4, in a window you can drag. The row and column of the number you point at are highlighted. The window stays open from one question to the next.
+
 To answer a multiple-choice question without closing the scratchpad, hold the pen still on an option for half a second: that picks it. Tap the same option to press **Check**, and once more for **Next question** if it was right. If it was wrong, hold another one. The mouse, a finger and a closed scratchpad work the same way.
 
 The tablet's **bottom express key** presses the exercise's confirm button (Check, Next question, Try again, ...), and so does **Enter** on the keyboard. The **top express key** opens or closes the scratchpad, and the **second express key** turns focus mode on or off. macOS ignores the tablet's four express keys, so a small native helper (`native/tablet_buttons.swift`) reads them over HID and passes each press to the extension through native messaging. The keys do nothing while another app is in front.
