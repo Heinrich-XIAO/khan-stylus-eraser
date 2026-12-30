@@ -86,7 +86,7 @@ After **Done**, the feed then offers to write what the course's page shows. The 
 
 ## Time worked
 
-The question history and the feed's clock both count work in `work.js`. A short pause between two things you do (writing, typing, clicking) is thinking, and counts. A longer pause is idle, and doesn't count at all, its first seconds included. In the question history, over 10 seconds is idle, or over 20 seconds before the first thing you do on a question, as you have to read it. The feed's clock allows 30 seconds. Time with the tab hidden never counts. Neither does scrolling or moving the pointer without pressing.
+The question history and the feed's clock count work the same way (`work.js`). A short pause between two things you do (writing, typing, clicking) is thinking, and counts. A longer pause is idle, and doesn't count at all, its first seconds included. On a question, over 10 seconds is idle, or over 20 seconds before the first thing you do on it, as you have to read it. On articles and videos, the feed's clock allows 30 seconds. Time with the tab hidden never counts. Neither does scrolling or moving the pointer without pressing.
 
 ## Question history
 

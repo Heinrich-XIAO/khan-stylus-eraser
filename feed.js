@@ -285,7 +285,7 @@
   // (work.js). away: the spans since then not spent on a set.
   const TICK_MS = 1000, SAVE_MS = 15e3;
   const working = () => (onCard() || onMedia()) && !sheet && !document.hidden && document.hasFocus();
-  let lastDid = Date.now(), awayFrom = working() ? null : lastDid, savedAt = lastDid, away = [], unsaved = false;
+  let lastDid = Date.now(), lastOn = null, awayFrom = working() ? null : lastDid, savedAt = lastDid, away = [], unsaved = false;
   function syncAway(now = Date.now()) {
     if (!working()) awayFrom ??= now;
     else if (awayFrom !== null) { away.push([awayFrom, now]); awayFrom = null; }
@@ -298,8 +298,12 @@
   }
   function recordWork(now = Date.now()) {
     syncAway(now);
-    const ms = workedMs([lastDid, now], away);
+    // The first thing done on a question comes after reading it.
+    const dot = document.querySelector('[data-testid^="exercise-progress-"][data-testid$="-current"]')?.getAttribute("data-testid").match(/\d+/)[0];
+    const on = `${location.pathname} ${dot}`;
+    const ms = workedMs([lastDid, now], away, onMedia() ? THINK_MS : on === lastOn ? QUESTION_MS : READ_MS);
     lastDid = now;
+    lastOn = on;
     away = [];
     state.session.activeMs += ms;
     if (onMedia() && state.session.current) state.session.current.fromMs += ms;

@@ -12,21 +12,25 @@ const wait = async (h, seconds) => (await h.worker()).evaluate(async ([url, ms])
 }, [h.page.url(), seconds * 1000]);
 const near = (got, want, what) => assert.ok(got >= want && got < want + 5, `${what}: ${got} s, not about ${want} s`);
 
-run("the feed's clock counts a 20 s pause and nothing of a 60 s one", {
+run("the feed's clock counts 15 s of reading each new question, and nothing of a 12 s pause on one", {
   at: KHAN + COURSE, storage: { courses: course([skill("a"), skill("b")]) },
 }, async (h) => {
   await h.feed(".launch").click();
   await h.page.waitForSelector("#answer");
   await until(() => h.feed(".left").innerText().then((t) => /%/.test(t)), 5000, "the bar");
+  await sleep(1200); // it looks once a second whether the page is at the set yet
+  await wait(h, 15);
   await h.page.click("#answer");
-  await wait(h, 20);
+  await wait(h, 12);
   await h.page.click("#answer");
-  await wait(h, 60);
+  await wait(h, 8);
+  await h.answer("7");
+  await h.page.click('[data-testid="exercise-next-question"]');
+  await h.page.waitForSelector('[data-testid="exercise-check-answer"]');
+  await wait(h, 15);
   await h.page.click("#answer");
-  await wait(h, 16);
-  await h.page.click("#answer");
-  await wait(h, 16); // saved every 15 s, which may just have been
-  near(await until(async () => { const ms = (await h.storage("session")).activeMs; return ms > 30e3 && ms / 1000; }, 5000, "the time saved"), 36, "active");
+  await h.focus(h.page, false); // saves
+  near(await until(async () => { const ms = (await h.storage("session")).activeMs; return ms > 30e3 && ms / 1000; }, 5000, "the time saved"), 38, "active");
 });
 
 run("the history page counts 15 s of reading and nothing of a 12 s pause, left blank on the track", { at: `${KHAN}${COURSE}/u1/l/e/a` }, async (h) => {
