@@ -185,6 +185,7 @@
         startedAt: now, updatedAt: now,
       };
       problem = null;
+      kaPrevious.clear();
       log("new session", session.id);
     }
     if (progress) lastIndex = progress.index;
@@ -204,8 +205,9 @@
     shownIn = q(".perseus-renderer");
     if (!problem || problem.index !== progress.index || problem.left) {
       // Shapes still showing belong to the question before.
-      if (problem) settleShapes();
+      if (problem) { settleShapes(); keepPrevious(); }
       forgetShapes();
+      solution = [];
       const now = Date.now();
       problem = { id: `${session.id}:${progress.index}:${now}`, sessionId: session.id, index: progress.index,
         startedAt: now, updatedAt: now, attempts: [], html: "", width: 0, by: loadId };
@@ -231,10 +233,31 @@
     if (!shot) return;
     recordPage(shot);
     Object.assign(problem, shot);
+    readSolution();
     problem.updatedAt = session.updatedAt = Date.now();
     session.title = pageTitle() || session.title;
     log("save", reason, problem.id, problem.attempts);
     send(problem);
+  }
+
+  // The question's step-by-step solution, which Khan Academy sends with the
+  // result of a Check, shown or not (pad.js). Before that it's empty, so the
+  // next question's never lands here.
+  let solution = [];
+  function readSolution() {
+    if (!isCurrent()) return;
+    let found = [];
+    const take = (e) => { found = JSON.parse(e.detail); };
+    document.addEventListener("ka-stylus-eraser:solution-answer", take);
+    document.dispatchEvent(new CustomEvent("ka-stylus-eraser:solution"));
+    document.removeEventListener("ka-stylus-eraser:solution-answer", take);
+    if (found.length) solution = found;
+  }
+  function keepPrevious() {
+    if (!problem?.html || problem.left) return;
+    const { index, html, htmlAttrs, bodyAttrs, width, viewportWidth } = problem;
+    kaPrevious.add({ index, total: document.querySelectorAll('[data-testid^="exercise-progress-"]').length, shot: { html, htmlAttrs, bodyAttrs, width, viewportWidth },
+      styles: pageStyles, drawing: storedLast?.id === problem.id ? storedLast.shapes : "", solution });
   }
 
   // Page snapshots over time: stored whenever the question's DOM/answer state
@@ -425,6 +448,7 @@
     scrollTimer = 0;
     recordScroll();
     save("leave");
+    keepPrevious();
     if (problem) problem.left = true;
     emptying = reopened = null;
     forgetShapes();
@@ -750,6 +774,8 @@
     // Another exercise by a link, once its own question has come.
     const other = problem && session.slug !== exerciseSlug() && q(".perseus-renderer") !== shownIn;
     if (progress && (!problem || problem.index !== progress.index || other)) ensureProblem();
+    readSolution();
+    kaPrevious.place();
   };
   watch();
   kaObserve((records) => {

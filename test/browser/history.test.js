@@ -64,3 +64,55 @@ run("a number in an exercise's title isn't its row's date", {}, async (h) => {
   await sleep(900);
   assert.deepEqual(await h.page.locator("#rows tr").evaluateAll((rows) => rows.map((r) => r.querySelectorAll("button").length)), [1, 1, 0]);
 });
+
+run("Previous question shows the ones before, each with its drawing and solution", {
+  cfg: { solution: ["Question #: isolate $\\blueD{x}$ in **$2x = 4$**.", "Divide by $2$."], undo: true },
+}, async (h) => {
+  const button = h.page.locator("[data-ka-prev] button"), modal = h.page.locator("[data-ka-prev-modal]"), page = h.page.frameLocator("[data-ka-prev-modal] iframe");
+  assert.equal(await button.count(), 0, "nothing to go back to on question 1");
+  await h.page.click('[data-testid="toggle-drawing-area"]');
+  await sleep(200);
+  await h.pen("mousePressed", 200, 250); await h.pen("mouseMoved", 260, 260); await h.pen("mouseReleased", 260, 260);
+  await sleep(500);
+  await h.page.click('[data-testid="toggle-drawing-area"]');
+  for (let i = 0; i < 2; i++) {
+    await h.answer("7");
+    await h.page.click('[data-testid="exercise-next-question"]');
+    await until(() => h.page.locator(`[data-testid^="exercise-progress-${i + 1}-"][data-testid$="-current"]`).count(), 3000, "the next question");
+    await sleep(400);
+  }
+  await button.click();
+  const steps = page.locator(".perseus-hint-renderer");
+  await until(async () => await steps.count() === 2, 5000, "the solution");
+  assert.equal(await modal.locator("h2").textContent(), "Question 2 of 4");
+  assert.match(await steps.first().textContent(), /^1 \/ 2Question 2: isolate/);
+  assert.equal(await page.locator('[data-testid="drawing-area"] path').count(), 0);
+  assert.equal(await steps.first().locator("strong svg").count(), 1, "math in bold text");
+  assert.equal(await steps.first().locator('[fill="ka-blue"]').evaluate((el) => getComputedStyle(el).fill), "rgb(61, 117, 134)");
+
+  // Nothing behind the dialog is pressed.
+  const before = (await h.log()).length;
+  await h.tablet("bottom");
+  await sleep(300);
+  assert.equal((await h.log()).length, before);
+
+  await modal.locator(".earlier").click();
+  await until(async () => /Question 1: isolate/.test(await steps.first().textContent().catch(() => "")), 5000, "question 1");
+  assert.equal(await page.locator('[data-testid="drawing-area"] path').count(), 1);
+  assert.ok(await modal.locator(".earlier").isDisabled());
+  assert.equal(await page.locator("#answer").getAttribute("value"), "7");
+  // The solution comes under the drawing.
+  const ink = await page.locator('[data-testid="drawing-area"] path').boundingBox(), step = await steps.first().boundingBox();
+  assert.ok(step.y >= ink.y + ink.height, `${step.y} is under ${ink.y + ink.height}`);
+
+  await h.page.keyboard.press("Escape");
+  await until(async () => !(await modal.count()), 2000, "Escape closes it");
+});
+
+run("Previous question is gone in a new exercise", { cfg: {} }, async (h) => {
+  await h.answer("7");
+  await h.page.click('[data-testid="exercise-next-question"]');
+  await until(() => h.page.locator("[data-ka-prev] button").count(), 5000, "the button");
+  await h.page.evaluate((path) => window.__fixture.go(path), EX("b"));
+  await until(async () => !(await h.page.locator("[data-ka-prev]").count()), 5000, "no button");
+});

@@ -1,10 +1,12 @@
 // The scratchpad's tool, color and Undo for the other scripts (kaPad in
 // content.js), without its "Drawing controls" menu: Khan Academy takes the
 // menu's buttons off the page when it's closed. Runs in the page's own world.
-// They come from the React context around the scratchpad.
+// They come from the React context around the scratchpad. And the question's
+// step-by-step solution for recorder.js, from its component.
 (() => {
   if (window !== window.top) return;
   const ASK = "ka-stylus-eraser:pad", ANSWER = "ka-stylus-eraser:pad-answer", RELOADED = "ka-stylus-eraser:reloaded";
+  const SOLUTION = "ka-stylus-eraser:solution", SOLUTION_ANSWER = "ka-stylus-eraser:solution-answer", MAX_UP_SOLUTION = 35;
   const TOOLS = ["pen", "text", "eraser"], MAX_UP = 15;
 
   const isControls = (v) => TOOLS.includes(v?.activeTool) && typeof v.setTool === "function" && typeof v.undo === "function";
@@ -55,6 +57,36 @@
     } catch { /* Khan Academy has changed: the buttons are used instead */ }
     document.dispatchEvent(new CustomEvent(ANSWER, { detail: JSON.stringify(answer) }));
   }
+
+  // Each step as { content, images }: Markdown, and the sizes of its pictures by
+  // address. Until the answer is checked they're empty placeholders.
+  function solution() {
+    const el = document.querySelector(".perseus-renderer");
+    let fiber = el?.[Object.keys(el).find((k) => k.startsWith("__reactFiber$"))];
+    for (let up = 0; fiber && up < MAX_UP_SOLUTION; up++, fiber = fiber.return) {
+      if (!Array.isArray(fiber.memoizedProps?.item?.hints)) continue;
+      const { hints } = (current(fiber) ?? fiber).memoizedProps.item;
+      if (hints.some((h) => h.placeholder || typeof h.content !== "string")) return [];
+      return hints.map((h) => {
+        const images = { ...h.images };
+        const content = h.content.replace(/\[\[☃ (image \d+)\]\]/g, (_, name) => {
+          const { backgroundImage: { url, width, height } = {}, alt = "" } = h.widgets?.[name]?.options ?? {};
+          if (!url) return "";
+          images[url] = { width, height };
+          return `![${alt.replace(/[[\]]/g, "")}](${url})`;
+        });
+        return { content, images };
+      }).filter((h) => h.content.trim());
+    }
+    return [];
+  }
+  function onSolution() {
+    let steps = [];
+    try { steps = solution(); } catch { /* Khan Academy has changed: no solution */ }
+    document.dispatchEvent(new CustomEvent(SOLUTION_ANSWER, { detail: JSON.stringify(steps) }));
+  }
+
   document.addEventListener(ASK, onAsk);
-  document.addEventListener(RELOADED, () => document.removeEventListener(ASK, onAsk), { once: true });
+  document.addEventListener(SOLUTION, onSolution);
+  document.addEventListener(RELOADED, () => { document.removeEventListener(ASK, onAsk); document.removeEventListener(SOLUTION, onSolution); }, { once: true });
 })();

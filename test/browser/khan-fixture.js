@@ -153,6 +153,11 @@ if (typeof window !== "undefined") (() => {
       <button data-testid="toggle-drawing-area" aria-pressed="false">${T.draw}</button>
       <button id="hint">Get a hint</button><button data-testid="exercise-skip-button">${T.skip}</button>
       <span id="main"></span>${CFG.lessonVideo ? `<a target="_blank" href="/math/c/${unitOf(set.slug)}/l/v/${CFG.lessonVideo}">Lesson video</a>` : ""}</div></div></div>${CFG.iframe}`;
+    // As in Khan Academy: empty steps until the answer is checked.
+    if (CFG.solution) $(".perseus-renderer").__reactFiber$fixture = { return: null, get memoizedProps() {
+      const known = set.dots[index] !== "incomplete";
+      return { item: { hints: CFG.solution.map((content) => (known ? { content: content.replace("#", index + 1), images: {}, widgets: {} } : { placeholder: true, content: "", images: {}, widgets: {} })) } };
+    } };
     $("#ex").append(area);
     if (CFG.real) {
       const content = $("#content-library-content-panel"), renderer = $(".perseus-renderer"), foot = [...$("#ex").parentElement.children].filter((c) => c.id !== "ex"), title = content.querySelector("header");

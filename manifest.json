@@ -38,6 +38,7 @@
         "*://*.khanacademy.org/*"
       ],
       "js": [
+        "previous.js",
         "recorder.js",
         "progress.js",
         "work.js",
