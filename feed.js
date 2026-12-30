@@ -188,14 +188,9 @@
   const SUMMARY_MS = 700;
   let onLast = false; // the set's last question is, or was just, on the page
   let goneAt = 0;     // since when no question shows
-  let introShown = ""; // slug whose "watch the lesson first?" sheet already showed
   function watchSet() {
     if (kaLifetime.aborted || !onCard() || sheet) { goneAt = 0; return; }
     const cur = state.session.current, shown = readSet();
-    if (shown && cur.reason === "new" && !Core.started(cur) && !cur.watched && introShown !== cur.slug) {
-      const media = lessonMedia(cur.path)[0];
-      if (media) { introShown = cur.slug; showSheet("intro", cur, media); return; }
-    }
     if (!shown) {
       // From the last question to the summary without its button, as by Skip:
       // the set is over. Between two questions the dots go only for a moment.
@@ -560,10 +555,17 @@
     .key { display: flex; gap: 12px; margin-top: 4px; font-size: 12px; line-height: 14px; color: #5f6167; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .key span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 50%; background: var(--hue); }
     .key .now { color: #21242c; font-weight: 700; }
+    .lesson { background: linear-gradient(#1865f2, #1865f2) 0 / 6px 100% no-repeat #edf3fe; border-bottom: 1px solid #dbdcdd; }
+    .lesson .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; max-width: 1200px; margin: 0 auto; padding: 16px 20px; }
+    .lesson .ask { flex: 1 1 320px; min-width: 0; }
+    .lesson h2 { margin: 0; font-size: 20px; line-height: 24px; font-weight: 700; }
+    .lesson p { margin: 4px 0 0; font-size: 16px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .lesson .do { display: flex; align-items: center; gap: 16px; }
     ${TAG}
     @media (prefers-reduced-motion: reduce) { .time, .part span { transition: none; } }
     @media (max-width: 900px) { .goal .track, .goal .key { display: none; } }
-  </style><div class="bar"><div class="in"><span class="tag"></span><h2 class="title"></h2><div class="goal"><span class="left"></span><div class="track"><span class="time"></span></div><div class="track split" aria-hidden="true"></div><div class="key"></div></div><button class="swap small tertiary" type="button">Swap</button><button class="back small secondary" type="button" hidden>Back to problem</button><button class="stop small secondary" type="button">Stop</button></div></div>`;
+  </style><div class="bar"><div class="in"><span class="tag"></span><h2 class="title"></h2><div class="goal"><span class="left"></span><div class="track"><span class="time"></span></div><div class="track split" aria-hidden="true"></div><div class="key"></div></div><button class="swap small tertiary" type="button">Swap</button><button class="back small secondary" type="button" hidden>Back to problem</button><button class="stop small secondary" type="button">Stop</button></div></div>
+  <section class="lesson" aria-label="Lesson" hidden><div class="row"><div class="ask"><h2>Do you know how to solve this?</h2><p></p></div><div class="do"><button class="know tertiary" type="button">I know this</button><button class="learn secondary" type="button"></button></div></div></section>`;
   const $bar = (sel) => barRoot.querySelector(sel);
   // A part of the bar for each course with skills to do today, as wide as its
   // share of them, filled as far as they're done over the gray track. Avoids
@@ -705,6 +707,14 @@
       const day = Core.day(state), at = day ? null : Core.progress(state, cur.course);
       const item = !media && !moving ? lessonMedia(cur.path)[0] : null;
       if (item) cur.media = item;
+      // A new skill's lesson is offered right above its first question, which
+      // stays in sight and can be answered: that turns the offer down too.
+      const offer = !sheet && item && cur.reason === "new" && !cur.watched && !Core.started(cur) && readSet() ? item : null;
+      $bar(".lesson").hidden = !offer;
+      if (offer) {
+        $bar(".lesson p").textContent = `If not, start with the ${offer.kind}: ${offer.title}`;
+        $bar(".learn").textContent = offer.kind === "article" ? "Read article" : "Watch video";
+      }
       $bar(".tag").textContent = media ? (location.pathname.includes("/a/") ? "Article" : "Video") : TAGS[cur.reason];
       $bar(".title").textContent = media
         ? (label(document.querySelector('[data-testid="content-library-content-title"]')) || label(document.querySelector("h1")) || cur.title)
@@ -755,13 +765,7 @@
     const { session } = state;
     const say = [], actions = []; // actions: [label, run], the first one primary
     const stop = ["Stop here", () => showSheet("end")];
-    if (kind === "intro") {
-      say.push(el("h2", { textContent: "Watch the lesson first?" }),
-        el("p", {}, el("span", { className: "tag", textContent: set.kind === "article" ? "Article" : "Video" }), set.title));
-      const seen = () => { card.watched = true; save("session"); };
-      actions.push(["Start practice", () => { seen(); closeSheet(); }],
-        [set.kind === "article" ? "Read article" : "Watch video", () => { seen(); openMedia(set); }], stop);
-    } else if (kind === "good") {
+    if (kind === "good") {
       const upNext = Core.pickToday(state), quiz = Core.isQuiz(card);
       say.push(el("h2", { textContent: quiz ? `${set.right} of ${set.total} on the quiz.` : `${set.right} of ${set.total}. ${Core.accuracy(set) >= Core.GOOD ? "You can do this one." : "Close: it comes back next time."}` }));
       if (upNext) say.push(tagged(upNext));
@@ -858,6 +862,9 @@
 
   $launch(".launch").addEventListener("click", start);
   $bar(".back").addEventListener("click", () => { if (state.session?.current) open(state.session.current); });
+  const answerOffer = () => { state.session.current.watched = true; save("session"); };
+  $bar(".know").addEventListener("click", () => { answerOffer(); render(); });
+  $bar(".learn").addEventListener("click", () => { answerOffer(); openMedia(state.session.current.media); });
   $bar(".stop").addEventListener("click", () => showSheet("end"));
   $bar(".swap").addEventListener("click", () => { Core.swap(state.session); next(); });
   // Holding Enter on the last Check must not run on through the sheet.

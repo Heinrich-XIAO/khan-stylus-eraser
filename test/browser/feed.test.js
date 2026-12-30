@@ -294,8 +294,11 @@ run("a new skill offers its lesson video, keeps the feed strip on the video, and
   cfg: { lessonVideo: "intro-vid" },
 }, async (h) => {
   await start(h);
-  await until(() => h.feed(".sheet h2").innerText().then((t) => /Watch the lesson first/.test(t)), 5000, "intro sheet");
-  await h.feed('.sheet button:text-is("Watch video")').click();
+  await h.feed(".lesson").waitFor();
+  const [offer, question] = [await h.feed(".lesson").boundingBox(), await h.page.locator(".perseus-renderer").boundingBox()];
+  assert.ok(offer.y + offer.height <= question.y, "the offer is above the question, not over it");
+  assert.equal(await h.feed(".sheet").isVisible(), false);
+  await h.feed('.lesson button:text-is("Watch video")').click();
   await until(() => path(h).endsWith("/v/intro-vid"), 5000, "video page");
   await until(() => h.feed(".bar .tag").innerText().then((t) => t === "Video"), 5000, "video strip");
   assert.equal(await h.feed(".bar .back").isVisible(), true);
@@ -303,7 +306,7 @@ run("a new skill offers its lesson video, keeps the feed strip on the video, and
   await until(() => path(h) === EX("a"), 5000, "back to exercise");
   await h.page.waitForSelector("#answer");
   await sleep(400);
-  assert.equal(await h.feed(".sheet").isVisible(), false, "no second intro prompt after watching");
+  assert.equal(await h.feed(".lesson").isVisible(), false, "no second offer after watching");
   // Clicking a target="_blank" Related content link stays in the same tab as part of the feed.
   const tabsBefore = h.context.pages().length;
   await h.page.click('#content-library-content-panel a[href*="/v/"]');
@@ -314,4 +317,17 @@ run("a new skill offers its lesson video, keeps the feed strip on the video, and
   await h.page.waitForSelector("#answer");
   await h.doSet(3);
   await until(() => h.feed('.sheet button:text-is("Watch video")').isVisible(), 5000, "Watch video on low-score sheet");
+});
+
+for (const [how, act] of [
+  ["I know this", (h) => h.feed('.lesson button:text-is("I know this")').click()],
+  ["answering the question", (h) => h.answer("7")],
+]) run(`the lesson offered for a new skill goes away on ${how}, and the set counts in full`, { cfg: { lessonVideo: "intro-vid" } }, async (h) => {
+  await start(h);
+  await h.feed(".lesson").waitFor();
+  await act(h);
+  await h.feed(".lesson").waitFor({ state: "hidden" });
+  if (how === "I know this") await h.doSet(0);
+  else { await h.page.click('button:text-is("Next question")'); await h.doSet(0, 3); }
+  await sheet(h, /4 of 4/);
 });
