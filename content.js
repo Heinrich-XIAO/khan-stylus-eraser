@@ -46,9 +46,10 @@ function kaSample(sample, Type, type, changes) {
   }, { capture: true, signal: kaLifetime });
 })();
 
-// The open scratchpad lies over the exercise's "Show Calculator", "Show table"
-// and the like: a tap on one goes through to it, and a line across it is still
-// a line. "Hide ..." stays under the scratchpad.
+// The open scratchpad lies over the exercise's "Show Calculator", "Hide
+// Calculator", "Show table" and the like: a tap on one goes through to it, and a
+// line across it is still a line. The scratchpad's grid leaves them out, so that
+// it shows.
 // Holding still on an answer choice picks it, with the scratchpad open or
 // closed. A tap on that choice then presses Check, and the next one, if it was
 // right, Next question.
@@ -67,12 +68,13 @@ function kaSample(sample, Type, type, changes) {
   let picked = null;  // { choice, checked } the choice last held; checked: what Check said when it was pressed
   let tappedAt = -Infinity;
 
-  function showButton(e) {
+  const isTool = (button) => /^\s*(show|hide)\s/i.test(button.textContent) && !button.disabled && button.getAttribute("aria-disabled") !== "true";
+  function toolButton(e) {
     const pad = e.target instanceof Element && !e.target.closest(OWN) && e.target.closest(PAD);
     if (!pad) return null;
     const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !pad.contains(el));
     const button = under?.closest('button, [role="button"]');
-    return button && /^\s*show\s/i.test(button.textContent) && !button.disabled && button.getAttribute("aria-disabled") !== "true" ? button : null;
+    return button && isTool(button) ? button : null;
   }
 
   const byId = (id) => [...document.querySelectorAll(`[data-testid="${id}"]`)].find((el) => el.getClientRects().length);
@@ -128,7 +130,7 @@ function kaSample(sample, Type, type, changes) {
   function swallow(e) { e.preventDefault(); e.stopImmediatePropagation(); }
 
   function hover(e) {
-    const on = !e.buttons && !!showButton(e);
+    const on = !e.buttons && !!toolButton(e);
     if (on && !style.isConnected) (document.head || html).append(style);
     if (html.classList.contains(THROUGH) !== on) html.classList.toggle(THROUGH, on);
   }
@@ -138,7 +140,7 @@ function kaSample(sample, Type, type, changes) {
     if (!press) {
       if (e.type === "pointermove") hover(e);
       if (e.type !== "pointerdown" || e.button !== 0 || !e.isPrimary) return;
-      const button = showButton(e), choice = button ? null : choiceAt(e);
+      const button = toolButton(e), choice = button ? null : choiceAt(e);
       if (!button && !choice) return;
       press = { button, choice, onPad: !!e.target.closest(PAD), events: [e], drawing: false, held: false, timer: choice && setTimeout(hold, HOLD_MS) };
       if (press.onPad) swallow(e);
@@ -178,10 +180,54 @@ function kaSample(sample, Type, type, changes) {
     else if (e.type === "click" && tapped) { tappedAt = -Infinity; swallow(e); }
   }
 
+  // ---- The holes in the grid ----
+
+  const ROOM_PX = 12, r = 8; // r: of its round corners
+  const hole = ({ left, top, right, bottom }) => {
+    const w = right - left - 2 * r, h = bottom - top - 2 * r;
+    return `M${left + r} ${top}h${w}a${r} ${r} 0 0 1 ${r} ${r}v${h}a${r} ${r} 0 0 1 ${-r} ${r}h${-w}a${r} ${r} 0 0 1 ${-r} ${-r}v${-h}a${r} ${r} 0 0 1 ${r} ${-r}z`;
+  };
+  const meet = (a, b) => a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom;
+  // Buttons side by side share one: where two overlapped, the grid would be back.
+  function join(holes) {
+    const out = [];
+    for (let one of holes) {
+      for (let i; (i = out.findIndex((other) => meet(one, other))) >= 0;) {
+        const [other] = out.splice(i, 1);
+        one = { left: Math.min(one.left, other.left), top: Math.min(one.top, other.top), right: Math.max(one.right, other.right), bottom: Math.max(one.bottom, other.bottom) };
+      }
+      out.push(one);
+    }
+    return out;
+  }
+  let grid = null, clip = "", queued = false;
+  const watched = new Set(), resizes = new ResizeObserver(cutLater);
+  function cutHoles() {
+    queued = false;
+    const pad = document.querySelector(PAD), area = pad?.getBoundingClientRect();
+    const tools = area?.width ? [...document.querySelectorAll('button, [role="button"]')].filter((b) => isTool(b) && !pad.contains(b) && !b.closest('[role="dialog"]')) : [];
+    // Whatever moves a tool also changes the size of something around it.
+    const around = new Set(pad ? [pad] : []);
+    for (const tool of tools) for (let el = tool; el && !el.contains(pad); el = el.parentElement) around.add(el);
+    for (const el of watched) if (!around.has(el)) { resizes.unobserve(el); watched.delete(el); }
+    for (const el of around) if (!watched.has(el)) { resizes.observe(el); watched.add(el); }
+    const holes = join(tools.map((b) => b.getBoundingClientRect()).filter((b) => b.width && meet(b, area))
+      .map((b) => ({ left: b.left - area.left - ROOM_PX, top: b.top - area.top - ROOM_PX, right: b.right - area.left + ROOM_PX, bottom: b.bottom - area.top + ROOM_PX })));
+    const now = pad?.querySelector(":scope > svg > svg > rect"), path = holes.length ? `path(evenodd, "M0 0H${area.width}V${area.height}H0z${holes.map(hole).join("")}")` : "";
+    if (now === grid && path === clip) return;
+    if (grid) grid.style.clipPath = "";
+    if (now) now.style.clipPath = path;
+    [grid, clip] = [now, path];
+  }
+  function cutLater() { if (!queued && !kaLifetime.aborted) { queued = true; requestAnimationFrame(cutHoles); } }
+  kaObserve(cutLater);
+  window.addEventListener("scroll", cutLater, { capture: true, passive: true, signal: kaLifetime });
+  cutLater();
+
   const opts = { capture: true, passive: false, signal: kaLifetime };
   for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(t, onPointer, opts);
   for (const t of ["mousedown", "mousemove", "mouseup", "click", "contextmenu"]) window.addEventListener(t, onMouse, opts);
-  kaLifetime.addEventListener("abort", () => { clearTimeout(press?.timer); html.classList.remove(THROUGH); style.remove(); });
+  kaLifetime.addEventListener("abort", () => { clearTimeout(press?.timer); resizes.disconnect(); if (grid) grid.style.clipPath = ""; html.classList.remove(THROUGH); style.remove(); });
 })();
 
 // Khan Academy copies the drawing for Undo at each press of its pen tool: press

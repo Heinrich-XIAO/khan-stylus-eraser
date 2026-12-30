@@ -1,7 +1,7 @@
 // Pen, keys and focus mode (content.js).
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { skip, launch, sleep } = require("./harness.js");
+const { skip, launch, sleep, until } = require("./harness.js");
 const EX = "https://www.khanacademy.org/math/c/u1/l/e/a";
 const run = (name, opts, fn) => test(name, { timeout: 60000, skip }, async () => { const h = await launch({ at: EX, ...opts }); try { await fn(h); } finally { await h.close(); } });
 
@@ -132,7 +132,7 @@ for (const [what, presses, left] of [
 // Khan Academy's exercise tools: one button, whose label changes.
 const TOOL = `<button id="tool" style="position:absolute;left:300px;top:200px;width:150px;height:40px"
   onclick="window.__clicks=(window.__clicks||0)+1;this.textContent=this.textContent==='Show Calculator'?'Hide Calculator':'Show Calculator'">Show Calculator</button>`;
-for (const pointerType of ["pen", "mouse"]) run(`a ${pointerType} tap on "Show Calculator" goes through the open scratchpad, on "Hide Calculator" it doesn't`, { cfg: { question: TOOL } }, async (h) => {
+for (const pointerType of ["pen", "mouse"]) run(`a ${pointerType} tap on "Show Calculator", and on "Hide Calculator", goes through the open scratchpad`, { cfg: { question: TOOL } }, async (h) => {
   await h.page.click('[data-testid="toggle-drawing-area"]');
   await sleep(300);
   const b = await h.page.locator("#tool").boundingBox(), x = b.x + 40, y = b.y + 20;
@@ -144,9 +144,30 @@ for (const pointerType of ["pen", "mouse"]) run(`a ${pointerType} tap on "Show C
   await stroke(h, x, y, [], { pointerType });
   assert.deepEqual(await state(), [1, "Hide Calculator", 0]);
   await hover();
-  assert.notEqual(await cursor(), "pointer");
+  assert.equal(await cursor(), "pointer");
   await stroke(h, x, y, [], { pointerType });
-  assert.deepEqual(await state(), [1, "Hide Calculator", 1]);
+  assert.deepEqual(await state(), [2, "Show Calculator", 0]);
+});
+
+run("the scratchpad's grid has a gap at the exercise's tools, wherever they move", { cfg: { question: TOOL } }, async (h) => {
+  const clip = () => h.page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="drawing-area"] > svg > svg > rect')).clipPath);
+  // Whether the grid shows on the button, right beside it, and further away.
+  const grid = async () => h.page.evaluate((clip) => {
+    const path = clip.match(/"(.*)"/)?.[1], b = document.querySelector("#tool").getBoundingClientRect(), area = document.querySelector('[data-testid="drawing-area"]').getBoundingClientRect();
+    const at = (x, y) => !path || new OffscreenCanvas(1, 1).getContext("2d").isPointInPath(new Path2D(path), x - area.left, y - area.top, "evenodd");
+    return [at(b.left + 20, b.top + 20), at(b.right + 8, b.top + 20), at(b.left - 4, b.top + 20), at(b.left - 20, b.top + 20)].join();
+  }, await clip());
+  const gap = (what) => until(async () => (await grid()) === "false,false,false,true", 3000, what);
+  await h.page.click('[data-testid="toggle-drawing-area"]');
+  await gap("a gap at the button");
+  await h.page.evaluate(() => Object.assign(document.querySelector("#tool").style, { top: "320px", width: "190px" }));
+  await gap("a gap where the button went");
+  // Beside another one, whose gap overlaps its own.
+  await h.page.evaluate(() => { const b = document.querySelector("#tool"), other = b.cloneNode(true); Object.assign(other, { id: "other", textContent: "Show table" }); other.style.left = "506px"; b.after(other); });
+  await until(async () => (await clip()).match(/M/g)?.length === 2, 3000, "one gap for both");
+  await gap("no grid between them");
+  await h.page.evaluate(() => document.querySelectorAll("#tool, #other").forEach((b) => b.remove()));
+  await until(async () => (await clip()) === "none", 3000, "the whole grid without the button");
 });
 
 run('a line from "Show Calculator" is drawn whole on the open scratchpad', { cfg: { question: TOOL } }, async (h) => {

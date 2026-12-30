@@ -35,8 +35,8 @@ if (typeof window !== "undefined") (() => {
   area.style.cssText = "position:absolute;inset:0;display:none;z-index:5;touch-action:none";
   area.innerHTML = `<div role="radiogroup" style="position:absolute;right:0;top:0;z-index:2">
       <button role="radio" aria-label="${T.pen}" aria-checked="true">P</button>${CFG.text ? `<button role="radio" aria-label="${T.text}" aria-checked="false">T</button>` : ""}<button role="radio" aria-label="${T.eraser}" aria-checked="false">E</button></div>
-    <svg width="100%" height="100%" style="display:block"><g id="drawing-area-shapes-group"></g></svg>`;
-  const svg = area.querySelector("svg"), group = area.querySelector("g");
+    <svg width="100%" height="100%" style="display:block"><svg opacity=".1"><rect width="100%" height="100%" fill="none"></rect></svg><g id="drawing-area-shapes-group"></g></svg>`;
+  const svg = area.querySelector("svg"), group = area.querySelector("#drawing-area-shapes-group");
   let live = null, erasing = false, uncut = null;
   const states = [];
   if (CFG.undo) {
