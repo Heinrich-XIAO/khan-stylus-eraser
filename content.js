@@ -49,8 +49,11 @@ function kaSample(sample, Type, type, changes) {
 // The open scratchpad lies over the exercise's "Show Calculator", "Show table"
 // and the like: a tap on one goes through to it, and a line across it is still
 // a line. "Hide ..." stays under the scratchpad.
+// Holding still on an answer choice picks it, with the scratchpad open or
+// closed. A tap on that choice then presses Check, and the next one, if it was
+// right, Next question.
 (() => {
-  const TAP_PX = 8, THROUGH = "ka-stylus-through";
+  const TAP_PX = 8, HOLD_MS = 500, THROUGH = "ka-stylus-through";
   const PAD = '[data-testid="drawing-area"]';
   const OWN = 'button, [role="button"], [role="radio"], input, textarea, foreignObject'; // the scratchpad's own controls and notes
   const html = document.documentElement;
@@ -58,7 +61,10 @@ function kaSample(sample, Type, type, changes) {
   style.textContent = `html.${THROUGH} ${PAD}, html.${THROUGH} ${PAD} * { cursor: pointer !important; }`;
 
   const passed = new WeakSet();
-  let press = null;   // { button, events, drawing }: from pointerdown to pointerup
+  // From pointerdown to pointerup, on a button or a choice. onPad: the page gets
+  // nothing of it until it's a line; else it gets all of it until it's a hold.
+  let press = null;   // { button, choice, onPad, events, drawing, held, timer }
+  let picked = null;  // { choice, checked } the choice last held; checked: what Check said when it was pressed
   let tappedAt = -Infinity;
 
   function showButton(e) {
@@ -67,6 +73,45 @@ function kaSample(sample, Type, type, changes) {
     const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !pad.contains(el));
     const button = under?.closest('button, [role="button"]');
     return button && /^\s*show\s/i.test(button.textContent) && !button.disabled && button.getAttribute("aria-disabled") !== "true" ? button : null;
+  }
+
+  const byId = (id) => [...document.querySelectorAll(`[data-testid="${id}"]`)].find((el) => el.getClientRects().length);
+  const checkButton = () => byId("exercise-check-answer"), nextButton = () => byId("exercise-next-question");
+  const enabled = (el) => !el.disabled && el.getAttribute("aria-disabled") !== "true";
+  const choiceButton = (choice) => choice.querySelector("button[aria-pressed]");
+  const isPicked = (choice) => choiceButton(choice)?.getAttribute("aria-pressed") === "true";
+
+  function choiceAt(e) {
+    if (!(e.target instanceof Element) || e.ctrlKey) return null; // Ctrl and a click is a right click on a Mac
+    const pad = e.target.closest(PAD);
+    if (pad && e.target.closest(`${OWN}, [data-ka-lasso]`)) return null;
+    const under = pad ? document.elementsFromPoint(e.clientX, e.clientY).find((el) => !pad.contains(el)) : e.target;
+    const choice = under?.closest('[data-widget="radio"] li');
+    if (!choice || !choiceButton(choice)) return null;
+    // Neither button is there while the answer is being checked.
+    return isHeldChoice(choice) || (enabled(choiceButton(choice)) && (checkButton() || nextButton())) ? choice : null;
+  }
+
+  // Not once another one is picked, a new question shows, or it was wrong:
+  // Check then says "Try again".
+  function isHeldChoice(choice) {
+    if (picked?.choice !== choice || !isPicked(choice)) return false;
+    const check = checkButton();
+    return picked.checked === null || !check || check.textContent === picked.checked;
+  }
+
+  function hold() {
+    press.held = true;
+    const { choice } = press;
+    if (!choice.isConnected || !enabled(choiceButton(choice))) return;
+    if (!isPicked(choice)) choiceButton(choice).click(); // a second click would take it back
+    picked = { choice, checked: null };
+  }
+
+  function tapHeldChoice() {
+    const next = nextButton(), check = checkButton();
+    if (next && enabled(next)) { picked = null; next.click(); }
+    else if (picked.checked === null && check && enabled(check)) { picked.checked = check.textContent; check.click(); }
   }
 
   // Cancelling the pointerdown cancels its mouse events: send those too.
@@ -92,43 +137,51 @@ function kaSample(sample, Type, type, changes) {
     if (!real(e)) return;
     if (!press) {
       if (e.type === "pointermove") hover(e);
-      const button = e.type === "pointerdown" && e.button === 0 && e.isPrimary && showButton(e);
-      if (!button) return;
-      swallow(e);
-      press = { button, events: [e], drawing: false };
+      if (e.type !== "pointerdown" || e.button !== 0 || !e.isPrimary) return;
+      const button = showButton(e), choice = button ? null : choiceAt(e);
+      if (!button && !choice) return;
+      press = { button, choice, onPad: !!e.target.closest(PAD), events: [e], drawing: false, held: false, timer: choice && setTimeout(hold, HOLD_MS) };
+      if (press.onPad) swallow(e);
       return;
     }
-    const first = press.events[0];
+    const first = press.events[0], over = e.type === "pointerup" || e.type === "pointercancel";
     if (e.pointerId !== first.pointerId) return;
-    swallow(e);
+    if (press.onPad || (press.held && !over)) swallow(e);
     if (press.drawing) pass(e);
-    else {
+    else if (!press.held) {
       press.events.push(e);
       if (Math.hypot(e.clientX - first.clientX, e.clientY - first.clientY) > TAP_PX) {
+        clearTimeout(press.timer);
+        if (!press.onPad) { press = null; return; }
         press.drawing = true;
         html.classList.remove(THROUGH);
         press.events.forEach(pass);
       }
     }
-    if (e.type !== "pointerup" && e.type !== "pointercancel") return;
-    const { button, drawing } = press;
+    if (!over) return;
+    const { button, choice, onPad, events, drawing, held, timer } = press;
+    clearTimeout(timer);
     press = null;
+    if (held) { tappedAt = performance.now(); return; }
     if (drawing || e.type === "pointercancel") return;
+    if (choice && !isHeldChoice(choice)) { if (onPad) events.forEach(pass); return; }
     html.classList.remove(THROUGH);
     tappedAt = performance.now();
-    button.click();
+    if (button) button.click(); else tapHeldChoice();
   }
 
   function onMouse(e) {
     if (!real(e)) return;
-    if (press) swallow(e);
-    else if (e.type === "click" && performance.now() - tappedAt < 300) { tappedAt = -Infinity; swallow(e); }
+    const tapped = performance.now() - tappedAt < 300;
+    if (e.type === "contextmenu") { if (press?.choice || tapped) swallow(e); } // a finger's or a pen's, for holding
+    else if (press) { if (press.onPad || press.held) swallow(e); }
+    else if (e.type === "click" && tapped) { tappedAt = -Infinity; swallow(e); }
   }
 
   const opts = { capture: true, passive: false, signal: kaLifetime };
   for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(t, onPointer, opts);
-  for (const t of ["mousedown", "mousemove", "mouseup", "click"]) window.addEventListener(t, onMouse, opts);
-  kaLifetime.addEventListener("abort", () => { html.classList.remove(THROUGH); style.remove(); });
+  for (const t of ["mousedown", "mousemove", "mouseup", "click", "contextmenu"]) window.addEventListener(t, onMouse, opts);
+  kaLifetime.addEventListener("abort", () => { clearTimeout(press?.timer); html.classList.remove(THROUGH); style.remove(); });
 })();
 
 // Khan Academy copies the drawing for Undo at each press of its pen tool: press
