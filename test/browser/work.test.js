@@ -29,14 +29,14 @@ run("the feed's clock counts a 20 s pause and nothing of a 60 s one", {
   near(await until(async () => { const ms = (await h.storage("session")).activeMs; return ms > 30e3 && ms / 1000; }, 5000, "the time saved"), 36, "active");
 });
 
-run("the history page counts a 20 s pause and nothing of a 60 s one", { at: `${KHAN}${COURSE}/u1/l/e/a` }, async (h) => {
+run("the history page counts 15 s of reading and nothing of a 12 s pause, left blank on the track", { at: `${KHAN}${COURSE}/u1/l/e/a` }, async (h) => {
   await sleep(400);
-  await wait(h, 20);
+  await wait(h, 15);
   await h.page.click('[data-testid="toggle-drawing-area"]');
-  await wait(h, 60);
+  await wait(h, 12);
   await h.page.click('[data-testid="toggle-drawing-area"]');
   await h.page.fill("#answer", "7");
-  await wait(h, 10);
+  await wait(h, 8);
   await h.page.click('[data-testid="exercise-check-answer"]');
   await h.page.waitForSelector('[data-testid="exercise-next-question"]');
   await sleep(600);
@@ -45,9 +45,12 @@ run("the history page counts a 20 s pause and nothing of a 60 s one", { at: `${K
   await v.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/viewer.html?ids=${encodeURIComponent(id)}`);
   const text = await v.locator(".tl-summary").innerText();
   const [, working, entering, total] = text.match(/(\d+) sec working it out, (\d+) sec entering the answer[^]*Time on this question: (\d+) sec/) ?? assert.fail(text);
-  near(+working, 20, "working it out");
-  near(+entering, 10, "entering");
-  near(+total, 30, "in all");
+  near(+working, 15, "working it out");
+  near(+entering, 8, "entering");
+  near(+total, 23, "in all");
+  const widths = await v.evaluate(() => Object.fromEntries(["working", "idle"].map((k) => [k, [...document.querySelectorAll(`.tl-mark.${k}`)].reduce((sum, m) => sum + parseFloat(m.style.width), 0)])));
+  assert.ok(Math.abs(widths.working / widths.idle - 15 / 12) < 0.25, `the idle 12 s aren't painted as work: ${JSON.stringify(widths)}`);
+  assert.match(await v.locator(".tl-legend").innerText(), /Idle/);
 });
 
 run("switching away from the browser window counts as away from the page", {
@@ -57,24 +60,24 @@ run("switching away from the browser window counts as away from the page", {
   await h.page.waitForSelector("#answer");
   await until(() => h.feed(".left").innerText().then((t) => /%/.test(t)), 5000, "the bar");
   await h.page.click("#answer");
-  await wait(h, 10);
+  await wait(h, 4);
   await h.focus(h.page, false);
-  await wait(h, 25); // under 30 s, so without focus tracking this would count as thinking
+  await wait(h, 20); // under 30 s, so without focus tracking the feed would count this as thinking
   await h.focus(h.page, true);
-  await wait(h, 8);
+  await wait(h, 4);
   await h.page.fill("#answer", "7");
   await h.page.click('[data-testid="exercise-check-answer"]');
   await h.page.waitForSelector('[data-testid="exercise-next-question"]');
   await h.focus(h.page, false);
   await wait(h, 16); // saved every 15 s, while unfocused so it doesn't add to the question's time
-  const active = await until(async () => { const ms = (await h.storage("session")).activeMs; return ms > 15e3 && ms / 1000; }, 5000, "the time saved");
-  near(active, 18, "feed active (excluding 25 s unfocused)");
+  const active = await until(async () => { const ms = (await h.storage("session")).activeMs; return ms > 7e3 && ms / 1000; }, 5000, "the time saved");
+  near(active, 8, "feed active (excluding 20 s unfocused)");
   const id = await (await h.worker()).evaluate(async () => (await HistoryDB.sessions())[0].id);
   const v = await h.context.newPage();
   await v.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/viewer.html?ids=${encodeURIComponent(id)}`);
   const text = await v.locator(".tl-summary").innerText();
   const [, total] = text.match(/Time on this question: (\d+) sec/) ?? assert.fail(text);
-  near(+total, 18, "history total (excluding 25 s unfocused)");
+  near(+total, 8, "history total (excluding 20 s unfocused)");
   assert.ok(await v.locator('.tl-mark[title^="Away from the page"]').count() >= 1, "away mark in timeline");
 });
 

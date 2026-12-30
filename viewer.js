@@ -145,8 +145,8 @@ const LABELS = { correct: "Correct", incorrect: "Incorrect", unanswered: "Not ch
 // What a question's timeline says: each try split into working it out (from
 // when the question showed, or the last try's result, to the last answer
 // input) and entering the answer (from there to Check), as time really worked
-// (work.js); and how the scratchpad was used.
-function analyze(events) {
+// (work.js), with the idle pauses apart; and how the scratchpad was used.
+function analyze(events, drawing) {
   const ev = [...events].sort((a, b) => a.t - b.t);
   const hidden = [];
   for (const [i, e] of ev.entries()) {
@@ -161,33 +161,63 @@ function analyze(events) {
   const did = ev.filter((e) => !["shape", "page", "scroll", "hidden", "visible"].includes(e.type))
     .flatMap((e) => e.type === "stroke" ? [e.t, ...(e.points ?? []).map(([, , dt]) => e.t + dt), e.end ?? e.t] : [e.t])
     .sort((a, b) => a - b);
-  const worked = (a, b) => workedMs([a, ...did.filter((t) => t > a && t < b), b], hidden);
+  const strokes = ev.filter((e) => e.type === "stroke");
   const start = ev.find((e) => e.type === "shown")?.t ?? ev[0]?.t;
+  const end = Math.max(ev.at(-1)?.t ?? start, ...strokes.map((s) => s.end ?? s.t));
+  const pauses = questionPauses([start, ...did.filter((t) => t > start && t < end), end], hidden);
+  const within = (a, b) => pauses.filter((p) => p.from >= a && p.to <= b);
+  const worked = (a, b) => within(a, b).reduce((ms, p) => ms + (p.idle ? 0 : p.ms), 0);
+  // The parts of a try's bar: pauses in a row that are all work, or all idle.
+  const parts = (a, b) => within(a, b).reduce((all, { from, to, idle }) => {
+    if (all.at(-1)?.idle === idle) all.at(-1).to = to; else all.push({ from, to, idle });
+    return all;
+  }, []);
   const tries = [];
   let from = start, lastAnswer = null;
   for (const e of ev) {
     if (e.type === "answer" && e.t >= from) lastAnswer = e.t;
     else if (e.type === "check") {
       const split = lastAnswer ?? e.t;
-      tries.push({ from, split, check: e.t, working: worked(from, split), entering: worked(split, e.t) });
+      tries.push({ from, split, check: e.t, working: worked(from, split), entering: worked(split, e.t),
+        parts: [...parts(from, split).map((p) => ({ ...p, key: "working" })), ...parts(split, e.t).map((p) => ({ ...p, key: "entering" }))] });
       from = e.t; lastAnswer = null;
     } else if (e.type === "result" && tries.length) {
       tries.at(-1).status = e.status;
       from = e.t;
     }
   }
-  const strokes = ev.filter((e) => e.type === "stroke");
   const erasing = (s) => /eras/i.test(s.tool || "");
-  const end = Math.max(ev.at(-1)?.t ?? start, ...strokes.map((s) => s.end ?? s.t));
   return {
     ev, hidden, tries, start, end, worked: worked(start, end),
     strokes, drawingMs: strokes.reduce((ms, s) => ms + s.end - s.t, 0),
     erases: strokes.filter(erasing).length,
-    shapes: ev.filter((e) => e.type === "shape" || e.type === "reload"),
+    shapes: keptShapes(ev.filter((e) => e.type === "shape" || e.type === "reload"), strokes, drawing),
     calculator: ev.filter((e) => e.type === "calculator"),
     pages: ev.filter((e) => e.type === "page"),
     scrolls: ev.filter((e) => e.type === "scroll"),
   };
+}
+
+// Recordings from before 2026-12-30 have every shape removed by an eraser that
+// hit nothing, and added again under another name with the next stroke, or not
+// at all: those shapes never left.
+function keptShapes(shapes, strokes, drawing) {
+  const starts = new Set(strokes.map((s) => s.t)), html = new Map(), names = new Map(), drop = new Set(), kept = [];
+  shapes.forEach((e, i) => {
+    if (drop.has(e)) return;
+    if (e.type === "reload") { kept.push(e); return; }
+    const id = names.get(e.id) ?? e.id;
+    if (e.op !== "remove") html.set(id, e.html);
+    // Not the eraser's own box, a rect.
+    else if (html.has(id) && !/^(<g [^>]*>)?<rect/.test(html.get(id))) {
+      const was = html.get(id);
+      const back = shapes.slice(i + 1).find((x) => x.type === "reload" || (x.op === "add" && x.html === was && !drop.has(x)));
+      if (back?.op === "add" && back.t > e.t && starts.has(back.t)) { drop.add(back); names.set(back.id, id); return; }
+      if (back?.op !== "add" && (back?.shapes ?? drawing?.shapes ?? "").includes(was)) return;
+    }
+    kept.push({ ...e, id });
+  });
+  return kept;
 }
 
 const duration = (ms) => {
@@ -331,7 +361,7 @@ function eventLabel(e) {
 
 // The legend's entries, in its order: which marks each stands for.
 const KEYS = [["working", "Working it out"], ["entering", "Entering the answer"], ["stroke", "Drawing"], ["erase", "Erasing"],
-  ["correct", "Correct"], ["incorrect", "Incorrect"], ["calculator", "Calculator"], ["hint", "Hint"], ["skip", "Skipped"], ["reload", "Reopened"], ["hidden", "Away from the page"]];
+  ["correct", "Correct"], ["incorrect", "Incorrect"], ["calculator", "Calculator"], ["hint", "Hint"], ["skip", "Skipped"], ["reload", "Reopened"], ["idle", "Idle"], ["hidden", "Away from the page"]];
 
 // Summary, and the question's time as one track to replay it on, with its tries,
 // their results and what was drawn.
@@ -347,11 +377,11 @@ function timelineView(a, setState) {
     if (to !== undefined) m.style.width = `${Math.max(0.3, ((to - from) / span) * 100)}%`;
     into.append(m);
   };
-  for (const [h, v] of a.hidden) if (h < a.end) mark(track, "hidden", "Away from the page", h, Math.min(v, a.end));
   for (const tr of a.tries) {
-    mark(track, "working", `Working it out: ${duration(tr.working)}`, tr.from, tr.split);
-    mark(track, "entering", `Entering the answer: ${duration(tr.entering)}`, tr.split, tr.check);
+    const titles = { working: `Working it out: ${duration(tr.working)}`, entering: `Entering the answer: ${duration(tr.entering)}` };
+    for (const { key, idle, from, to } of tr.parts) mark(track, idle ? "idle" : key, idle ? "Idle" : titles[key], from, to);
   }
+  for (const [h, v] of a.hidden) if (h < a.end) mark(track, "hidden", "Away from the page", h, Math.min(v, a.end));
   for (const s of a.strokes) mark(track, /eras/i.test(s.tool || "") ? "erase" : "stroke", eventLabel(s), s.t, s.end);
   for (const e of a.ev) {
     const key = e.type === "result" ? e.status : e.type;
@@ -484,7 +514,7 @@ async function show(id) {
       el("div", { className: "problem-head" },
         el("strong", { textContent: `Question ${p.index + 1}` }), ...tries,
         el("span", { className: "meta", textContent: (drawing?.shapes || p.drawn ? "With scratchpad · " : "") + time(p.startedAt) })),
-      events?.length ? timelineView(analyze(events), setState) : null,
+      events?.length ? timelineView(analyze(events, drawing), setState) : null,
       page.wrap));
   }
   main.append(section);

@@ -196,3 +196,54 @@ run("replays erasures one by one as the stylus eraser sweeps across strokes", {}
   assert.deepEqual(await state(), { paths: 0, erasingCursor: false }, "all erased at end");
 });
 
+
+const line = async (h, y, opts) => {
+  await h.pen("mousePressed", 140, y, opts);
+  await h.pen("mouseMoved", 220, y, opts);
+  await h.pen("mouseReleased", 220, y, { ...opts, force: 0 });
+  await sleep(500);
+};
+const shapeOps = async (h) => (await timelines(h))[0].events.filter((e) => e.type === "shape").map((e) => e.op);
+const pathsAt = async (v, t) => { await scrub(v, t); return v.evaluate(() => document.querySelector("iframe").contentDocument.querySelectorAll('[data-testid="drawing-area"] svg > g path').length); };
+
+run("an eraser stroke that hits nothing leaves the drawing in the replay", { cfg: { undo: true } }, async (h) => {
+  await pad(h);
+  await line(h, 140);
+  await line(h, 200);
+  await line(h, 330, { button: "right" });
+  await line(h, 260);
+  assert.deepEqual(await shapeOps(h), ["add", "add", "add"]);
+  // The copies are still the shapes they stand for.
+  await line(h, 140, { button: "right" });
+  assert.deepEqual(await shapeOps(h), ["add", "add", "add", "remove"]);
+  const [{ events }] = await timelines(h), eraser = events.find((e) => e.type === "stroke" && /eras/i.test(e.tool));
+  const v = await openViewer(h);
+  assert.equal(await pathsAt(v, eraser.end + 200), 2, "after the miss");
+  assert.equal(await pathsAt(v, events.findLast((e) => e.op === "remove").t - 1), 3, "before the hit");
+});
+
+run("an old recording that has the drawing removed by such a stroke replays without it", {}, async (h) => {
+  await pad(h);
+  await line(h, 140);
+  await line(h, 200);
+  await line(h, 260);
+  // As it was recorded: the first two gone, then added again with the third.
+  const gone = await (await h.worker()).evaluate(async () => {
+    const [s] = await HistoryDB.sessions(), [tl] = await HistoryDB.timelines(s.id);
+    const [a, b, c] = tl.events.filter((e) => e.type === "shape");
+    const at = (b.end + c.t) / 2;
+    await HistoryDB.appendEvents({ problemId: tl.problemId, sessionId: s.id, events: [
+      ...[a, b].map(({ id }) => ({ t: at, type: "shape", op: "remove", id })),
+      ...[a, b].map((e, i) => ({ ...e, t: c.t, end: c.end, id: `copy${i}` })),
+      { t: c.end + 50, type: "shape", op: "remove", id: "copy0" }] }); // then really erased
+    return { at, last: c.end + 50 };
+  });
+  await (await h.worker()).evaluate(async () => {
+    const [s] = await HistoryDB.sessions(), [d] = await HistoryDB.drawings(s.id);
+    await HistoryDB.saveDrawing({ ...d, shapes: d.shapes.replace(/<path[^>]*>(<\/path>)?/, "") });
+  });
+  const v = await openViewer(h);
+  assert.equal(await pathsAt(v, gone.at + 1), 2, "after the miss");
+  assert.equal(await pathsAt(v, gone.last - 1), 3, "with the third");
+  assert.equal(await pathsAt(v, gone.last + 0.5), 2, "a real erase still shows");
+});

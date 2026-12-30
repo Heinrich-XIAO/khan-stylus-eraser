@@ -597,10 +597,14 @@
   }
   // A shape's HTML, with what was typed into a note: that's no part of its HTML.
   function shapeHtml(el) {
-    const down = downOf(el), typed = el.querySelectorAll("textarea"), copy = el.cloneNode(true);
+    const down = downOf(el), html = bareHtml(el);
+    return down ? `<g transform="translate(0 ${down})">${html}</g>` : html;
+  }
+  function bareHtml(el) {
+    const typed = el.querySelectorAll("textarea"), copy = el.cloneNode(true);
     copy.removeAttribute(DOWN);
     copy.querySelectorAll("textarea").forEach((t, i) => { t.textContent = typed[i].value; });
-    return down ? `<g transform="translate(0 ${down})">${copy.outerHTML}</g>` : copy.outerHTML;
+    return copy.outerHTML;
   }
   // viewer.js knows the wrapper by its class.
   function drawingShapes() {
@@ -628,6 +632,23 @@
   const loadId = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   let shapeCount = 0;
   const shapeId = (el) => shapeIds.get(el) ?? shapeIds.set(el, `${loadId}.${shapeCount++}`).get(el);
+
+  // An eraser that hits nothing puts a copy in each shape's place: it's still
+  // the same shape.
+  function takeOver(removed) {
+    const fresh = [...shapesGroup().children].filter((el) => !known.has(el) && !forgotten.has(el)).map((el) => ({ el, html: bareHtml(el) }));
+    return removed.filter((was) => {
+      const html = fresh.length && bareHtml(was), i = fresh.findIndex((f) => f.html === html);
+      if (i < 0) return true;
+      const [{ el }] = fresh.splice(i, 1);
+      shapeIds.set(el, shapeId(was));
+      el.setAttribute(DOWN, was.getAttribute(DOWN));
+      known.set(el, known.get(was));
+      known.delete(was);
+      if (unsettled.has(was)) { unsettled.set(el, unsettled.get(was)); unsettled.delete(was); }
+      return false;
+    });
+  }
 
   function diffShapes() {
     const now = Date.now();
@@ -670,7 +691,11 @@
 
   function onDrawingChange() {
     const shapes = drawingShapes();
-    if (shapes === seenShapes) return;
+    if (shapes === seenShapes) {
+      // Erased and put back since: the same drawing, in new elements.
+      if (isCurrent()) diffShapes();
+      return;
+    }
     if (!shapes && emptying && emptying.problem === problem) {
       // Starting over: what comes next, even at the same question, is a new practice.
       if (emptying.by === "start-over" && problem) { problem.left = true; lastIndex = Infinity; forgetShapes(); }
@@ -702,14 +727,12 @@
   const drawingObserver = new MutationObserver((records) => {
     const group = shapesGroup();
     if (group && isCurrent() && !(group.children.length === 0 && emptying && emptying.problem === problem)) {
-      for (const r of records) {
-        if (r.type !== "childList" || r.target !== group) continue;
-        for (const el of r.removedNodes) {
-          if (!known.has(el)) continue;
-          settleShape(el);
-          known.delete(el);
-          track("shape", { op: "remove", id: shapeId(el) });
-        }
+      const removed = new Set(records.filter((r) => r.type === "childList" && r.target === group).flatMap((r) => [...r.removedNodes]));
+      const gone = [...removed].filter((el) => known.has(el) && el.parentNode !== group);
+      for (const el of gone.length ? takeOver(gone) : []) {
+        settleShape(el);
+        known.delete(el);
+        track("shape", { op: "remove", id: shapeId(el) });
       }
     }
     drawTimer ||= setTimeout(flushDrawingChange, 300);
