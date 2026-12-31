@@ -107,9 +107,10 @@ function kaSample(sample, Type, type, changes) {
 })();
 
 // The open scratchpad lies over the exercise's "Show Calculator", "Hide
-// Calculator", "Show table" and the like: a tap on one goes through to it, and a
-// line across it is still a line. The scratchpad's grid leaves them out, so that
-// it shows.
+// Calculator", "Show table" and the like, and over what unfolds in the question,
+// such as "AP Chemistry equations and constants": a tap on one goes through to
+// it, and a line across it is still a line. The scratchpad's grid leaves them
+// out, so that it shows.
 // Holding still on an answer choice picks it, with the scratchpad open or
 // closed. A tap on that choice then presses Check, and the next one, if it was
 // right, Next question.
@@ -129,7 +130,8 @@ function kaSample(sample, Type, type, changes) {
   let tappedAt = -Infinity;
 
   const BUTTON = 'button, [role="button"], [data-ka-ztable]'; // the last is ztable.js's, which has its label there
-  const isTool = (button) => /^\s*(show|hide)\s/i.test(button.getAttribute("data-ka-ztable") ?? button.textContent) && !button.disabled && button.getAttribute("aria-disabled") !== "true";
+  const FOLD = ".perseus-renderer button[aria-expanded][aria-controls]:not([aria-haspopup])"; // Perseus's explanation widget: its label can be anything
+  const isTool = (button) => (button.matches(FOLD) || /^\s*(show|hide)\s/i.test(button.getAttribute("data-ka-ztable") ?? button.textContent)) && !button.disabled && button.getAttribute("aria-disabled") !== "true";
   function toolButton(e) {
     const pad = e.target instanceof Element && !e.target.closest(OWN) && e.target.closest(PAD);
     if (!pad) return null;
@@ -244,24 +246,23 @@ function kaSample(sample, Type, type, changes) {
 
   // ---- The holes in the grid ----
 
-  const ROOM_PX = 12, r = 8; // r: of its round corners
-  const hole = ({ left, top, right, bottom }) => {
-    const w = right - left - 2 * r, h = bottom - top - 2 * r;
-    return `M${left + r} ${top}h${w}a${r} ${r} 0 0 1 ${r} ${r}v${h}a${r} ${r} 0 0 1 ${-r} ${r}h${-w}a${r} ${r} 0 0 1 ${-r} ${-r}v${-h}a${r} ${r} 0 0 1 ${r} ${-r}z`;
-  };
+  const ROOM_PX = 12;
   const meet = (a, b) => a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom;
-  // Buttons side by side share one: where two overlapped, the grid would be back.
-  function join(holes) {
-    const out = [];
-    for (let one of holes) {
-      for (let i; (i = out.findIndex((other) => meet(one, other))) >= 0;) {
-        const [other] = out.splice(i, 1);
-        one = { left: Math.min(one.left, other.left), top: Math.min(one.top, other.top), right: Math.max(one.right, other.right), bottom: Math.max(one.bottom, other.bottom) };
+  // Holes that overlap, as rectangles that don't: where two overlapped, the grid would be back.
+  function apart(holes) {
+    const out = [], edges = [...new Set(holes.flatMap((h) => [h.top, h.bottom]))].sort((a, b) => a - b);
+    for (let i = 0; i + 1 < edges.length; i++) {
+      const [top, bottom] = [edges[i], edges[i + 1]], row = [];
+      for (const { left, right } of holes.filter((h) => h.top <= top && h.bottom >= bottom).sort((a, b) => a.left - b.left)) {
+        const last = row.at(-1);
+        if (last && left <= last.right) last.right = Math.max(last.right, right);
+        else row.push({ left, top, right, bottom });
       }
-      out.push(one);
+      out.push(...row);
     }
     return out;
   }
+  const hole = ({ left, top, right, bottom }) => `M${left} ${top}H${right}V${bottom}H${left}z`;
   let grid = null, clip = "", queued = false;
   const watched = new Set(), resizes = new ResizeObserver(cutLater);
   function cutHoles() {
@@ -273,8 +274,8 @@ function kaSample(sample, Type, type, changes) {
     for (const tool of tools) for (let el = tool; el && !el.contains(pad); el = el.parentElement) around.add(el);
     for (const el of watched) if (!around.has(el)) { resizes.unobserve(el); watched.delete(el); }
     for (const el of around) if (!watched.has(el)) { resizes.observe(el); watched.add(el); }
-    const holes = join(tools.map((b) => b.getBoundingClientRect()).filter((b) => b.width && meet(b, area))
-      .map((b) => ({ left: b.left - area.left - ROOM_PX, top: b.top - area.top - ROOM_PX, right: b.right - area.left + ROOM_PX, bottom: b.bottom - area.top + ROOM_PX })));
+    const holes = apart(tools.map((b) => b.getBoundingClientRect()).filter((b) => b.width && meet(b, area))
+      .map((b) => ({ left: Math.round(b.left - area.left) - ROOM_PX, top: Math.round(b.top - area.top) - ROOM_PX, right: Math.round(b.right - area.left) + ROOM_PX, bottom: Math.round(b.bottom - area.top) + ROOM_PX })));
     const now = pad?.querySelector(":scope > svg > svg > rect"), path = holes.length ? `path(evenodd, "M0 0H${area.width}V${area.height}H0z${holes.map(hole).join("")}")` : "";
     if (now === grid && path === clip) return;
     if (grid) grid.style.clipPath = "";

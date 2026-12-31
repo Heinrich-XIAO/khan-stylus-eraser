@@ -12,7 +12,7 @@ To move part of your drawing, draw a loop around it and hold the pen still for h
 
 While you're answering practice questions, focus mode is on: the left content list closes, and the top bars, streak banner and exercise title hide. It never makes the browser fullscreen; do that yourself if you want it. Each question starts at its top, with room above it for the Mac menu bar and title bar that slide over a fullscreen page. While those bars are there, the whole page moves down by as much as they cover. It ends on the summary page. The tablet's second express key turns it off; a full-screen icon then appears at the bottom, left of Skip and Check, to turn it back on.
 
-While the scratchpad is open, a tap on a button such as **Show Calculator** or **Hide Calculator** goes through to it. The scratchpad's grid leaves a gap around those buttons, so you can see which ones they are. A line drawn across the button is still a line.
+While the scratchpad is open, a tap on a button such as **Show Calculator** or **Hide Calculator**, or on something that unfolds in the question, such as **AP Chemistry equations and constants**, goes through to it. The scratchpad's grid leaves a gap around those buttons, so you can see which ones they are. A line drawn across the button is still a line.
 
 Once you move on to the next question in a set, the back arrow in the exercise's footer (**Previous question**) shows the one before it: the question, your answer, your drawing and its step-by-step solution, even if you never opened it. Its arrows go to the earlier ones. **Esc** or **Close** returns to where you were.
 

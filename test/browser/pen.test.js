@@ -166,8 +166,33 @@ run("the scratchpad's grid has a gap at the exercise's tools, wherever they move
   await h.page.evaluate(() => { const b = document.querySelector("#tool"), other = b.cloneNode(true); Object.assign(other, { id: "other", textContent: "Show table" }); other.style.left = "506px"; b.after(other); });
   await until(async () => (await clip()).match(/M/g)?.length === 2, 3000, "one gap for both");
   await gap("no grid between them");
+  // Above a narrower one: the gap is as wide as each, not as the wider one.
+  await h.page.evaluate(() => Object.assign(document.querySelector("#other").style, { left: "300px", top: "376px", width: "80px" }));
+  await until(async () => (await clip()).match(/M/g)?.length === 4, 3000, "gaps that overlap as three rectangles");
+  await gap("a gap at the upper one");
+  assert.deepEqual(await h.page.evaluate((clip) => {
+    const path = new Path2D(clip.match(/"(.*)"/)[1]), b = document.querySelector("#other").getBoundingClientRect(), area = document.querySelector('[data-testid="drawing-area"]').getBoundingClientRect();
+    return [[20, 20], [20, -8], [120, 20]].map(([x, y]) => new OffscreenCanvas(1, 1).getContext("2d").isPointInPath(path, b.left + x - area.left, b.top + y - area.top, "evenodd"));
+  }, await clip()), [false, false, true]);
   await h.page.evaluate(() => document.querySelectorAll("#tool, #other").forEach((b) => b.remove()));
   await until(async () => (await clip()) === "none", 3000, "the whole grid without the button");
+});
+
+// Perseus's explanation widget: its label is the question's own, and its arrow flips.
+const FOLD = `<button id="tool" aria-expanded="false" aria-controls="constants" style="position:absolute;left:300px;top:200px;width:300px;height:32px"
+  onclick="this.setAttribute('aria-expanded',this.getAttribute('aria-expanded')==='false')">AP Chemistry equations and constants</button><div id="constants"></div>`;
+run("something that unfolds in the question can be tapped through the open scratchpad, and the grid has a gap there", { cfg: { question: FOLD } }, async (h) => {
+  await h.page.click('[data-testid="toggle-drawing-area"]');
+  await until(() => h.page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="drawing-area"] > svg > svg > rect')).clipPath.match(/M/g)?.length === 2), 3000, "a gap in the grid");
+  const b = await h.page.locator("#tool").boundingBox(), x = b.x + 40, y = b.y + 16;
+  const state = async () => [await h.page.locator("#tool").getAttribute("aria-expanded"), (await h.strokes()).length];
+  await stroke(h, x, y, []);
+  assert.deepEqual(await state(), ["true", 0]);
+  await stroke(h, x, y, []);
+  assert.deepEqual(await state(), ["false", 0]);
+  await stroke(h, x, y);
+  await sleep(100);
+  assert.deepEqual(await state(), ["false", 1]);
 });
 
 run('a line from "Show Calculator" is drawn whole on the open scratchpad', { cfg: { question: TOOL } }, async (h) => {
