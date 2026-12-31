@@ -949,6 +949,10 @@ const kaPad = (() => {
     for (const t of ["touchend", "touchcancel"]) el.addEventListener(t, () => { for (const t of ["touchstart", "touchmove"]) el.removeEventListener(t, keep); }, { once: true });
   }
 
+  // Android settles whether a touch can be kept from scrolling as it lands, by
+  // whether anything listens: keepTouch's own listeners come too late for that.
+  window.addEventListener("touchstart", () => {}, { capture: true, passive: false, signal: kaLifetime });
+
   // Open the scratchpad and replay onto it the stroke these events began.
   function openWith(toggle, events) {
     const s = stroke = { pointerId: events[0].pointerId, target: null, ready: false, queue: events, ended: false };
