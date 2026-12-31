@@ -195,6 +195,25 @@ run("something that unfolds in the question can be tapped through the open scrat
   assert.deepEqual(await state(), ["false", 1]);
 });
 
+// Khan Academy's hints: the button for the next one is under them.
+const HINTS = `<div style="position:absolute;left:300px;top:200px"><div class="perseus-hint-renderer" style="height:60px">The first hint</div><button id="tool" rel="button" style="width:200px;height:40px"
+  onclick="this.insertAdjacentHTML('beforebegin','<div class=&quot;perseus-hint-renderer&quot; style=&quot;height:60px&quot;>One more</div>')">Get another hint (1/5)</button></div>`;
+run('"Get another hint" can be tapped through the open scratchpad, and its gap in the grid follows it down', { cfg: { question: HINTS } }, async (h) => {
+  const hole = () => h.page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="drawing-area"] > svg > svg > rect')).clipPath.match(/M/g)?.length === 2
+    && getComputedStyle(document.querySelector('[data-testid="drawing-area"] > svg > svg > rect')).clipPath.split("M")[2]);
+  await h.page.click('[data-testid="toggle-drawing-area"]');
+  await until(hole, 3000, "a gap in the grid");
+  const before = await hole(), b = await h.page.locator("#tool").boundingBox();
+  await stroke(h, b.x + 40, b.y + 20, []);
+  assert.deepEqual([await h.page.locator(".perseus-hint-renderer").count(), (await h.strokes()).length], [2, 0]);
+  await until(async () => { const now = await hole(); return now && now !== before; }, 3000, "the gap where the button went");
+  const c = await h.page.locator("#tool").boundingBox();
+  assert.equal(c.y, b.y + 60);
+  await stroke(h, c.x + 40, c.y + 20);
+  await sleep(100);
+  assert.deepEqual([await h.page.locator(".perseus-hint-renderer").count(), (await h.strokes()).length], [2, 1]);
+});
+
 run('a line from "Show Calculator" is drawn whole on the open scratchpad', { cfg: { question: TOOL } }, async (h) => {
   await h.page.click('[data-testid="toggle-drawing-area"]');
   await sleep(300);

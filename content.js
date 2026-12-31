@@ -108,9 +108,9 @@ function kaSample(sample, Type, type, changes) {
 
 // The open scratchpad lies over the exercise's "Show Calculator", "Hide
 // Calculator", "Show table" and the like, and over what unfolds in the question,
-// such as "AP Chemistry equations and constants": a tap on one goes through to
-// it, and a line across it is still a line. The scratchpad's grid leaves them
-// out, so that it shows.
+// such as "AP Chemistry equations and constants", and "Get another hint": a tap
+// on one goes through to it, and a line across it is still a line. The
+// scratchpad's grid leaves them out, so that it shows.
 // Holding still on an answer choice picks it, with the scratchpad open or
 // closed. A tap on that choice then presses Check, and the next one, if it was
 // right, Next question.
@@ -132,7 +132,8 @@ function kaSample(sample, Type, type, changes) {
 
   const BUTTON = 'button, [role="button"], [data-ka-ztable]'; // the last is ztable.js's, which has its label there
   const FOLD = ".perseus-renderer button[aria-expanded][aria-controls]:not([aria-haspopup])"; // Perseus's explanation widget: its label can be anything
-  const isTool = (button) => (button.matches(FOLD) || /^\s*(show|hide)\s/i.test(button.getAttribute("data-ka-ztable") ?? button.textContent)) && !button.disabled && button.getAttribute("aria-disabled") !== "true";
+  const NEXT_HINT = ".perseus-hint-renderer ~ button"; // "Get another hint (1/5)", under the hints
+  const isTool = (button) => (button.matches(`${FOLD}, ${NEXT_HINT}`) || /^\s*(show|hide)\s/i.test(button.getAttribute("data-ka-ztable") ?? button.textContent)) && !button.disabled && button.getAttribute("aria-disabled") !== "true";
   function toolButton(e) {
     const pad = e.target instanceof Element && !e.target.closest(OWN) && e.target.closest(PAD);
     if (!pad) return null;
