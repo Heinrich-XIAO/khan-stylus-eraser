@@ -1,6 +1,6 @@
-# The Khan Academy app, with finger and voice input
+# The Khan Academy app, with the extension in it
 
-This builds a changed copy of Khan Academy's own Android app. In exercises, it has what the extension does on a phone: draw with a finger, undo with a two-finger tap, and talk into the answer field or onto the scratchpad. The home page has the [problem feed](../README.md#problem-feed), in a row at the bottom.
+This builds a changed copy of Khan Academy's own Android app, with the [extension](../README.md) in it: draw with a finger, undo with a two-finger tap, talk into the answer field or onto the scratchpad, look back at previous questions, and everything else that works without a computer. The home page has a row at the bottom for the [problem feed](../README.md#problem-feed) and the question history.
 
 It's for your own phone. Don't share the built app: the app is Khan Academy's, and its terms may not allow changing it. The APK and the signing key aren't in this repository.
 
@@ -18,11 +18,24 @@ The first build makes a key in `~/.config/khan-app/key.jks`. Keep it: Android on
 - It installs beside the official app, as `org.khanacademy.android.finger`. The Play Store doesn't update it.
 - Sign in with **Sign in with another device**: enter the code it shows at khanacademy.org/activate, which can be in the same phone's browser.
 - Voice needs MathTex's server to accept the app's origin, `https://khan-app.mathtex.vercel.app` (`lib/guard.server.ts` there).
+- **Problem feed:** press **Start** on the home page. The first time, open a course there and press **Start the problem feed**; after that, Start goes straight to the next problem.
+- **Question history:** press **History** on the home page. It has the questions from the app's exercises and from the feed, and your dictation recordings, which **Download** saves to the phone's Downloads. **Problem feed** at the top right opens the feed's courses, daily targets and progress.
 
-- **Problem feed:** press **Start** on the home page. The first time, open a course there and press **Start the problem feed**; after that, Start goes straight to the next problem. The feed's progress stays in the app, apart from the browser's. It has no daily targets from a Google Sheet, doesn't name mistakes, and keeps no question history.
+History, feed progress and recordings stay in the app. They aren't shared with the extension in your browser.
+
+### What's different from the extension
+
+- **Daily targets:** Google doesn't let anyone sign in inside an app, so the app only reads a sheet that anyone with the link can view. To write to it, set up saving with access for **Anyone**, and note that anyone who has that link can then write to the sheet.
+- **The problem feed** runs on a screen of its own, not in the exercises you open from the app's lessons. Those do count in it.
+- **Not in the app:** tablet keys, which need the helper on a computer, the pomodoro timer, and the notice about other tabs.
+- **Khan Academy's calculator** isn't there, because Khan Academy leaves it out on phones.
 
 ## How it works
 
-Exercises in the app are web pages. `patch.py` makes the app's web view call `KaPatch.java`, which puts the extension's scripts (`bundle.sh`) into them and drops the page's `nativeDoodlepad` flag, so that the pencil opens the web scratchpad these scripts work on. `shim.js` takes the place of the extension's background page. `patch.py` counts each change it makes and stops if a new version of the app doesn't match.
+Exercises in the app are web pages. `patch.py` makes the app's web view call `KaPatch.java`, which puts the extension's scripts into them and drops the page's `nativeDoodlepad` flag, so that the pencil opens the web scratchpad these scripts work on. `patch.py` counts each change it makes and stops if a new version of the app doesn't match.
 
-The app's exercise screen goes to no page but its exercise, so the feed has a screen of its own, `FeedActivity.java`: Khan Academy's website, signed in with the app's cookies. `feed-shim.js` keeps the feed's state in the page's storage. `FeedRow.java` adds the row to the home page's own view, which it knows by the name Khan Academy gives it.
+`bundle.py` makes those scripts from `manifest.json`: the background script and every page script, each in a scope of its own. A new feature of the extension is in the app after the next build. `shim.js` stands in for Chrome's API, and keeps its storage with the page. What a page can't do, such as calling MathTex's server or Google Sheets, `KaPatch.java` does for it.
+
+The app's exercise screen goes to no page but its exercise, so `SiteActivity.java` is a second screen: Khan Academy's website, signed in with the app's cookies, with `site.js` added. It also shows the extension's own pages, at `www.khanacademy.org/ka-stylus/`, an address that the app answers itself so that they share the exercises' storage. `pages.js` fits them to the app. `FeedRow.java` adds the row to the home page's own view, which it knows by the name Khan Academy gives it.
+
+`test/browser/app.test.js` runs these bundles in a browser, with a stand-in for the Java part.

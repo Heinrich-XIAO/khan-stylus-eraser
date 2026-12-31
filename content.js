@@ -127,7 +127,8 @@ function kaSample(sample, Type, type, changes) {
   // nothing of it until it's a line; else it gets all of it until it's a hold.
   let press = null;   // { button, choice, onPad, events, drawing, held, timer }
   let picked = null;  // { choice, checked } the choice last held; checked: what Check said when it was pressed
-  let tappedAt = -Infinity;
+  let tappedAt = -Infinity; // by the events' own times: a busy page hears of the click long after the tap
+  const when = (e) => kaSamples.get(e) ?? e.timeStamp;
 
   const BUTTON = 'button, [role="button"], [data-ka-ztable]'; // the last is ztable.js's, which has its label there
   const FOLD = ".perseus-renderer button[aria-expanded][aria-controls]:not([aria-haspopup])"; // Perseus's explanation widget: its label can be anything
@@ -228,17 +229,17 @@ function kaSample(sample, Type, type, changes) {
     const { button, choice, onPad, events, drawing, held, timer } = press;
     clearTimeout(timer);
     press = null;
-    if (held) { tappedAt = performance.now(); return; }
+    if (held) { tappedAt = when(e); return; }
     if (drawing || e.type === "pointercancel") return;
     if (choice && !isHeldChoice(choice)) { if (onPad) events.forEach(pass); return; }
     html.classList.remove(THROUGH);
-    tappedAt = performance.now();
+    tappedAt = when(e);
     if (button) button.click(); else tapHeldChoice();
   }
 
   function onMouse(e) {
     if (!real(e)) return;
-    const tapped = performance.now() - tappedAt < 300;
+    const tapped = when(e) - tappedAt < 300;
     if (e.type === "contextmenu") { if (press?.choice || tapped) swallow(e); } // a finger's or a pen's, for holding
     else if (press) { if (press.onPad || press.held) swallow(e); }
     else if (e.type === "click" && tapped) { tappedAt = -Infinity; swallow(e); }
@@ -290,6 +291,12 @@ function kaSample(sample, Type, type, changes) {
   const opts = { capture: true, passive: false, signal: kaLifetime };
   for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(t, onPointer, opts);
   for (const t of ["mousedown", "mousemove", "mouseup", "click", "contextmenu"]) window.addEventListener(t, onMouse, opts);
+  // Khan Academy closes a phone's keypad at a touch outside the answer field,
+  // which one that goes through the scratchpad to the field would be.
+  window.addEventListener("touchstart", (e) => {
+    const { clientX, clientY } = e.touches[0], pad = e.target instanceof Element && e.target.closest(PAD);
+    if (pad && !e.target.closest(OWN) && document.elementsFromPoint(clientX, clientY).find((el) => !pad.contains(el))?.closest(".keypad-input")) e.stopImmediatePropagation();
+  }, opts);
   kaLifetime.addEventListener("abort", () => { clearTimeout(press?.timer); resizes.disconnect(); if (grid) grid.style.clipPath = ""; html.classList.remove(THROUGH); style.remove(); });
 })();
 
@@ -416,7 +423,8 @@ const kaPad = (() => {
   }
 
   function touchedBy(loop, el) {
-    const inside = (x, y) => loop.isPointInFill({ x, y });
+    const point = loop.ownerSVGElement.createSVGPoint(); // Android's older web views take no plain { x, y }
+    const inside = (x, y) => loop.isPointInFill(Object.assign(point, { x, y }));
     const a = loop.getBBox(), b = el.getBBox();
     if (a.x > b.x + b.width || b.x > a.x + a.width || a.y > b.y + b.height || b.y > a.y + a.height) return false;
     if (isNote(el)) {

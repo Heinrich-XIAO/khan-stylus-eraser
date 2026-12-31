@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
 <title>Khan Academy question history</title>
 <link rel="icon" href="icons/icon32.png">
 <style>
@@ -102,6 +103,23 @@
   input.tl-slider::-webkit-slider-thumb { width: 16px; height: 16px; margin-top: -5px; }
   .tl-at { color: var(--muted); font-size: 14px; min-width: 220px; }
   .empty { color: var(--muted); padding: 40px 0; text-align: center; }
+  @media (max-width: 599px) {
+    header { padding: 0 16px; }
+    main { padding: 0 16px 64px; }
+    h1 { font-size: 24px; line-height: 28px; }
+    .row { flex-wrap: wrap; }
+    .row > .grow { flex-basis: 100%; }
+    .row > .grow + .meta { flex: 1; }
+    .table .cols { display: none; }
+    .table .row { grid-template-columns: 1fr auto; gap: 4px 16px; }
+    .table .row > :nth-child(2) { grid-area: 2 / 1; padding-left: 24px; color: var(--muted); font-size: 14px; line-height: 18px; }
+    .table .row > :last-child { grid-area: 1 / 2 / span 2; }
+    .session .head > div { min-width: 0; overflow-wrap: anywhere; }
+    .problem-head { flex-wrap: wrap; gap: 8px; }
+    .calc { flex-direction: column; }
+    .calc img { width: 100%; height: auto; }
+    .tl-at { min-width: 0; }
+  }
 </style>
 </head>
 <body>

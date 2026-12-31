@@ -56,7 +56,7 @@
   const time = (t) => ampm(new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
   const dateTime = (t) => ampm(new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
 
-  function button(session, label) {
+  function button(session, label, ids = [session.id]) {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = label;
@@ -66,18 +66,18 @@
     b.addEventListener("pointerleave", () => { b.style.textDecoration = ""; });
     b.addEventListener("click", (e) => {
       e.preventDefault(); e.stopPropagation();
-      chrome.runtime.sendMessage({ type: "history:open", ids: [session.id] });
+      chrome.runtime.sendMessage({ type: "history:open", ids });
     }, true);
     return b;
   }
 
   // One button per practice session; several on a day are told apart by start time.
-  function buttons(matches, sameDay) {
+  function buttons(matches, sameDay, ids) {
     const box = document.createElement("span");
     box.setAttribute(MARK, "buttons");
     box.style.cssText = "display:inline-flex;flex-wrap:wrap;gap:4px 12px;margin-left:8px;vertical-align:baseline";
     const label = (s) => matches.length === 1 ? "Questions" : sameDay ? time(s.startedAt) : dateTime(s.startedAt);
-    box.append(...matches.map((s) => button(s, label(s))));
+    box.append(...matches.map((s) => button(s, label(s), ids)));
     return box;
   }
 
@@ -109,8 +109,20 @@
       // After the course's name, on the line under the activity's title: the
       // cell has no room for another line.
       const under = [...(el.closest("td")?.querySelectorAll("p") ?? [])].find((p) => p !== el && !p.contains(el));
-      const box = buttons(matches.sort((a, b) => a.startedAt - b.startedAt), !!d);
-      if (under) under.append(box); else el.after(box);
+      matches.sort((a, b) => a.startedAt - b.startedAt);
+      if (under && matchMedia("(max-width: 599px)").matches) {
+        // That line is cut short on a phone: one button, for all of them, which
+        // comes first if there's no room after the course's name.
+        const box = buttons(matches.slice(0, 1), !!d, matches.map((s) => s.id));
+        under.append(box);
+        if (under.scrollWidth > under.clientWidth) {
+          box.style.margin = "0 8px 0 0";
+          under.prepend(box);
+        }
+      } else {
+        const box = buttons(matches, !!d);
+        if (under) under.append(box); else el.after(box);
+      }
       log("linked", el.textContent.trim(), d, matches.map((s) => s.id));
     }
   }

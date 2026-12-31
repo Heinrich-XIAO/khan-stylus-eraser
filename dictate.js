@@ -57,6 +57,10 @@
   // A phone's footer has no room for it: there it's above, in the thumb's reach.
   const phone = matchMedia("(max-width: 599px)");
   phone.addEventListener("change", () => look(), { signal: kaLifetime });
+  // There it would cover the buttons of the popover for a wrong answer, a dialog's, or the Z-table.
+  const pageStyle = document.createElement("style");
+  pageStyle.textContent = `@media (max-width: 599px) { html:has([data-testid="popover-close-btn"], [aria-modal="true"], [data-ka-ztable-window]) [data-ka-dictate] { display: none !important; } }`;
+  (document.head || document.documentElement).append(pageStyle);
   function keypadHeight() {
     let el = [...document.querySelectorAll('[data-testid="NUM_0"]')].find(visible);
     while (el && getComputedStyle(el).position !== "absolute") el = el.parentElement;
@@ -66,6 +70,7 @@
   function place() {
     host.toggleAttribute("phone", phone.matches);
     if (phone.matches) host.style.setProperty("--keypad", `${keypadHeight()}px`);
+    host.style.filter = getComputedStyle(document.body).filter; // dark mode, in Khan Academy's app: the button isn't in the body
     const slot = phone.matches ? null : KaUI.footerSlot();
     if (host.isConnected && (slot ? slot.parentElement === host.parentElement : !phone.matches && !host.hasAttribute("floating") && host.getClientRects().length)) return;
     host.toggleAttribute("floating", !slot);
@@ -374,6 +379,14 @@
   // ---- the button: hold it, or tap it to start and again to end ----
   let held = null; // { id, at } while it's pressed
   talk.addEventListener("mousedown", (e) => e.preventDefault()); // the answer field keeps the focus
+  // And its keypad stays: Khan Academy closes it at a touch outside, and
+  // Android takes the focus away at a long one.
+  window.addEventListener("touchstart", (e) => {
+    const path = e.composedPath();
+    if (!path.includes(talk)) return;
+    e.stopImmediatePropagation();
+    if (!path.includes(retryButton)) e.preventDefault();
+  }, { capture: true, passive: false, signal: kaLifetime });
   talk.addEventListener("contextmenu", (e) => e.preventDefault()); // a phone's, for holding
   talk.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || e.target === retryButton || held || space) return;
@@ -431,5 +444,5 @@
     if (msg?.tabletButton !== "third" || kaLifetime.aborted || space) return;
     if (take) stop(); else if (question()) start();
   });
-  kaLifetime.addEventListener("abort", () => { end()?.sound?.drop(); clearTimeout(coolTimer); closeMic(); host.remove(); });
+  kaLifetime.addEventListener("abort", () => { end()?.sound?.drop(); clearTimeout(coolTimer); closeMic(); host.remove(); pageStyle.remove(); });
 })();

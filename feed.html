@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
 <title>Problem feed</title>
 <link rel="icon" href="icons/icon32.png">
 <style>
@@ -62,6 +63,21 @@
   input[type="url"]:focus { outline: 0; border: 2px solid var(--accent); padding: 0 15px; }
   .start { padding: 8px 16px; border-radius: 4px; background: var(--accent); color: #fff; font-weight: 700; line-height: 24px; outline-offset: 2px; }
   .start:hover, .start:focus-visible { text-decoration: none; outline: 2px solid var(--accent); }
+  @media (max-width: 599px) {
+    header { padding: 0 16px; }
+    main { padding: 0 16px 64px; }
+    h1 { font-size: 24px; line-height: 28px; }
+    .row:has(> input[type="url"]) { flex-wrap: wrap; }
+    .row > .grow:has(+ input[type="url"]) { flex-basis: 100%; }
+    input[type="url"] { width: 100%; }
+    .num { min-width: 0; }
+    .table .cols { display: none; }
+    .table .row { grid-template-columns: 1fr auto; gap: 4px 16px; }
+    .table .row > :first-child { grid-column: 1 / -1; }
+    .table .row > :nth-child(2) { color: var(--muted); font-size: 14px; line-height: 18px; }
+    .table .row > :last-child { display: none; }
+    .table .title { white-space: normal; }
+  }
 </style>
 </head>
 <body>

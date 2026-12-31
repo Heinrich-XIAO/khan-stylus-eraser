@@ -46,7 +46,8 @@
     return text && text === questionText(t.content) ? { slug, shown: progress.index, index: last.index } : null;
   }
 
-  const pageTitle = () => q('[data-testid="content-library-content-title"]')?.textContent.trim();
+  // The page in Khan Academy's Android app has it only as "Adding (practice) | Khan Academy".
+  const pageTitle = () => q('[data-testid="content-library-content-title"]')?.textContent.trim() || document.title.match(/^(.+?)(?: \([^()]*\))? \| Khan Academy$/)?.[1];
   // The element the scratchpad is positioned against: the exercise plus the
   // drawing on top of it.
   function captureRoot() {
@@ -460,6 +461,7 @@
 
   const describe = (el) =>
     el.getAttribute("data-testid") || el.getAttribute("aria-label") || el.textContent.trim().replace(/\s+/g, " ").slice(0, 80) || el.tagName.toLowerCase();
+  const KEYPAD = ':has(> [data-testid="NUM_0"])'; // the keys of a phone's
   const inDrawing = (el) => !!el.closest('[data-testid="drawing-area"]');
   // The question and its answer fields, without the scratchpad.
   const inQuestion = (el) => !inDrawing(el) && !!captureRoot()?.root.contains(el);
@@ -521,6 +523,12 @@
       if (!btn.matches('input[type="color"]')) track("tool", { name: toolName(btn) });
     } else if (inDrawing(e.target)) {
       // A stroke: the pointer handlers record it.
+    } else if (e.target.closest(KEYPAD) && document.activeElement?.closest(".keypad-input") && ensureProblem()) {
+      const field = document.activeElement.closest(".keypad-input");
+      setTimeout(() => { // the key's press shows after the click
+        track("answer", { how: "input", target: "answer", value: field.textContent.replace(/[\u200b\s]+/g, "") });
+        schedulePage(80);
+      });
     } else if (btn && /hint|help/i.test(describe(btn))) {
       track("hint", { target: describe(btn) });
       schedulePage(80);

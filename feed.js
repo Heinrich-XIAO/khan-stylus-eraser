@@ -532,7 +532,11 @@
   const pageStyle = document.createElement("style");
   pageStyle.textContent = `html.${KaUI.STRIP} section.stp-animated-banner { height: 0 !important; min-height: 0 !important; border: 0 !important; overflow: hidden !important; visibility: hidden !important; }
     html.ka-feed-sheet [role="tooltip"] { visibility: hidden !important; }
-    @media (max-width: 599px) { html.ka-feed-sheet [data-ka-dictate] { display: none !important; } }`; // a tooltip of the footer's would show its tip only, below the sheet; a phone's microphone would cover the sheet's buttons
+    @media (max-width: 599px) {
+      html.ka-feed-sheet [data-ka-dictate] { display: none !important; }
+      :has(> [data-ka-feed-launch][place="course"]) { flex-wrap: wrap !important; }
+      [data-ka-feed-launch][place="course"] { flex: 0 0 100% !important; margin: 16px 0 12px !important; }
+    }`; // a tooltip of the footer's would show its tip only, below the sheet; a phone's microphone would cover the sheet's buttons, and the course's title leaves no room beside it
   const markStrip = () => html.classList.toggle(KaUI.STRIP, !!document.querySelector("[data-ka-strip]"));
 
   const barHost = document.createElement("div");
@@ -617,6 +621,7 @@
     :host([place="streak"]) { margin-left: 16px !important; }
     .launch { display: flex; align-items: center; gap: 8px; }
     .launch .icon { width: 16px; height: 16px; }
+    @media (max-width: 599px) { :host([place="strip"]) .back .launches { padding: 0 16px; } }
     :host([place="corner"]) { position: fixed; right: 16px; bottom: 24px; z-index: 1070; }
     .launches { display: flex; align-items: center; gap: 16px; }
     h2 { display: none; margin: 0 auto 0 0; font-size: 20px; line-height: 24px; font-weight: 700; white-space: nowrap; }

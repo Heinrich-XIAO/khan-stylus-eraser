@@ -33,6 +33,7 @@ const kaPrevious = (() => {
     footer .icon-button { margin-right: 8px; }
     footer .icon-button:disabled { box-shadow: none; }
     footer .done { margin-left: auto; }
+    @media (max-width: 599px) { header { padding: 24px 16px; } .body { padding: 16px; } }
   </style><div class="panel"><header><h2></h2></header><button class="close icon-button" type="button" aria-label="Close">${KaUI.icon("close")}</button>
     <div class="body" tabindex="-1"><div class="view"></div></div>
     <footer><button class="earlier icon-button" type="button" aria-label="Earlier question">${KaUI.icon("left")}</button><button class="later icon-button" type="button" aria-label="Later question">${KaUI.icon("right")}</button><button class="done primary" type="button">Close</button></footer></div>`;
@@ -61,6 +62,7 @@ const kaPrevious = (() => {
   function math(tex, px, display = false) {
     const box = document.createElement("span");
     box.style.cssText = "display:inline-block;white-space:nowrap;margin-top:1.4px";
+    if (!display) box.className = "ka-math";
     try {
       addColors();
       const node = MathJax.tex2svg(tex, { display }), svg = node.querySelector("svg");
@@ -149,14 +151,16 @@ const kaPrevious = (() => {
     }
     if (lines[1]?.includes("-") && /^[\s|:-]+$/.test(lines[1]) && lines[0].includes("|")) {
       const row = (tag) => (line) => make("tr", "", ...cells(line).map((c) => make(tag, "", ...inline(c, images))));
-      return make("table", "", make("thead", "", row("th")(lines[0])), make("tbody", "", ...lines.slice(2).map(row("td"))));
+      const wide = make("div", "", make("table", "", make("thead", "", row("th")(lines[0])), make("tbody", "", ...lines.slice(2).map(row("td")))));
+      wide.style.overflowX = "auto";
+      return wide;
     }
     if (ITEM.test(lines[0])) {
       const items = text.split(/\n(?=\s*(?:[-*+]|\d+\.)\s)/);
       return make(/^\s*\d/.test(text) ? "ol" : "ul", "perseus-unordered-list", ...items.map((i) => make("li", "", ...inline(i.replace(ITEM, ""), images))));
     }
     if (lines.every((l) => /^\s*>/.test(l))) return make("blockquote", "", block(lines.map((l) => l.replace(/^\s*>\s?/, "")).join("\n"), images));
-    const heading = text.match(/^(#{1,6})\s+(.*)/);
+    const heading = text.match(/^(#{1,6})\s*(.*)/);
     if (heading) return make(`h${heading[1].length}`, "", ...inline(heading[2], images));
     const paragraph = make("div", "deprecated-perseus-container", ...inline(text, images));
     paragraph.setAttribute("role", "paragraph");
@@ -193,7 +197,7 @@ const kaPrevious = (() => {
       area.style.cssText += ";display:block;z-index:1000;background:none";
     } else area?.remove();
     return `<!DOCTYPE html><html${attrs(shot.htmlAttrs)}><head><meta charset="utf-8"><base href="https://www.khanacademy.org/">${sheets}` +
-      `<style>html,body{margin:0;background:#fff;overflow:hidden}</style></head><body${attrs(shot.bodyAttrs)}>${t.innerHTML}</body></html>`;
+      `<style>html,body{margin:0;background:#fff;overflow:hidden;filter:none!important}</style></head><body${attrs(shot.bodyAttrs)}>${t.innerHTML}</body></html>`;
   }
 
   // The solution goes under the question, and under what was drawn there.
@@ -207,7 +211,11 @@ const kaPrevious = (() => {
       there.forEach((h) => h.remove());
       part.after(box = make("div", "framework-perseus", ...solution.map(hint)));
       // Its numbers stand left of it, in room Khan Academy leaves for them.
-      if (getComputedStyle(box.querySelector(".perseus-hint-label")).position === "absolute") box.style.marginLeft = "50px";
+      // On a phone it has neither.
+      if (doc.defaultView.innerWidth < 600) for (const label of box.querySelectorAll(".perseus-hint-label")) label.style.display = "none";
+      else if (getComputedStyle(box.querySelector(".perseus-hint-label")).position === "absolute") box.style.marginLeft = "50px";
+      // Math wider than the line scrolls, as the page's does between paragraphs.
+      for (const m of box.querySelectorAll(".ka-math")) if (m.offsetWidth > m.closest(".perseus-renderer").clientWidth) m.style.cssText += ";max-width:100%;overflow:auto hidden;vertical-align:bottom";
     } else return;
     [...box.querySelectorAll(".perseus-hint-renderer")].at(-1).style.borderLeftColor = "#909296"; // as when it has just been opened
     const ink = doc.querySelector('[data-testid="drawing-area"] svg > g')?.getBoundingClientRect(), top = part.getBoundingClientRect().bottom;
@@ -288,13 +296,26 @@ const kaPrevious = (() => {
     close();
   }, { capture: true, signal: kaLifetime });
 
+  // On a phone, with the arrow of the open scratchpad, the footer is wider than
+  // the page even without this button: its own buttons close up, and the set's
+  // progress, one dot wide there, makes room. It keeps its box: focus mode
+  // (content.js) knows a question by it while an answer is sent.
+  const FOOTER = '[data-testid="content-library-footer"]', CHECK = ':is([data-testid="exercise-check-answer"], [data-testid="exercise-next-question"])';
+  const footerStyle = document.createElement("style");
+  footerStyle.textContent = `@media (max-width: 599px) {
+    ${FOOTER} :has(> ${CHECK}) { gap: 4px !important; }
+    ${FOOTER} ${CHECK} { min-width: 0 !important; padding: 0 12px !important; }
+    ${FOOTER}:is(:has([data-ka-prev]), :has([aria-label="Drawing controls"])) :is([data-testid="start-over-button"] + div, :has(> * > [data-testid^="exercise-progress-"])) { position: absolute !important; visibility: hidden !important; }
+  }`;
+  (document.head || document.documentElement).append(footerStyle);
+
   // At the left end of the footer's buttons.
   function place() {
     const slot = questions.length ? KaUI.footerSlot() : null;
     if (!slot) return host.remove();
     if (host.parentElement !== slot.parentElement) (slot.parentElement.querySelector(":scope > #ka-stylus-focus-button, :scope > [data-ka-dictate]") ?? slot).before(host);
   }
-  kaLifetime.addEventListener("abort", () => { host.remove(); modal.remove(); });
+  kaLifetime.addEventListener("abort", () => { host.remove(); modal.remove(); footerStyle.remove(); });
 
   return {
     place,

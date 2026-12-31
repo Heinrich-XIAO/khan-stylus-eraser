@@ -108,7 +108,8 @@ function frame(problem, styles, drawing, onLoad, replayable) {
     // An extension page's own default font is smaller than a website's.
     `<style>body{font:14px/1.4 Lato,"Noto Sans",Helvetica,Corbel,sans-serif;color:#21242c}</style>${sheets}` +
     // Focus mode's room above the question (content.js), which snapshots from before the panel's id was kept miss.
-    `<style>html,body{margin:0;background:#fff;overflow:hidden}html.ka-stylus-focus .exercise-chrome-content-for-mobile-zoom{padding-top:62px!important}</style></head><body${attrs(problem.bodyAttrs)}>${withDrawing(problem.html, drawing, replayable)}</body></html>`;
+    // Dark mode is a filter: taken off, it's the page in light.
+    `<style>html,body{margin:0;background:#fff;overflow:hidden;filter:none!important}html.ka-stylus-focus .exercise-chrome-content-for-mobile-zoom{padding-top:62px!important}</style></head><body${attrs(problem.bodyAttrs)}>${withDrawing(problem.html, drawing, replayable)}</body></html>`;
   const viewport = el("div", { className: "replay-viewport" });
   const crop = el("div", { className: "frame-crop" }, iframe, viewport);
   crop.style.width = `${width}px`;
@@ -476,7 +477,7 @@ async function show(id) {
   const del = el("button", { textContent: "Delete", onclick: async () => {
     if (!confirm(`Delete "${s.title}" from ${day(s.startedAt)}?`)) return;
     await HistoryDB.deleteSession(id);
-    section.remove();
+    if (ids.length === 1) location.replace("viewer.html"); else section.remove();
   } });
   const section = el("section", { className: "session" },
     el("div", { className: "head" },

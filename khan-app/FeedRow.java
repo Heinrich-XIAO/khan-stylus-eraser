@@ -20,7 +20,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** The problem feed's row at the bottom of the app's home page. A provider only because Android starts those with the app. */
+/** The row at the bottom of the app's home page: the problem feed and the question history. A provider only because Android starts those with the app. */
 public final class FeedRow extends ContentProvider implements Application.ActivityLifecycleCallbacks {
     private static final String MAIN = "org.khanacademy.android.ui.library.MainActivity", HOME = "home-screen", ROW = "ka-feed-row";
     private static final int HEIGHT_DP = 57, LOOK_MS = 100, INK = 0xff21242c;
@@ -131,17 +131,30 @@ public final class FeedRow extends ContentProvider implements Application.Activi
         in.setGravity(Gravity.CENTER_VERTICAL);
         in.setPadding(Ui.dp(c, 16), 0, Ui.dp(c, 16), 0);
         in.addView(Ui.text(c, "Problem feed", 16, ink, Typeface.BOLD), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView start = Ui.button(c, "Start", dark ? 0xff4682f3 : Ui.BLUE, Ui.BORDER);
+        int blue = dark ? 0xff4682f3 : Ui.BLUE;
+        TextView history = Ui.button(c, "History", blue, Color.TRANSPARENT), start = Ui.button(c, "Start", blue, Ui.BORDER);
+        history.setContentDescription("Question history");
         start.setContentDescription("Start the problem feed");
-        start.setOnClickListener((v) -> c.startActivity(new Intent().setClassName(c.getPackageName(), FeedActivity.class.getName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+        history.setOnClickListener((v) -> open(c, SiteActivity.HISTORY));
+        start.setOnClickListener((v) -> open(c, SiteActivity.FEED));
+        in.addView(history, new LinearLayout.LayoutParams(-2, Ui.dp(c, 40)));
         in.addView(start, new LinearLayout.LayoutParams(-2, Ui.dp(c, 40)));
         row.addView(in, new LinearLayout.LayoutParams(-1, 0, 1));
         row.setClickable(true); // or the lesson under it takes the tap
         return row;
     }
 
+    /** Once, even if it's pressed twice. */
+    private static void open(Context c, String url) { c.startActivity(SiteActivity.at(c, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)); }
+
     @Override public void onActivityStarted(Activity a) {}
-    @Override public void onActivityResumed(Activity a) {}
+    @Override
+    public void onActivityResumed(Activity activity) {
+        if (SiteActivity.left == null || !activity.getClass().getName().equals(MAIN)) return;
+        String url = SiteActivity.left;
+        SiteActivity.left = null;
+        open(activity, url);
+    }
     @Override public void onActivityPaused(Activity a) {}
     @Override public void onActivityStopped(Activity a) {}
     @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}

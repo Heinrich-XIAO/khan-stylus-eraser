@@ -109,7 +109,7 @@ async function show() {
   const habits = statsBox(log);
   main.replaceChildren(
     el("div", { className: "head" }, el("h1", { textContent: "Problem feed" }), ...(first ? [el("a", { className: "start", href: `${KHAN}${first}#ka-feed`, textContent: session ? "Continue the feed" : "Start the problem feed" })] : [])),
-    el("h2", { textContent: "Courses" }), coursesBox(courses, skills),
+    el("h2", { textContent: "Courses" }), coursesBox(courses, skills), el("p", {}, el("a", { href: `${KHAN}/profile/me/courses`, textContent: "Find a course to add" })),
     el("h2", { textContent: "Daily targets" }), targetsBox(courses, plan, stored.scriptUrl),
     ...(stored.sheetUrl ? [] : [el("p", { className: "meta", textContent: "Set a target for each day in a Google Sheet, and the feed stops when you reach it." })]),
     fold(stored.sheetUrl ? "Google Sheet settings" : "Connect a Google Sheet", !!plan?.error, sheetSettings(plan, stored)),

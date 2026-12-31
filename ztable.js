@@ -37,7 +37,7 @@
 
   const host = document.createElement("div");
   const root = host.attachShadow({ mode: "open" });
-  root.innerHTML = `<style>${KaUI.css} :host { display: block; flex: none; width: max-content; margin: 8px !important; }</style><button class="secondary" type="button"></button>`;
+  root.innerHTML = `<style>${KaUI.css} :host { display: block; flex: none; width: max-content; margin: 8px !important; } @media (max-width: 599px) { :host { margin: 8px 0 !important; } }</style><button class="secondary" type="button"></button>`;
   const button = root.querySelector("button");
 
   const panel = document.createElement("div");
