@@ -1,11 +1,11 @@
-// The extension's own pages (viewer.html, feed.html) in the app: they find
+// The extension's own pages (viewer.html, feed.html, sync.html) in the app: they find
 // `chrome` as they would in the extension, and a download goes through Java.
 window.chrome = pageChrome;
 // feed.html takes links to connect in its hash, but here a website's link can lead to it.
 if (location.hash) history.replaceState(null, "", location.pathname + location.search);
 // The app has a bar of its own, with the page's name in it (SiteActivity.java).
 document.addEventListener("DOMContentLoaded", () => {
-  document.head.append(Object.assign(document.createElement("style"), { textContent: "header, .head > h1:first-child , .back { display: none; } .head > .start { margin-left: 0 !important; } .head:has(> h1:only-child) { display: none; }" }));
+  document.head.append(Object.assign(document.createElement("style"), { textContent: "header, .head > h1:first-child , .back { display: none; } .head > .start { margin-left: 0 !important; } .head:has(> h1:only-child) { display: none; } .head:has(> h1:only-child) + :is(p, .connect, .box) { margin-top: 16px; }" }));
   KaNative.ready(KA_TOKEN);
 });
 const PART_BYTES = 3 << 20;

@@ -3,6 +3,7 @@ package app.kapatch;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -48,6 +49,16 @@ final class Ui {
                 info.setClassName("android.widget.Button");
             }
         });
+        return view;
+    }
+
+    /** The one filled button of a view. */
+    static TextView primary(Context c, String words) {
+        TextView view = button(c, words, Color.WHITE, BLUE);
+        GradientDrawable box = new GradientDrawable(), mask = new GradientDrawable();
+        box.setCornerRadius(dp(c, 4)); box.setColor(BLUE);
+        mask.setCornerRadius(dp(c, 4)); mask.setColor(-1);
+        view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff), box, mask));
         return view;
     }
 

@@ -50,7 +50,8 @@
         "feed.js",
         "tabs.js",
         "dictate-core.js",
-        "dictate.js"
+        "dictate.js",
+        "sync-tick.js"
       ],
       "run_at": "document_idle"
     },

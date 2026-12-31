@@ -33,7 +33,7 @@ out.mkdir(parents=True, exist_ok=True)
 (out / "pages.js").write_text(f"{shim}\n{(here / 'pages.js').read_text()}\n{background}")
 for f in repo.glob("*.html"):
     for name in [f.name, *re.findall(r'<script src="([^"]+)"', f.read_text())]:
-        (out / "ext").mkdir(exist_ok=True)
+        (out / "ext" / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(repo / name, out / "ext" / name)
 for d in ["fonts", "icons", "mathjax"]:
     shutil.copytree(repo / d, out / "ext" / d, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.svg", "social*"))

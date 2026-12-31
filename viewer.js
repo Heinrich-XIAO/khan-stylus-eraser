@@ -35,15 +35,25 @@ async function takesRow() {
     setTimeout(() => URL.revokeObjectURL(href), 60e3);
   };
   drop.onclick = async () => {
-    if (!confirm("Delete all dictation recordings from this browser?")) return;
-    await TakesDB.clear();
+    if (!confirm("Delete all dictation recordings?")) return;
+    await chrome.runtime.sendMessage({ type: "takes:clear" });
     row.remove();
   };
-  main.prepend(row);
+  main.append(row);
+}
+
+// Connecting a phone and a computer (sync.js).
+async function syncRow() {
+  const { me, others, at, error } = await chrome.runtime.sendMessage({ type: "sync:status" });
+  const [first] = others, open = el("button", { textContent: others.length ? "Manage" : "Connect", onclick: () => { location.href = "sync.html"; } });
+  main.append(el("div", { className: "row" },
+    el("div", { className: "grow" }, el("div", { className: "title", textContent: others.length > 1 ? `Synced with ${others.length} devices` : first ? `Synced with your ${first.name === "Computer" ? "computer" : first.name}` : `Sync with your ${me.kind === "phone" ? "computer" : "phone"}` }),
+      el("div", { className: "meta", textContent: !others.length ? "Have the same questions and problem feed on both." : error ?? (at ? `Last synced ${day(at) === day(Date.now()) ? `at ${time(at)}` : date(at)}` : "Syncing…") })), open));
 }
 
 async function list() {
   main.append(el("div", { className: "head" }, el("h1", { textContent: "Question history" })));
+  await syncRow();
   await takesRow();
   const sessions = (await HistoryDB.sessions()).sort((a, b) => b.startedAt - a.startedAt);
   if (!sessions.length) {
@@ -476,7 +486,7 @@ async function show(id) {
   if (!s) return;
   const del = el("button", { textContent: "Delete", onclick: async () => {
     if (!confirm(`Delete "${s.title}" from ${day(s.startedAt)}?`)) return;
-    await HistoryDB.deleteSession(id);
+    await chrome.runtime.sendMessage({ type: "history:delete", id });
     if (ids.length === 1) location.replace("viewer.html"); else section.remove();
   } });
   const section = el("section", { className: "session" },
@@ -553,7 +563,20 @@ async function show(id) {
 }
 
 (async () => {
-  if (!ids) return list();
+  if (!ids) {
+    // What came in from another device.
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local" || !changes.sync) return;
+      listed = listed.then(async () => {
+        const at = scrollY;
+        main.replaceChildren();
+        await list();
+        scrollTo(0, at);
+      });
+    });
+    let listed = list();
+    return;
+  }
   main.append(el("a", { className: "back", href: "viewer.html" }, icon(BACK), "Question history"));
   for (const id of ids) await show(id);
 })();

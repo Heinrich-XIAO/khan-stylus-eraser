@@ -40,7 +40,7 @@
   .table .cols { min-height: 40px; padding: 5px 8px; background: var(--bg); border: 0; font-size: 12px; line-height: 15px; text-transform: uppercase; align-items: end; }
   .table .row > :last-child, .table .cols > :last-child { text-align: right; }
   .activity { display: flex; gap: 8px; }
-  .activity .meta { margin-top: 3px; }
+  .activity .meta, .title + .meta { margin-top: 3px; }
   .activity svg { flex: none; width: 16px; height: 16px; margin-top: 2px; }
   a.row:hover { text-decoration: none; }
   a.row:hover .title { color: var(--accent); text-decoration: underline; }
@@ -110,6 +110,7 @@
     .row { flex-wrap: wrap; }
     .row > .grow { flex-basis: 100%; }
     .row > .grow + .meta { flex: 1; }
+    .row > .grow:has(+ button) { flex-basis: 0; }
     .table .cols { display: none; }
     .table .row { grid-template-columns: 1fr auto; gap: 4px 16px; }
     .table .row > :nth-child(2) { grid-area: 2 / 1; padding-left: 24px; color: var(--muted); font-size: 14px; line-height: 18px; }
@@ -123,11 +124,12 @@
 </style>
 </head>
 <body>
-<header><nav><a href="viewer.html">Question history</a><a href="feed.html">Problem feed</a></nav></header>
+<header><nav><a href="viewer.html">Question history</a><a href="feed.html">Problem feed</a><a href="sync.html">Sync</a></nav></header>
 <main id="main"></main>
 <script src="history-db.js"></script>
 <script src="takes-db.js"></script>
 <script src="work.js"></script>
 <script src="viewer.js"></script>
+<script src="sync-tick.js"></script>
 </body>
 </html>

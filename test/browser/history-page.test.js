@@ -31,7 +31,7 @@ async function openHistory(h) {
   await h.context.unrouteAll(); // the harness refuses the history page's own scripts too
   const page = await h.context.newPage();
   await page.goto(`chrome-extension://${id}/viewer.html`);
-  await page.click(".row");
+  await page.click("a.row");
   await page.waitForFunction(() => document.querySelector("iframe")?.contentDocument?.querySelector('[data-testid="drawing-area"] path'));
   await sleep(700);
   return page;

@@ -24,7 +24,7 @@ connect();
 
 // Question history: sessions (one practice run of an exercise) and the
 // problems in them, recorded by recorder.js, shown by viewer.html.
-importScripts("history-db.js", "takes-db.js", "sheet.js", "pomodoro-core.js");
+importScripts("history-db.js", "takes-db.js", "sheet.js", "pomodoro-core.js", "sync.js");
 
 const openViewer = (query = "") => chrome.tabs.create({ url: chrome.runtime.getURL(`viewer.html${query}`) });
 
@@ -78,6 +78,17 @@ async function firstTries({ id, slug, path, title, startedAt, updatedAt }) {
     if (p.attempts.length && !first.has(p.index)) first.set(p.index, p.attempts[0].status);
   }
   return { slug, path, title, startedAt, updatedAt, answered: first.size, right: [...first.values()].filter((s) => s === "correct").length };
+}
+
+async function deleteSession(id) {
+  const problems = await HistoryDB.problems(id);
+  await HistoryDB.deleteSession(id);
+  await KaSync.deleted(`s/${id}`, ...problems.map((p) => `p/${p.id}`));
+}
+async function clearTakes() {
+  const ids = await TakesDB.ids();
+  await TakesDB.clear();
+  await KaSync.deleted(...ids.map((id) => `t/${id}`));
 }
 
 // The daily targets from the learner's Google Sheet (sheet.js), read with the
@@ -164,6 +175,7 @@ const transcribe = async (audio) => JSON.parse(await mathtex("transcribe", { aud
 async function dictate({ type, ...take }, path) {
   const { audio, early, lines, context } = take, began = Date.now();
   const keep = (rest) => TakesDB.put({ ...take, audio: new Blob([Uint8Array.fromBase64(audio)], { type: "audio/wav" }), at: began, path, totalMs: Date.now() - began, ...rest })
+    .then(() => KaSync.kept(take.id))
     .catch((e) => console.warn("a take wasn't kept:", e));
   try {
     const res = await mathtex("dictate", { audio: early ? undefined : audio, transcript: early?.text ?? "", lines, target: 0, context });
@@ -191,9 +203,11 @@ async function loadTypesetter(tabId) {
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const handlers = {
-    "history:save": () => HistoryDB.save(msg.session, msg.problem),
-    "history:drawing": () => HistoryDB.saveDrawing(msg.drawing),
-    "history:events": () => HistoryDB.appendEvents(msg.batch),
+    "history:save": () => HistoryDB.save(msg.session, msg.problem).then(() => KaSync.saved(msg.session, msg.problem)),
+    "history:drawing": () => HistoryDB.saveDrawing(msg.drawing).then(() => KaSync.working(msg.drawing.problemId)),
+    "history:events": () => HistoryDB.appendEvents(msg.batch).then(() => KaSync.working(msg.batch.problemId)),
+    "history:delete": () => deleteSession(msg.id),
+    "takes:clear": () => clearTakes(),
     "history:sessions": () => HistoryDB.sessions(),
     "history:latest": () => latestSession(msg.slug),
     "history:results": () => latestResults(),
@@ -203,6 +217,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     "dictate": () => dictate(msg, new URL(sender.tab.url).pathname),
     "dictate:transcribe": () => transcribe(msg.audio),
     "dictate:typesetter": () => loadTypesetter(sender.tab.id),
+    "sync:run": () => KaSync.run({ all: msg.all }).then(() => ({ ok: true })),
+    "sync:status": () => KaSync.status(),
+    "sync:code": () => KaSync.code(),
+    "sync:join": () => KaSync.join(msg.code),
+    "sync:stop": () => KaSync.stop(),
     "sheet:read": () => readSheet(msg.force),
     "sheet:write": () => writeSheet(msg.cell),
   };
@@ -218,7 +237,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 // content.js tells the copies from before the reload to stop.
 const WATCHED = () => {
   const m = chrome.runtime.getManifest();
-  return ["manifest.json", m.background.service_worker, "history-db.js", "takes-db.js", "sheet.js", "viewer.html", "viewer.js", "feed.html", "feed-page.js",
+  return ["manifest.json", m.background.service_worker, "history-db.js", "takes-db.js", "sheet.js", "viewer.html", "viewer.js", "feed.html", "feed-page.js", "sync.js", "sync.html", "sync-view.js",
     ...m.content_scripts.flatMap((c) => c.js)];
 };
 

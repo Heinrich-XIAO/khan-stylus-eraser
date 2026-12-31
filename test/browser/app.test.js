@@ -5,16 +5,17 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
-const { skip, playwright, chrome, sleep, until, COURSE, skill, course } = require("./harness.js");
+const relay = require("./relay.js");
+const { skip, playwright, chrome, launch, sleep, until, COURSE, skill, course } = require("./harness.js");
 const ROOT = path.join(__dirname, "../.."), KHAN = "https://www.khanacademy.org", TOKEN = "t0ken";
 const EXERCISE = `${KHAN}${COURSE}/u1/l/e/a`, HISTORY = `${KHAN}/ka-stylus/viewer.html`;
 const TYPES = { html: "text/html", js: "text/javascript", woff2: "font/woff2", png: "image/png" };
 
-const run = (name, fn) => test(name, { timeout: 60000, skip }, async () => {
+const run = (name, fn, args = []) => test(name, { timeout: 60000, skip }, async () => {
   const dir = fs.mkdtempSync(path.join(process.env.KA_TMP || os.tmpdir(), "ka-app-")), out = path.join(dir, "ka");
   execFileSync("python3", [path.join(ROOT, "khan-app/bundle.py"), ROOT, out]);
   const script = (name) => `(KA_TOKEN => {${fs.readFileSync(path.join(out, name), "utf8")}\n})("${TOKEN}");`;
-  const context = await playwright().chromium.launchPersistentContext(path.join(dir, "profile"), { executablePath: chrome(), headless: true, viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, args: ["--host-resolver-rules=MAP * ~NOTFOUND"] });
+  const context = await playwright().chromium.launchPersistentContext(path.join(dir, "profile"), { executablePath: chrome(), headless: true, viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, userAgent: "Mozilla/5.0 (Linux; Android 14; SM-G991U; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/143.0.0.0 Mobile Safari/537.36", args: ["--host-resolver-rules=MAP * ~NOTFOUND", ...args] });
   const errors = [], native = [], answers = {};
   await context.exposeFunction("kaCalled", async (name, args) => {
     native.push([name, ...args]);
@@ -23,10 +24,12 @@ const run = (name, fn) => test(name, { timeout: 60000, skip }, async () => {
     if (name === "http") return { id, text: JSON.stringify(answers[new URL(args[2]).hostname](...args.slice(1))) };
   });
   await context.addInitScript((token) => {
-    window.KaNative = Object.fromEntries(["script", "open", "http", "ready", "save"].map((name) => [name, (given, ...args) => {
+    window.KaNative = Object.fromEntries(["script", "open", "http", "ready", "save", "synced"].map((name) => [name, (given, ...args) => {
       if (given !== token) return;
       kaCalled(name, args).then((said) => { if (said?.script) (0, eval)(said.script); if (said) kaNativeReply(said.id, null, said.text ?? ""); });
     }]));
+    KaNative.secret = (given) => (given === token ? localStorage.getItem("app-secret") ?? "" : "");
+    KaNative.keepSecret = (given, secret) => { if (given === token) localStorage.setItem("app-secret", secret); };
   }, TOKEN);
   await context.route("**/*", (route) => {
     const url = new URL(route.request().url());
@@ -76,6 +79,7 @@ run("the feed runs on the app's screen for the website, and its settings are sha
   const site = await open(`${KHAN}/#ka-open`, "site.js");
   await until(() => site.locator("[data-ka-feed]").count(), 8000, "the feed");
   await until(() => native.some(([name]) => name === "ready"), 8000, "ready");
+  await until(async () => (await settings.evaluate(() => chrome.storage.local.get("session"))).session, 8000, "the session");
   await settings.reload();
   await settings.waitForSelector("text=Continue the feed");
   const heard = site.evaluate(() => new Promise((r) => addEventListener("storage", (e) => r(e.key), { once: true })));
@@ -130,3 +134,60 @@ run("a website's link to the feed's settings can't connect its own sheet", async
   await page.waitForSelector("summary");
   assert.deepEqual(await page.evaluate(() => chrome.storage.local.get("sheetUrl")), {});
 });
+
+// The browser's arguments for a camera that sees the code.
+function camera(code) {
+  const qr = require("../../qr/qrcode.js")(0, "M"), n = () => qr.getModuleCount(), W = 640, H = 480, px = 6;
+  qr.addData(code);
+  qr.make();
+  const y = Buffer.alloc(W * H, 235), left = (W - n() * px) >> 1, top = (H - n() * px) >> 1;
+  for (let i = 0; i < n() * px; i++) for (let j = 0; j < n() * px; j++) if (qr.isDark((i / px) | 0, (j / px) | 0)) y[(top + i) * W + left + j] = 16;
+  const file = path.join(process.env.KA_TMP || os.tmpdir(), `ka-camera-${process.pid}.y4m`);
+  fs.writeFileSync(file, Buffer.concat([Buffer.from(`YUV4MPEG2 W${W} H${H} F10:1 Ip A1:1 C420mpeg2\nFRAME\n`), y, Buffer.alloc(W * H / 2, 128)]));
+  process.on("exit", () => fs.rmSync(file, { force: true }));
+  return ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-video-capture=${file}`];
+}
+const CODE = `ka-sync:${Buffer.alloc(32, 7).toString("base64")}`;
+
+run("scanning the computer's code brings its history and feed to the phone, and the phone's back", async ({ open, answer, native, answers }) => {
+  const store = relay(), desk = await launch({ storage: { courses: course([skill("a"), skill("b")]) } });
+  answers["mathtex.vercel.app"] = (method, url, type, body) => ({ status: 200, type: "application/json", text: JSON.stringify(store.ask(Buffer.from(body, "base64").toString())) });
+  try {
+    const worker = await desk.worker();
+    await store.serve(worker);
+    await desk.page.goto(EXERCISE);
+    await desk.answer("1");
+    await sleep(500);
+    const id = new URL(worker.url()).hostname, page = await desk.context.newPage();
+    // The code the phone's camera sees.
+    await worker.evaluate(() => { const real = crypto.getRandomValues.bind(crypto); crypto.getRandomValues = (a) => (a.length === 32 ? a.fill(7) : real(a)); });
+    await page.goto(`chrome-extension://${id}/viewer.html`);
+    await page.click('button:text-is("Connect")');
+    await page.waitForSelector(".code svg");
+
+    const phone = await open(HISTORY);
+    await until(() => native.some(([name, on]) => name === "synced" && on === false), 3000, "the app hears that no computer is connected");
+    await phone.click('button:text-is("Connect")');
+    await phone.waitForSelector("text=Connected ", { timeout: 15000 });
+    await page.waitForSelector("text=Android phone", { timeout: 15000 });
+    await until(() => native.some(([name, on]) => name === "synced" && on === true), 3000, "the app hears of the computer");
+
+    const history = await open(HISTORY);
+    await history.waitForSelector("a.row", { timeout: 15000 });
+    assert.match(await history.innerText("a.row"), /0\/1/);
+    await until(async () => (await history.evaluate(() => chrome.storage.local.get("courses"))).courses?.[COURSE]?.skills.length === 2, 10000, "the course");
+
+    // And back: a question answered on the phone.
+    const exercise = await open(EXERCISE.replace(/a$/, "b"), "screen.js");
+    await answer(exercise, "7");
+    await until(async () => (await worker.evaluate(() => HistoryDB.sessions())).some((s) => s.slug === "b"), 25000, "the phone's question");
+    assert.ok(store.calls.every((c) => !JSON.stringify(c).includes("Skill")), "the store sees nothing readable");
+  } finally { await desk.close(); }
+}, camera(CODE));
+
+run("a code that isn't one says so, and scanning again is offered", async ({ open, answers }) => {
+  answers["mathtex.vercel.app"] = () => ({ status: 200, type: "application/json", text: '{"state":"unknown"}' });
+  const phone = await open(`${KHAN}/ka-stylus/sync.html`);
+  await phone.waitForSelector("text=doesn’t work anymore", { timeout: 15000 });
+  assert.equal(await phone.locator('button:text-is("Try again")').isVisible(), true);
+}, camera(CODE));

@@ -48,6 +48,7 @@ public final class SiteActivity extends Activity {
     private static final String PAGES = "/ka-stylus/";
     static final String HISTORY = "https://www.khanacademy.org" + PAGES + "viewer.html";
     private static final String SETTINGS = "https://www.khanacademy.org" + PAGES + "feed.html";
+    static final String SYNC = "https://www.khanacademy.org" + PAGES + "sync.html";
     private static final int NAVY = 0xff0b2149; // the app's own bar on a lesson
     private static final int COVER_MS = 20000;
     private WebView web;
@@ -88,6 +89,7 @@ public final class SiteActivity extends Activity {
 
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
+        web.getSettings().setMediaPlaybackRequiresUserGesture(false); // the camera's picture, on SYNC
         web.addJavascriptInterface(new Bridge(web), "KaNative");
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -215,19 +217,21 @@ public final class SiteActivity extends Activity {
     private void name(String url) {
         boolean own = isOwn(Uri.parse(url));
         if (own) inFeed = false; else inFeed |= url.contains("#ka-");
-        title.setText(inFeed || url.startsWith(SETTINGS) ? "Problem feed" : own ? "Question history" : "Khan Academy");
+        title.setText(inFeed || url.startsWith(SETTINGS) ? "Problem feed" : url.startsWith(SYNC) ? "Sync" : own ? "Question history" : "Khan Academy");
         other.setVisibility(own ? View.VISIBLE : View.GONE);
         other.setText(isHistory(url) ? "Problem feed" : "History");
     }
 
-    /** The microphone, for Khan Academy's pages only. */
+    /** The microphone, for Khan Academy's pages only, and the camera, for SYNC only. */
     private void allow(PermissionRequest request) {
-        boolean mic = java.util.Arrays.equals(request.getResources(), new String[] {PermissionRequest.RESOURCE_AUDIO_CAPTURE});
-        if (!mic || !KaPatch.isKhan(request.getOrigin().toString())) { request.deny(); return; }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { request.grant(request.getResources()); return; }
+        String wanted = request.getResources().length == 1 ? request.getResources()[0] : "";
+        String needs = wanted.equals(PermissionRequest.RESOURCE_AUDIO_CAPTURE) ? Manifest.permission.RECORD_AUDIO
+            : wanted.equals(PermissionRequest.RESOURCE_VIDEO_CAPTURE) && String.valueOf(web.getUrl()).startsWith(SYNC) ? Manifest.permission.CAMERA : null;
+        if (needs == null || !KaPatch.isKhan(request.getOrigin().toString())) { request.deny(); return; }
+        if (checkSelfPermission(needs) == PackageManager.PERMISSION_GRANTED) { request.grant(request.getResources()); return; }
         if (asking != null) asking.deny();
         asking = request;
-        requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 1);
+        requestPermissions(new String[] {needs}, 1);
     }
 
     @Override

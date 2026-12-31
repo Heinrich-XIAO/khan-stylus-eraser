@@ -115,7 +115,21 @@ Every question you answer in an exercise, quiz or test is kept, as it looked whe
 
 Each question also keeps a timeline of everything done on it, with times: when it showed, what the calculators had in them (the graphing one's graph, formulas and tables, the scientific and four-function ones' lines, the financial ones' fields, and the values they worked out) as you typed and moved them, every scratchpad stroke and the tool it used (pen, eraser, text, undo, color), each shape drawn, moved, changed or erased, each answer click or keystroke, Check and its result, hints, skips, and when the tab was hidden. The history page uses it to split each try into **working it out** (from when the question showed, or the last try's result, to the last answer input before Check) and **entering the answer** (from there to Check), counting only time really worked. A track shows the tries (idle time is left blank), strokes and answer inputs over time. Drag its knob, click the track or press **Replay** (4 times as fast) to see the question as it was at any moment: strokes and erasing as they were drawn, your answer as you entered it, the part of the page on screen, and the calculator.
 
-The history stays in the browser (the extension's IndexedDB) and isn't uploaded. Only questions answered after installing this version are recorded.
+The history stays in the browser (the extension's IndexedDB) and isn't uploaded, unless you turn on [sync](#sync-with-your-phone). Only questions answered after installing this version are recorded.
+
+## Sync with your phone
+
+The question history, the problem feed and the dictation recordings can be the same in your browser and in the [Android app](khan-app/README.md). You can stop a feed at your desk and carry on with it in bed.
+
+1. On the computer, open the question history (the extension's button in the toolbar) and press **Connect**. It shows a code.
+2. On the phone, press **Scan code** when the app asks to add your computer. Later it's under **History**, then **Connect**.
+3. Point the phone at the code.
+
+The devices don't have to be on at the same time. Each sends what's new while a Khan Academy page is open: a checked answer after a few seconds, a question you're still working on once you pause for 20 seconds. Each looks for news every 30 seconds. If you're offline, it goes on later. If you changed the same thing on both, the later change counts. Deleting a practice deletes it everywhere.
+
+To connect one more device, press **Add another device** on the **Sync** page of a connected one. **Stop syncing** there is for all devices: each keeps what it has, and the server's copy is deleted.
+
+What's synced passes through MathTex's server (`/api/sync` there), encrypted. The key is only in the code, so the server can't read anything, but anyone who scans the code can see your history. The server holds up to 200 MB, and a single question or recording over about 3 MB may be sent without its timeline or not at all.
 
 ## Install
 

@@ -84,6 +84,13 @@ async function backgroundFetch(url, { method = "GET", body } = {}) {
   return new Response(got.text, { status: got.status, headers: { "content-type": got.type } });
 }
 
+// Whether a computer is connected (sync.js): if not, the app asks for one on its home page.
+const tellApp = async () => KaNative.synced(KA_TOKEN, (await storage.local.get("sync")).sync?.others > 0);
+storage.onChanged.addListener((changes) => { if (changes.sync) tellApp(); });
+tellApp();
+
+const KaVault = { get: async () => KaNative.secret(KA_TOKEN), set: async (secret) => KaNative.keepSecret(KA_TOKEN, secret) };
+
 const inert = new Proxy(function () {}, { get: (_, key) => (key === "then" ? undefined : inert), apply: () => inert });
 const both = (own, other) => ({
   storage,

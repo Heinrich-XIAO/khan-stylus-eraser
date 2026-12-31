@@ -88,6 +88,16 @@ public final class KaPatch {
             if (ours(token) && isKhan(url)) view.post(() -> view.getContext().startActivity(SiteActivity.at(view.getContext(), url)));
         }
 
+        /** Whether a computer is connected. */
+        @JavascriptInterface
+        public void synced(String token, boolean yes) { if (ours(token)) SyncPrompt.synced(view.getContext(), yes); }
+
+        /** What sync.js encrypts with: not in the page's storage, which is the website's too. */
+        @JavascriptInterface
+        public String secret(String token) { return ours(token) ? SyncPrompt.kept(view.getContext()).getString("secret", "") : ""; }
+        @JavascriptInterface
+        public void keepSecret(String token, String secret) { if (ours(token)) SyncPrompt.kept(view.getContext()).edit().putString("secret", secret).commit(); }
+
         /** The same addresses as in the manifest's host_permissions. body: in base64. The answer: { status, type, text }. */
         @JavascriptInterface
         public void http(String token, int id, String method, String url, String type, String body) {

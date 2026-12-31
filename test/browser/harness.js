@@ -7,7 +7,7 @@
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const ROOT = path.join(__dirname, "../..");
 const FILES = ["manifest.json", "background.js", "history-db.js", "takes-db.js", "ui.js", "content.js", "previous.js", "ztable.js", "recorder.js", "progress.js", "work.js", "sheet.js", "pomodoro-core.js", "pomodoro.js", "feed-core.js", "feed.js", "tabs.js", "dictate-core.js", "dictate.js", "mathjax", "desmos.js", "pad.js",
-  "feed.html", "feed-page.js", "viewer.html", "viewer.js", "icons", "fonts"];
+  "feed.html", "feed-page.js", "viewer.html", "viewer.js", "sync.js", "sync.html", "sync-view.js", "sync-tick.js", "qr", "icons", "fonts"];
 
 function playwright() {
   const known = path.join(os.homedir(), ".local/share/playwright-mcp/node_modules/playwright-core");
@@ -61,7 +61,7 @@ async function launch({ cfg = {}, storage = {}, at = "https://www.khanacademy.or
     return route.fulfill({ contentType: "text/html", body });
   });
   const worker = async () => {
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 300; i++) {
       for (const w of context.serviceWorkers().reverse()) {
         try { if (await w.evaluate(() => !!chrome.storage && typeof HistoryDB === "object")) return w; } catch { /* gone */ }
       }

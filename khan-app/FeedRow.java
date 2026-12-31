@@ -44,7 +44,7 @@ public final class FeedRow extends ContentProvider implements Application.Activi
             all.postDelayed(() -> {
                 due[0] = false;
                 if (home[0] == null || !home[0].isAttachedToWindow()) home[0] = find(all);
-                if (home[0] != null) place((ViewGroup) home[0]);
+                if (home[0] != null && place((ViewGroup) home[0])) SyncPrompt.show(activity);
             }, LOOK_MS);
             return true;
         });
@@ -63,10 +63,10 @@ public final class FeedRow extends ContentProvider implements Application.Activi
     }
 
     /** As the last child of the home page: React Native, which counts its own children, isn't put out, and the row comes and goes with the page. */
-    private static void place(ViewGroup home) {
+    private static boolean place(ViewGroup home) {
         int width = home.getWidth(), height = Ui.dp(home.getContext(), HEIGHT_DP);
         int light = lightTexts(home);
-        if (width == 0 || light == 0) return; // no text yet
+        if (width == 0 || light == 0) return false; // no text yet
         int ink = light > 0 ? Color.WHITE : INK;
         View row = home.findViewWithTag(ROW);
         if (row == null || ((Row) row).ink != ink) {
@@ -74,12 +74,13 @@ public final class FeedRow extends ContentProvider implements Application.Activi
             row = row(home.getContext(), ink);
             home.addView(row);
         }
-        if (row.getWidth() == width && row.getBottom() == home.getHeight()) return;
+        if (row.getWidth() == width && row.getBottom() == home.getHeight()) return true;
         // React Native lays out only its own.
         row.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
         row.layout(0, home.getHeight() - height, width, home.getHeight());
         ScrollView list = list(home);
         if (list != null && list.getPaddingBottom() != height) list.setPadding(0, 0, 0, height);
+        return true;
     }
 
     /** React Native colors the text itself, not the view. */
@@ -145,7 +146,7 @@ public final class FeedRow extends ContentProvider implements Application.Activi
     }
 
     /** Once, even if it's pressed twice. */
-    private static void open(Context c, String url) { c.startActivity(SiteActivity.at(c, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)); }
+    static void open(Context c, String url) { c.startActivity(SiteActivity.at(c, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)); }
 
     @Override public void onActivityStarted(Activity a) {}
     @Override

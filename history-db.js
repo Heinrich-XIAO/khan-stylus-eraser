@@ -65,6 +65,19 @@ const HistoryDB = (() => {
     sessions: () => tx(["sessions"], "readonly", (s) => s.getAll()),
     session: (id) => tx(["sessions"], "readonly", (s) => s.get(id)),
     styles: (sessionId) => tx(["styles"], "readonly", (s) => s.get(sessionId)),
+    // For sync.js: a question with all that belongs to it.
+    problemIds: () => tx(["problems"], "readonly", (p) => p.getAllKeys()),
+    record: async (id) => {
+      const of = (store) => tx([store], "readonly", (s) => s.get(id));
+      const [problem, drawing, timeline] = await Promise.all(["problems", "drawings", "timelines"].map(of));
+      return { problem, drawing, timeline };
+    },
+    putRecord: ({ problem, drawing, timeline }) => tx(["problems", "drawings", "timelines"], "readwrite", (p, d, tl) => {
+      if (problem) p.put(problem);
+      if (drawing) d.put(drawing);
+      if (timeline) tl.put(timeline);
+    }),
+    putSession: (session, styles) => tx(["sessions", "styles"], "readwrite", (s, st) => { s.put(session); if (styles) st.put(styles); }),
     problems: (sessionId) => tx(["problems"], "readonly", (p) => p.index("sessionId").getAll(sessionId)),
     deleteSession: async (id) => {
       const ids = (await HistoryDB.problems(id)).map((p) => p.id);

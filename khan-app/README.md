@@ -21,7 +21,7 @@ The first build makes a key in `~/.config/khan-app/key.jks`. Keep it: Android on
 - **Problem feed:** press **Start** on the home page. The first time, open a course there and press **Start the problem feed**; after that, Start goes straight to the next problem.
 - **Question history:** press **History** on the home page. It has the questions from the app's exercises and from the feed, and your dictation recordings, which **Download** saves to the phone's Downloads. **Problem feed** at the top right opens the feed's courses, daily targets and progress.
 
-History, feed progress and recordings stay in the app. They aren't shared with the extension in your browser.
+- **Your computer:** the first time, the app asks to add it. Scan the code that the extension shows, and both have the same history, feed and recordings ([more](../README.md#sync-with-your-phone)). Until then, they stay in the app.
 
 ### What's different from the extension
 
@@ -36,6 +36,6 @@ Exercises in the app are web pages. `patch.py` makes the app's web view call `Ka
 
 `bundle.py` makes those scripts from `manifest.json`: the background script and every page script, each in a scope of its own. A new feature of the extension is in the app after the next build. `shim.js` stands in for Chrome's API, and keeps its storage with the page. What a page can't do, such as calling MathTex's server or Google Sheets, `KaPatch.java` does for it.
 
-The app's exercise screen goes to no page but its exercise, so `SiteActivity.java` is a second screen: Khan Academy's website, signed in with the app's cookies, with `site.js` added. It also shows the extension's own pages, at `www.khanacademy.org/ka-stylus/`, an address that the app answers itself so that they share the exercises' storage. `pages.js` fits them to the app. `FeedRow.java` adds the row to the home page's own view, which it knows by the name Khan Academy gives it.
+The app's exercise screen goes to no page but its exercise, so `SiteActivity.java` is a second screen: Khan Academy's website, signed in with the app's cookies, with `site.js` added. It also shows the extension's own pages, at `www.khanacademy.org/ka-stylus/`, an address that the app answers itself so that they share the exercises' storage. `pages.js` fits them to the app. `FeedRow.java` adds the row to the home page's own view, which it knows by the name Khan Academy gives it. `SyncPrompt.java` asks there, once, to add a computer. The page that scans its code is `sync.html`, the only one that may use the camera.
 
 `test/browser/app.test.js` runs these bundles in a browser, with a stand-in for the Java part.

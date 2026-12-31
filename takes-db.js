@@ -33,6 +33,9 @@ const TakesDB = (() => {
   return {
     put: (take) => run("readwrite", (s) => s.put(take)),
     all: async () => (await run("readonly", (s) => s.getAll())).sort((a, b) => a.at - b.at),
+    ids: () => run("readonly", (s) => s.getAllKeys()),
+    get: (id) => run("readonly", (s) => s.get(id)),
+    remove: (id) => run("readwrite", (s) => s.delete(id)),
     clear: () => run("readwrite", (s) => s.clear()),
     // clips/<id>.wav for each take, and takes.json with the rest.
     async archive() {

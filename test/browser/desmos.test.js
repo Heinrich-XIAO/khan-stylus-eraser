@@ -25,7 +25,7 @@ const timelines = async (h) => (await h.worker()).evaluate(async () => {
 async function openHistory(h) {
   const v = await h.context.newPage();
   await v.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/viewer.html`);
-  await v.click(".row");
+  await v.click("a.row");
   await v.locator(".calc").first().waitFor();
   return v;
 }
@@ -62,7 +62,7 @@ run("what the calculator shows is in the history, for each question it was open 
   const v = await h.context.newPage(), errors = [];
   v.on("pageerror", (e) => errors.push(e.message));
   await v.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/viewer.html`);
-  await v.click(".row");
+  await v.click("a.row");
   const box = v.locator(".calc").first();
   await box.waitFor();
   assert.deepEqual(await words(box.locator("li")), ["y=x^2", "(8)/(3) = 2.666666667"]);
@@ -245,7 +245,7 @@ run("a question that comes with another kind of calculator doesn't keep the last
   assert.deepEqual(calculator(second), [[true, "y=x"], [false], [true], [true, "2+2"]]);
   const last = await h.context.newPage();
   await last.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/viewer.html`);
-  await last.click(".row");
+  await last.click("a.row");
   const box = last.locator(".calc").nth(1);
   await box.waitFor();
   assert.deepEqual(await words(box.locator("li")), ["2+2 = 4"]);

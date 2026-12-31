@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Sync</title>
+<link rel="icon" href="icons/icon32.png">
+<style>
+  @font-face { font-family: Lato; font-weight: 400; src: url(fonts/lato-400.woff2) format("woff2"); }
+  @font-face { font-family: Lato; font-weight: 700; src: url(fonts/lato-700.woff2) format("woff2"); }
+  :root { --ink: #21242c; --muted: #5f6167; --line: #dbdcdd; --bg: #f7f8fa; --ok: #00880b; --bad: #d92916; --accent: #1865f2; --pressed: #1b50b3; --tint: #edf3fe; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/22px Lato, "Noto Sans", Helvetica, Corbel, sans-serif; color: var(--ink); background: #fff; -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  header { display: flex; align-items: center; gap: 32px; height: 60px; padding: 0 max(20px, calc(50vw - 580px)); background: #0b2149; color: #fff; }
+  header nav { display: flex; gap: 32px; }
+  header a { color: #fff; font-weight: 700; }
+  header a:hover { text-decoration: underline 2px; text-underline-offset: 4px; }
+  h1 { margin: 0; font-size: 28px; line-height: 32px; font-weight: 700; }
+  .head { display: flex; align-items: center; gap: 16px; min-height: 40px; margin: 24px 0; }
+  .head > :last-child:not(h1) { margin-left: auto; }
+  main { max-width: 1200px; margin: 0 auto; padding: 0 20px 64px; }
+  h2 { font-size: 20px; line-height: 24px; font-weight: 700; margin: 32px 0 8px; }
+  button { font: 700 14px/20px Lato, "Noto Sans", Helvetica, sans-serif; height: 32px; padding: 0 12px; border: 0; border-radius: 4px; background: #fff; box-shadow: inset 0 0 0 1px #909296; color: var(--accent); cursor: pointer; }
+  button:hover, button:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--accent); }
+  button:active { background: var(--tint); color: var(--pressed); }
+  .row { display: flex; align-items: center; gap: 16px; padding: 12px 8px; border-bottom: 1px solid var(--line); color: inherit; }
+  .row .grow { flex: 1; }
+  .meta { color: var(--muted); font-size: 14px; line-height: 18px; }
+  .row .meta { margin-top: 3px; }
+  p { margin: 0; }
+  .box { max-width: 640px; border-top: 1px solid var(--line); }
+  .actions { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 24px; }
+  .actions button, .primary { height: 40px; padding: 0 16px; font-size: 16px; line-height: 24px; }
+  .primary { background: var(--accent); box-shadow: none; color: #fff; outline-offset: 2px; }
+  .primary:hover, .primary:focus-visible { outline: 2px solid var(--accent); box-shadow: none; }
+  .primary:active { background: var(--pressed); color: #fff; }
+  .connect { display: flex; gap: 48px; align-items: flex-start; margin-top: 24px; }
+  .connect > div:first-child { max-width: 480px; }
+  ol { margin: 24px 0; padding-left: 24px; }
+  li { padding-left: 8px; margin-bottom: 12px; }
+  .code { flex: none; width: 280px; height: 280px; border: 1px solid var(--line); border-radius: 4px; display: grid; place-items: center; }
+  .code svg { display: block; width: 100%; height: 100%; }
+  .camera { display: block; width: 100%; max-width: 400px; aspect-ratio: 1; object-fit: cover; border-radius: 4px; background: var(--ink); }
+  .camera[hidden] { display: none; }
+  .problem { display: flex; gap: 16px; max-width: 480px; margin-top: 16px; padding: 16px 16px 16px 8px; background: #fceeec; border-left: 6px solid var(--bad); border-radius: 4px; font-size: 14px; line-height: 18px; }
+  .problem[hidden] { display: none; }
+  .problem svg { flex: none; color: var(--muted); }
+  .problem span { padding-top: 2px; }
+  @media (max-width: 599px) {
+    header { padding: 0 16px; }
+    main { padding: 0 16px 64px; }
+    h1 { font-size: 24px; line-height: 28px; }
+    .connect { flex-direction: column; gap: 24px; }
+    .code { width: 100%; max-width: 280px; }
+  }
+</style>
+</head>
+<body>
+<header><nav><a href="viewer.html">Question history</a><a href="feed.html">Problem feed</a><a href="sync.html">Sync</a></nav></header>
+<main id="main"></main>
+<script src="qr/qrcode.js"></script>
+<script src="qr/jsqr.js"></script>
+<script src="sync-view.js"></script>
+<script src="sync-tick.js"></script>
+</body>
+</html>
