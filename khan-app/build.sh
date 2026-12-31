@@ -18,10 +18,10 @@ java -jar "$TOOLS/apkeditor.jar" m -i "$w/m" -o "$w/merged.apk" >/dev/null 2>&1
 java -Xmx2g -jar "$TOOLS/apktool.jar" d -o "$w/app" "$w/merged.apk" >/dev/null
 python3 "$here/patch.py" "$w/app"
 mkdir "$w/app/assets/ka" "$w/classes"
-"$here/bundle.sh" "$REPO" "$w/app/assets/ka/page.js"
+"$here/bundle.sh" "$REPO" "$w/app/assets/ka"
 cp "$REPO/mathjax/tex-svg.js" "$w/app/assets/ka/"
 java -Xmx2g -jar "$TOOLS/apktool.jar" b -o "$w/built.apk" "$w/app" >/dev/null
-javac -nowarn -source 11 -target 11 -classpath "$jar" -d "$w/classes" "$here/KaPatch.java" 2>/dev/null
+javac -nowarn -source 11 -target 11 -classpath "$jar" -d "$w/classes" "$here"/*.java 2>/dev/null
 n=$(($(unzip -Z1 "$w/built.apk" | grep -c '^classes[0-9]*\.dex$') + 1))
 "$bt/d8" --min-api 28 --lib "$jar" --output "$w/classes" "$w"/classes/app/kapatch/*.class
 mv "$w/classes/classes.dex" "$w/classes/classes$n.dex"; (cd "$w/classes" && zip -q "$w/built.apk" "classes$n.dex")

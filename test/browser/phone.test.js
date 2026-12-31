@@ -108,3 +108,20 @@ run("if Khan Academy's field has changed, it says that nothing was written", { q
   await say(h, f, "5", /can’t hold that/);
   assert.equal((await field(h)).saved, "");
 });
+
+test("the problem feed fits a phone: its bar has the skill's name and Stop, and the microphone keeps off its sheet", { timeout: 60000, skip }, async () => {
+  const h = await launch({ at: `https://www.khanacademy.org${COURSE}`, phone: true });
+  try {
+    await h.feed(".launch").click();
+    await h.page.waitForSelector("#answer");
+    await until(() => h.feed(".left").innerText().then((t) => /%/.test(t)), 5000, "the feed's bar");
+    const width = await h.page.evaluate(() => innerWidth), title = await h.feed(".title").boundingBox(), stop = await h.feed(".stop").boundingBox();
+    assert.ok(title.width > 10 && title.x + title.width <= stop.x, `the name ${JSON.stringify(title)} beside Stop ${JSON.stringify(stop)}`);
+    assert.ok(stop.x + stop.width <= width, "all of Stop is on the screen");
+    const mic = h.page.locator("[data-ka-dictate] [part=talk]");
+    await until(() => mic.isVisible(), 3000, "the microphone");
+    await h.feed(".stop").click();
+    await until(() => h.feed(".sheet").isVisible(), 3000, "the sheet");
+    assert.ok(!await mic.isVisible(), "the microphone isn't over the sheet's buttons");
+  } finally { await h.close(); }
+});

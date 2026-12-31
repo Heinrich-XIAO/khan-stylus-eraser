@@ -35,11 +35,12 @@ public final class KaPatch {
     public static void load(WebView view, String url) { load(view, url, null); }
 
     /** After webViewClient.onPageFinished(). The script does nothing the second time on a page. */
-    public static void finished(WebView view, String url) {
-        if (isKhan(url)) run(view, "ka/page.js");
+    public static void finished(WebView view, String url) { finished(view, url, "ka/page.js"); }
+    static void finished(WebView view, String url, String asset) {
+        if (isKhan(url)) run(view, asset);
     }
 
-    private static boolean isKhan(String url) {
+    static boolean isKhan(String url) {
         try {
             URI uri = URI.create(url);
             return "https".equals(uri.getScheme()) && "www.khanacademy.org".equals(uri.getHost());
@@ -60,7 +61,7 @@ public final class KaPatch {
     }
 
     /** window.KaNative. Each call is answered by window.kaNativeReply(id, error, text). */
-    static final class Bridge {
+    static class Bridge {
         private final WebView view;
         Bridge(WebView view) { this.view = view; }
 

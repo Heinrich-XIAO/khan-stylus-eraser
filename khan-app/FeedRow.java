@@ -1,0 +1,154 @@
+package app.kapatch;
+
+import android.app.Activity;
+import android.app.Application;
+import android.content.ContentProvider;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+/** The problem feed's row at the bottom of the app's home page. A provider only because Android starts those with the app. */
+public final class FeedRow extends ContentProvider implements Application.ActivityLifecycleCallbacks {
+    private static final String MAIN = "org.khanacademy.android.ui.library.MainActivity", HOME = "home-screen", ROW = "ka-feed-row";
+    private static final int HEIGHT_DP = 57, LOOK_MS = 100, INK = 0xff21242c;
+
+    @Override
+    public boolean onCreate() {
+        ((Application) getContext().getApplicationContext()).registerActivityLifecycleCallbacks(this);
+        return true;
+    }
+
+    @Override
+    public void onActivityCreated(Activity activity, Bundle state) {
+        if (!activity.getClass().getName().equals(MAIN)) return;
+        View all = activity.getWindow().getDecorView();
+        View[] home = {null};
+        boolean[] due = {false};
+        // React Native lays its views out without Android's layout events, so look after the page has drawn.
+        all.getViewTreeObserver().addOnPreDrawListener(() -> {
+            if (due[0]) return true;
+            due[0] = true;
+            all.postDelayed(() -> {
+                due[0] = false;
+                if (home[0] == null || !home[0].isAttachedToWindow()) home[0] = find(all);
+                if (home[0] != null) place((ViewGroup) home[0]);
+            }, LOOK_MS);
+            return true;
+        });
+    }
+
+    /** React Native keeps a view's testID as its tag. */
+    private static View find(View view) {
+        if (HOME.equals(view.getTag()) && view instanceof ViewGroup) return view;
+        if (!(view instanceof ViewGroup)) return null;
+        ViewGroup group = (ViewGroup) view;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View found = find(group.getChildAt(i));
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /** As the last child of the home page: React Native, which counts its own children, isn't put out, and the row comes and goes with the page. */
+    private static void place(ViewGroup home) {
+        int width = home.getWidth(), height = Ui.dp(home.getContext(), HEIGHT_DP);
+        int light = lightTexts(home);
+        if (width == 0 || light == 0) return; // no text yet
+        int ink = light > 0 ? Color.WHITE : INK;
+        View row = home.findViewWithTag(ROW);
+        if (row == null || ((Row) row).ink != ink) {
+            if (row != null) home.removeView(row);
+            row = row(home.getContext(), ink);
+            home.addView(row);
+        }
+        if (row.getWidth() == width && row.getBottom() == home.getHeight()) return;
+        // React Native lays out only its own.
+        row.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        row.layout(0, home.getHeight() - height, width, home.getHeight());
+        ScrollView list = list(home);
+        if (list != null && list.getPaddingBottom() != height) list.setPadding(0, 0, 0, height);
+    }
+
+    /** React Native colors the text itself, not the view. */
+    private static int colorOf(TextView view) {
+        if (view.getText() instanceof Spanned) {
+            ForegroundColorSpan[] spans = ((Spanned) view.getText()).getSpans(0, view.length(), ForegroundColorSpan.class);
+            if (spans.length > 0) return spans[0].getForegroundColor();
+        }
+        return view.getCurrentTextColor();
+    }
+
+    private static ScrollView list(ViewGroup group) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child instanceof ScrollView) return (ScrollView) child;
+            ScrollView found = child instanceof ViewGroup ? list((ViewGroup) child) : null;
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /** Above zero on a dark page: how many more of its texts are light than dark. A few are the same on both. */
+    private static int lightTexts(ViewGroup group) {
+        int more = 0;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (ROW.equals(child.getTag())) continue;
+            if (child instanceof TextView) more += Color.luminance(colorOf((TextView) child)) > .5f ? 1 : -1;
+            else if (child instanceof ViewGroup) more += lightTexts((ViewGroup) child);
+        }
+        return more;
+    }
+
+    private static final class Row extends LinearLayout {
+        final int ink; // the page's text color, which tells light from dark
+        Row(Context c, int ink) { super(c); this.ink = ink; }
+    }
+
+    private static View row(Context c, int ink) {
+        boolean dark = ink == Color.WHITE;
+        LinearLayout row = new Row(c, ink);
+        row.setTag(ROW);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setBackgroundColor(dark ? 0xff0b2149 : Color.WHITE);
+        View line = new View(c);
+        line.setBackgroundColor(dark ? 0xff314465 : Ui.HAIRLINE);
+        row.addView(line, new LinearLayout.LayoutParams(-1, Ui.dp(c, 1)));
+        LinearLayout in = new LinearLayout(c);
+        in.setGravity(Gravity.CENTER_VERTICAL);
+        in.setPadding(Ui.dp(c, 16), 0, Ui.dp(c, 16), 0);
+        in.addView(Ui.text(c, "Problem feed", 16, ink, Typeface.BOLD), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView start = Ui.button(c, "Start", dark ? 0xff4682f3 : Ui.BLUE, Ui.BORDER);
+        start.setContentDescription("Start the problem feed");
+        start.setOnClickListener((v) -> c.startActivity(new Intent().setClassName(c.getPackageName(), FeedActivity.class.getName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+        in.addView(start, new LinearLayout.LayoutParams(-2, Ui.dp(c, 40)));
+        row.addView(in, new LinearLayout.LayoutParams(-1, 0, 1));
+        row.setClickable(true); // or the lesson under it takes the tap
+        return row;
+    }
+
+    @Override public void onActivityStarted(Activity a) {}
+    @Override public void onActivityResumed(Activity a) {}
+    @Override public void onActivityPaused(Activity a) {}
+    @Override public void onActivityStopped(Activity a) {}
+    @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
+    @Override public void onActivityDestroyed(Activity a) {}
+    @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) { return null; }
+    @Override public String getType(Uri u) { return null; }
+    @Override public Uri insert(Uri u, ContentValues v) { return null; }
+    @Override public int delete(Uri u, String s, String[] a) { return 0; }
+    @Override public int update(Uri u, ContentValues v, String s, String[] a) { return 0; }
+}

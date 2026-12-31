@@ -1,0 +1,71 @@
+package app.kapatch;
+
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.TextView;
+
+/** Khan Academy's look, with the app's own fonts. */
+final class Ui {
+    static final int BLUE = 0xff1865f2, HAIRLINE = 0xffdbdcdd, BORDER = 0xff909296;
+
+    private Ui() {}
+
+    static int dp(Context c, float n) { return Math.round(n * c.getResources().getDisplayMetrics().density); }
+
+    static TextView text(Context c, String words, int sp, int color, int style) {
+        TextView view = new TextView(c);
+        view.setText(words);
+        view.setTextSize(sp);
+        view.setTextColor(color);
+        view.setIncludeFontPadding(false);
+        view.setTypeface(Typeface.createFromAsset(c.getAssets(), style == Typeface.BOLD ? "fonts/Lato-Bold.ttf" : "fonts/Lato-Regular.ttf"));
+        return view;
+    }
+
+    /** A secondary button, 40dp high. */
+    static TextView button(Context c, String words, int color, int border) {
+        TextView view = text(c, words, 16, color, Typeface.BOLD);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(dp(c, 16), 0, dp(c, 16), 0);
+        view.setMinimumHeight(dp(c, 40));
+        GradientDrawable box = new GradientDrawable(), mask = new GradientDrawable();
+        box.setCornerRadius(dp(c, 4)); box.setStroke(dp(c, 1), border);
+        mask.setCornerRadius(dp(c, 4)); mask.setColor(-1);
+        view.setBackground(new RippleDrawable(ColorStateList.valueOf(color & 0x33ffffff), box, mask));
+        view.setClickable(true);
+        view.setFocusable(true);
+        view.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View v, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(v, info);
+                info.setClassName("android.widget.Button");
+            }
+        });
+        return view;
+    }
+
+    /** The app's arrow in the bar of a lesson. */
+    static final class Back extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Back(Context c) {
+            super(c);
+            paint.setColor(-1);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(c, 2));
+        }
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float d = getResources().getDisplayMetrics().density, x = getWidth() / 2f, y = getHeight() / 2f;
+            canvas.drawLine(x - 7 * d, y, x + 8 * d, y, paint);
+            canvas.drawLine(x - 7.3f * d, y + .7f * d, x + .5f * d, y - 7.1f * d, paint);
+            canvas.drawLine(x - 7.3f * d, y - .7f * d, x + .5f * d, y + 7.1f * d, paint);
+        }
+    }
+}

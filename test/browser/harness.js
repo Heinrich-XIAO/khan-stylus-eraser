@@ -56,7 +56,7 @@ async function launch({ cfg = {}, storage = {}, at = "https://www.khanacademy.or
     if (!/^(www|es)\.khanacademy\.org$/.test(url.hostname)) return route.abort();
     state.requests.push(url.pathname);
     if (state.html) { const body = await state.html(url); if (body) return route.fulfill({ contentType: "text/html", body }); }
-    const body = `<!DOCTYPE html><html><head><title>Course | Khan</title><style>body{margin:0;font:16px sans-serif} #app{height:700px}</style></head><body><div id="app"></div>
+    const body = `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width"><title>Course | Khan</title><style>body{margin:0;font:16px sans-serif} #app{height:700px}</style></head><body><div id="app"></div>
       <script>window.CFG=${JSON.stringify(state.cfg)}</script><script>${fs.readFileSync(path.join(__dirname, "khan-fixture.js"), "utf8")}</script></body></html>`;
     return route.fulfill({ contentType: "text/html", body });
   });

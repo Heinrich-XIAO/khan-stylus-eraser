@@ -531,7 +531,8 @@
   const STRIP_ROW = "display: flex; align-items: center; gap: 16px; max-width: 1200px; height: 100%; margin: 0 auto; padding: 0 20px;";
   const pageStyle = document.createElement("style");
   pageStyle.textContent = `html.${KaUI.STRIP} section.stp-animated-banner { height: 0 !important; min-height: 0 !important; border: 0 !important; overflow: hidden !important; visibility: hidden !important; }
-    html.ka-feed-sheet [role="tooltip"] { visibility: hidden !important; }`; // a tooltip of the footer's would show its tip only, below the sheet
+    html.ka-feed-sheet [role="tooltip"] { visibility: hidden !important; }
+    @media (max-width: 599px) { html.ka-feed-sheet [data-ka-dictate] { display: none !important; } }`; // a tooltip of the footer's would show its tip only, below the sheet; a phone's microphone would cover the sheet's buttons
   const markStrip = () => html.classList.toggle(KaUI.STRIP, !!document.querySelector("[data-ka-strip]"));
 
   const barHost = document.createElement("div");
@@ -567,6 +568,16 @@
     ${TAG}
     @media (prefers-reduced-motion: reduce) { .time, .part span { transition: none; } }
     @media (max-width: 900px) { .goal .track, .goal .key { display: none; } }
+    /* A phone: the skill's name over the numbers, and the buttons beside them. */
+    @media (max-width: 599px) {
+      .in { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 8px; align-content: center; align-items: center; padding: 0 16px; }
+      .tag { display: none; }
+      .title { grid-area: 1 / 1; font-size: 16px; line-height: 20px; }
+      .title:has(+ .goal .left:empty) { grid-row: 1 / 3; }
+      .goal { grid-area: 2 / 1; min-width: 0; margin: 0; }
+      .goal .left { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      button { grid-row: 1 / 3; }
+    }
   </style><div class="bar"><div class="in"><span class="tag"></span><h2 class="title"></h2><div class="goal"><span class="left"></span><div class="track"><span class="time"></span></div><div class="track split" aria-hidden="true"></div><div class="key"></div></div><button class="swap small tertiary" type="button">Swap</button><button class="back small secondary" type="button" hidden>Back to problem</button><button class="stop small secondary" type="button">Stop</button></div></div>
   <section class="lesson" aria-label="Lesson" hidden><div class="row"><div class="ask"><h2>Do you know how to solve this?</h2><p></p></div><div class="do"><button class="know tertiary" type="button">I know this</button><button class="learn secondary" type="button"></button></div></div></section>`;
   const $bar = (sel) => barRoot.querySelector(sel);
