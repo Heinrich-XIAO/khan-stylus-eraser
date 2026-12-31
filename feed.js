@@ -724,7 +724,9 @@
     if (sheet) placeSheet();
     if (bar) {
       const day = Core.day(state), at = day ? null : Core.progress(state, cur.course);
-      const item = !media && !moving ? lessonMedia(cur.path)[0] : null;
+      // The open scratchpad takes the lesson's links off the page. If the offer went
+      // with them, the page would jump up under the pen, in the middle of its first line.
+      const item = !media && !moving ? lessonMedia(cur.path)[0] ?? cur.media : null;
       if (item) cur.media = item;
       // A new skill's lesson is offered right above its first question, which
       // stays in sight and can be answered: that turns the offer down too.

@@ -332,6 +332,21 @@ for (const [how, act] of [
   await sheet(h, /4 of 4/);
 });
 
+run("a line that opens the scratchpad leaves the lesson offered for a new skill, and the question, where they are", { cfg: { lessonVideo: "intro-vid" } }, async (h) => {
+  await start(h);
+  await h.feed(".lesson").waitFor();
+  const top = async () => (await h.page.locator(".perseus-renderer").boundingBox()).y, before = await top(), x = 700, y = before + 200;
+  await h.pen("mousePressed", x, y);
+  await until(() => h.page.locator('[data-testid="drawing-area"]').isVisible(), 3000, "the scratchpad");
+  await until(async () => await h.page.locator("#related a").count() === 0, 3000, "the lesson's link to go");
+  await sleep(500);
+  assert.deepEqual([await h.feed(".lesson").isVisible(), await top()], [true, before], "nothing moves under the pen");
+  await h.pen("mouseMoved", x + 10, y);
+  await h.pen("mouseReleased", x + 10, y);
+  await h.answer("7");
+  await h.feed(".lesson").waitFor({ state: "hidden" });
+});
+
 run("the sheet stands on Khan Academy's footer, and its popover clears the sheet", {}, async (h) => {
   await start(h);
   await h.page.evaluate(() => document.body.insertAdjacentHTML("beforeend", `<div data-testid="content-library-footer" style="position:fixed;left:200px;right:0;bottom:0;height:66px;background:#fff"><div role="tooltip">Show solution</div></div>

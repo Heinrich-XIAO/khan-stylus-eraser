@@ -94,7 +94,9 @@ if (typeof window !== "undefined") (() => {
   }
   const at = (e) => { if (CFG.hints) { const r = svg.getBoundingClientRect(); return [e.clientX - r.left - moved[0], e.clientY - r.top - moved[1]]; } if (!CFG.real) return [e.clientX, e.clientY]; homeLeft ??= $(".perseus-renderer").getBoundingClientRect().left; const r = svg.getBoundingClientRect(); return [e.clientX - r.left - shift(), e.clientY - r.top]; };
   addEventListener("resize", () => { if (CFG.real) group.setAttribute("transform", `matrix(1,0,0,1,${shift()},0)`); });
-  const openPad = (on) => { area.style.display = on ? "block" : "none"; if (CFG.menu) drawArrow(on); };
+  // Khan Academy takes "Related content" off the page while the scratchpad is open.
+  const related = () => CFG.lessonVideo && $("#related")?.replaceChildren(...(area.style.display === "none" ? [Object.assign(document.createElement("a"), { target: "_blank", href: `/math/c/${unitOf(set.slug)}/l/v/${CFG.lessonVideo}`, textContent: "Lesson video" })] : []));
+  const openPad = (on) => { area.style.display = on ? "block" : "none"; related(); if (CFG.menu) drawArrow(on); };
   // The menu, and React's two copies of the fibers above the scratchpad: the element keeps pointing to the first ones.
   const bar = area.querySelector("[role=radiogroup]"), undoButton = area.querySelector("[aria-label=Undo]");
   const menuEl = document.createElement("div");
@@ -152,7 +154,8 @@ if (typeof window !== "undefined") (() => {
       <div>${shownDots().map((s, i) => `<span data-testid="exercise-progress-${i}-${s}${i === current() ? "-current" : ""}">o</span>`).join("")}</div>
       <button data-testid="toggle-drawing-area" aria-pressed="false">${T.draw}</button>
       <button id="hint">Get a hint</button><button data-testid="exercise-skip-button">${T.skip}</button>
-      <span id="main"></span>${CFG.lessonVideo ? `<a target="_blank" href="/math/c/${unitOf(set.slug)}/l/v/${CFG.lessonVideo}">Lesson video</a>` : ""}</div></div></div>${CFG.iframe}`;
+      <span id="main"></span><span id="related"></span></div></div></div>${CFG.iframe}`;
+    related();
     // As in Khan Academy: empty steps until the answer is checked.
     if (CFG.solution) $(".perseus-renderer").__reactFiber$fixture = { return: null, get memoizedProps() {
       const known = set.dots[index] !== "incomplete";
