@@ -1474,6 +1474,8 @@ html.${FOCUS}.${BARS} body { min-height: 100vh; transform: translateY(var(--${BA
 // Academy shifts #drawing-area-shapes-group down by half of the height change,
 // even though the question stays at the top. Counter-shift every existing shape
 // by -dy so old strokes stay where they were drawn and new strokes match them.
+// The line being drawn waits until the pen lifts: Khan Academy still adds to it,
+// from points it remembers.
 (() => {
   const ROUND = (n) => Math.round(n * 100) / 100;
   function groupY(group) {
@@ -1500,6 +1502,18 @@ html.${FOCUS}.${BARS} body { min-height: 100vh; transform: translateY(var(--${BA
   }
 
   let observed = null, lastY = 0;
+  let pen = null; // { id, before, erases, line, dy } from pointerdown to pointerup: the last shape before it, its own, and the shift that waits
+  const lastShape = () => [...observed?.children ?? []].filter((el) => el.localName !== "rect").at(-1);
+  window.addEventListener("pointerdown", (e) => {
+    pen = e.button === 0 && e.target instanceof Element && e.target.closest('[data-testid="drawing-area"] svg')
+      ? { id: e.pointerId, before: lastShape(), erases: kaPad.state()?.tool === "eraser", line: null, dy: 0 } : null;
+  }, { capture: true, signal: kaLifetime });
+  for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, (e) => {
+    if (e.pointerId !== pen?.id) return;
+    const { line, dy } = pen;
+    pen = null;
+    if (line) setTimeout(() => shiftY(line, -dy)); // after Khan Academy has ended it
+  }, { capture: true, signal: kaLifetime });
   const obs = new MutationObserver(() => {
     if (!observed) return;
     const y = groupY(observed), dy = y - lastY;
@@ -1507,6 +1521,10 @@ html.${FOCUS}.${BARS} body { min-height: 100vh; transform: translateY(var(--${BA
     if (Math.abs(dy) < 0.01) return;
     const shapes = [...observed.children].filter((el) => el.localName !== "rect");
     if (!shapes.length) return;
+    if (pen && !pen.erases && shapes.at(-1) !== pen.before) {
+      pen.line = shapes.pop();
+      pen.dy += dy;
+    }
     for (const el of shapes) shiftY(el, -dy);
   });
 

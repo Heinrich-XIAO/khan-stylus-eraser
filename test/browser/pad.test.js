@@ -100,3 +100,26 @@ run("answering or opening hints doesn't offset the scratchpad from the question"
   const [, second] = await gaps();
   assert.ok(Math.abs(second - before) <= 1, `new stroke at ${second}, expected ${before}`);
 });
+
+for (const [what, before] of [["right after the press", 0], ["in the middle", 3]])
+  run(`a line keeps its shape, and its place beside the question, when the page moves up and grows ${what}`, { hints: 400 }, async (h) => {
+    await h.page.evaluate(() => document.querySelector("#app").insertAdjacentHTML("beforebegin", `<div id="strip" style="height:80px">Strip</div>`));
+    await open(h);
+    await stroke(h, 200, 300, 40); // an earlier line
+    const lines = () => h.page.evaluate(() => {
+      const top = document.querySelector("#text").getBoundingClientRect().top;
+      return [...document.querySelectorAll("#drawing-area-shapes-group > path")].map((p) => { const b = p.getBoundingClientRect(); return [b.left, b.top - top, b.width, b.height].map(Math.round).join(" "); });
+    });
+    const y = 360, x = 200, top = await h.page.evaluate(() => document.querySelector("#text").getBoundingClientRect().top), [earlier] = await lines();
+    await h.pen("mousePressed", x, y);
+    for (let i = 1; i <= before; i++) await h.pen("mouseMoved", x + 10 * i, y);
+    await h.page.evaluate(() => { document.querySelector("#strip").remove(); document.querySelector("#ex").style.height = "462px"; });
+    await sleep(200);
+    for (let i = before + 1; i <= 6; i++) await h.pen("mouseMoved", x + 10 * i, y);
+    await h.pen("mouseReleased", x + 60, y);
+    await sleep(200);
+    assert.deepEqual(await lines(), [earlier, [x, Math.round(y - top), 60, 0].join(" ")]);
+    await stroke(h, 200, 400, 40); // the next one is under the pen
+    const moved = await h.page.evaluate(() => document.querySelector("#text").getBoundingClientRect().top);
+    assert.equal((await lines())[2], [200, Math.round(400 - moved), 40, 0].join(" "));
+  });

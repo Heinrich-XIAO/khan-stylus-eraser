@@ -2,7 +2,8 @@
 // content.js), without its "Drawing controls" menu: Khan Academy takes the
 // menu's buttons off the page when it's closed. Runs in the page's own world.
 // They come from the React context around the scratchpad. And the question's
-// step-by-step solution for recorder.js, from its component.
+// step-by-step solution for recorder.js, from its component. And lines that
+// keep their shape when the page moves under the pen.
 (() => {
   if (window !== window.top) return;
   const ASK = "ka-stylus-eraser:pad", ANSWER = "ka-stylus-eraser:pad-answer", RELOADED = "ka-stylus-eraser:reloaded";
@@ -102,8 +103,33 @@
     } catch { /* Khan Academy has changed: dictate.js says it wasn't written */ }
   }
 
+  // Khan Academy keeps a line's points by their place on the scratchpad. When
+  // the page moves in the middle of one, because something above the exercise
+  // comes or goes, the next point would be that far off, and a long stroke
+  // would join the two. Tell Khan Academy where the pen would be if it had moved
+  // along: the line goes on from where it is now. Only this world sees that.
+  const LINE = ["pointerdown", "pointermove", "pointerup", "pointercancel"];
+  let line = null; // { id, x, y } the pen's line under way, and where the drawing was when it began
+  const place = () => document.querySelector("#drawing-area-shapes-group")?.getScreenCTM();
+  function onLine(e) {
+    if (e.type === "pointerdown") {
+      const at = e.button === 0 && e.target instanceof Element && e.target.closest('[data-testid="drawing-area"] svg') && place();
+      let tool;
+      try { tool = at && controls()?.activeTool; } catch { /* Khan Academy has changed: take it for the pen */ }
+      line = at && tool !== "eraser" ? { id: e.pointerId, x: at.e, y: at.f } : null;
+      return;
+    }
+    if (!line || e.pointerId !== line.id) return;
+    const at = place(), { x, y } = line;
+    if (e.type !== "pointermove") line = null;
+    if (!at || (at.e === x && at.f === y)) return;
+    for (const [keys, by] of [[["clientX", "pageX", "offsetX", "x"], at.e - x], [["clientY", "pageY", "offsetY", "y"], at.f - y]])
+      for (const [key, value] of keys.map((key) => [key, e[key] + by])) Object.defineProperty(e, key, { value, configurable: true });
+  }
+
+  for (const type of LINE) window.addEventListener(type, onLine, true);
   document.addEventListener(WRITE, onWrite);
   document.addEventListener(ASK, onAsk);
   document.addEventListener(SOLUTION, onSolution);
-  document.addEventListener(RELOADED, () => { document.removeEventListener(WRITE, onWrite); document.removeEventListener(ASK, onAsk); document.removeEventListener(SOLUTION, onSolution); }, { once: true });
+  document.addEventListener(RELOADED, () => { document.removeEventListener(WRITE, onWrite); document.removeEventListener(ASK, onAsk); document.removeEventListener(SOLUTION, onSolution); for (const type of LINE) window.removeEventListener(type, onLine, true); }, { once: true });
 })();
