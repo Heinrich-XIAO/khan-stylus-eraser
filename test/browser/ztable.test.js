@@ -14,13 +14,16 @@ run("the Z-table opens and closes, with the proportions below each z-score", {},
   assert.equal(await button(h).textContent(), "Hide Z-table");
   assert.equal(await panel(h).locator("tbody tr").count(), 70);
   // As printed in Khan Academy's own solutions and in the AP exam's table.
-  for (const [z, hundredths, value] of [["\u22123.4", 9, "0.0002"], ["\u22122.3", 5, "0.0094"], ["\u22121.5", 0, "0.0668"], ["\u22120.0", 1, "0.4960"], ["0.0", 0, "0.5000"], ["0.3", 3, "0.6293"], ["1.6", 0, "0.9452"], ["1.9", 6, "0.9750"], ["3.4", 9, "0.9998"]]) assert.equal(await cell(h, z, hundredths).textContent(), value, `z = ${z}${hundredths}`);
-  // It opens where the negative and the positive ones meet.
-  const view = await panel(h).locator(".scroll").boundingBox(), zero = await cell(h, "0.0", 0).boundingBox();
-  assert.ok(zero.y > view.y && zero.y + zero.height < view.y + view.height, "0.0 is in view");
+  for (const [z, hundredths, value] of [["\u22123.4", 9, ".0002"], ["\u22122.3", 5, ".0094"], ["\u22121.5", 0, ".0668"], ["\u22120.0", 1, ".4960"], ["0.0", 0, ".5000"], ["0.3", 3, ".6293"], ["1.6", 0, ".9452"], ["1.9", 6, ".9750"], ["3.4", 9, ".9998"]]) assert.equal(await cell(h, z, hundredths).textContent(), value, `z = ${z}${hundredths}`);
+  // It opens at the top of the exam's sheet, and again where it was left.
+  assert.match(await panel(h).locator("h3").first().textContent(), /Table A.*Standard normal probabilities/);
+  const inView = async (el) => { const view = await panel(h).locator(".scroll").boundingBox(), b = await el.boundingBox(); return b.y >= view.y && b.y + b.height <= view.y + view.height; };
+  assert.ok(await inView(panel(h).locator("h3").first()), "the first page's title is in view");
+  await cell(h, "1.9", 6).scrollIntoViewIfNeeded();
   await button(h).click();
   assert.equal(await panel(h).count(), 0);
   await button(h).click();
+  assert.ok(await inView(cell(h, "1.9", 6)), "1.96 is still in view");
   await panel(h).locator("header button").click();
   assert.deepEqual([await panel(h).count(), await button(h).textContent()], [0, "Show Z-table"]);
 });
@@ -30,9 +33,9 @@ run("the row and the column of the number pointed at are marked", {}, async (h) 
   await cell(h, "0.1", 4).hover();
   await cell(h, "0.3", 3).hover();
   const marked = await panel(h).evaluate((p) => [...p.shadowRoot.querySelectorAll(".on")].map((c) => c.textContent));
-  assert.equal(marked.length, 11 + 71 - 1);
+  assert.equal(marked.length, 11 + 36 - 1);
   assert.ok(marked.includes("0.3") && marked.includes(".03"));
-  assert.deepEqual(await panel(h).locator(".at").allTextContents(), ["0.6293"]);
+  assert.deepEqual(await panel(h).locator(".at").allTextContents(), [".6293"]);
 });
 
 run("the Z-table's window can be dragged, and stays inside the page", {}, async (h) => {

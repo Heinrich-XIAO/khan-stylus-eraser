@@ -1,5 +1,6 @@
 // "Show Z-table" under the question, beside "Show Calculator", in AP Statistics:
-// the standard normal table in a window that can be dragged, like the calculator's.
+// Table A of the AP exam's formula sheet, in a window that can be dragged, like
+// the calculator's.
 (() => {
   const COURSE = /^\/math\/ap-statistics\//;
   const CONTENT = ".exercise-chrome-content-for-mobile-zoom > *"; // of an exercise, a quiz or a test: the question, its tools, related content
@@ -13,9 +14,26 @@
     return 0.5 + (sum * Math.exp((-z * z) / 2)) / Math.sqrt(2 * Math.PI);
   }
   const HUNDREDTHS = Array.from({ length: 10 }, (_, i) => i);
-  const ROWS = [-1, 1].flatMap((sign) => Array.from({ length: 35 }, (_, i) => [sign, sign < 0 ? 34 - i : i])); // -3.4 to -0.0, 0.0 to 3.4
-  const row = ([sign, tenths]) => `<tr><th scope="row">${sign < 0 ? "\u2212" : ""}${(tenths / 10).toFixed(1)}</th>` +
-    `${HUNDREDTHS.map((h) => `<td>${below(sign * (tenths / 10 + h / 100)).toFixed(4)}</td>`).join("")}</tr>`;
+  const TENTHS = Array.from({ length: 35 }, (_, i) => i);
+  const row = (sign, tenths) => `<tr><th scope="row">${sign < 0 ? "\u2212" : ""}${(tenths / 10).toFixed(1)}</th>` +
+    `${HUNDREDTHS.map((h) => `<td>${below(sign * (tenths / 10 + h / 100)).toFixed(4).slice(1)}</td>`).join("")}</tr>`; // .0668, as the exam prints it
+
+  // The sheet's picture: the normal curve in a frame, gray below z.
+  function curve({ mean, z, label, arrow }) {
+    const SD = 57.5, BASE = 219, x = (at) => mean + SD * at, y = (at) => BASE - 206 * (Math.exp((-at * at) / 2) - Math.exp(-4.5)); // down to the frame at both ends
+    const line = (to) => Array.from({ length: 61 }, (_, i) => -3 + ((to + 3) * i) / 60).map((at) => `${x(at).toFixed(1)} ${y(at).toFixed(1)}`).join("L");
+    const [x1, y1, x2, y2] = arrow, turn = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+    return `<svg viewBox="0 0 426 246" aria-hidden="true"><path d="M${x(-3)} ${BASE}L${line(z)}V${BASE}Z" fill="#ccc"/>
+      <g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1" y="1" width="424" height="${BASE - 1}"/><path d="M${line(3)}M${x(z)} ${y(z)}V${BASE + 6}M${x1} ${y1}L${x2} ${y2}"/></g>
+      <path d="M0 0L-11 -4V4Z" transform="translate(${x2} ${y2}) rotate(${turn})"/><text x="${label[0]}" y="${label[1]}">Probability</text><text class="z" x="${x(z)}" y="241" text-anchor="middle">z</text></svg>`;
+  }
+  // Its two pages: -3.4 to -0.0, and 0.0 to 3.4.
+  const PAGES = [
+    { title: "Table A<span>Standard normal probabilities</span>", rows: TENTHS.map((i) => row(-1, 34 - i)), picture: { mean: 214, z: -1, label: [16, 100], arrow: [68, 108, 131, 178] } },
+    { title: "Table A<span>(<i>Continued</i>)</span>", rows: TENTHS.map((i) => row(1, i)), picture: { mean: 214, z: 1, label: [12, 66], arrow: [128, 66, 199, 108] } },
+  ];
+  const page = ({ title, rows, picture }) => `<section><div class="picture"><p>Table entry for <i>z</i> is the probability lying below <i>z</i>.</p>${curve(picture)}</div><h3>${title}</h3>
+    <table><thead><tr><th scope="col">z</th>${HUNDREDTHS.map((h) => `<th scope="col">.0${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></section>`;
 
   const host = document.createElement("div");
   const root = host.attachShadow({ mode: "open" });
@@ -25,8 +43,9 @@
   const panel = document.createElement("div");
   for (const [k, v] of Object.entries({ "data-ka-ztable-window": "", role: "dialog", "aria-label": "Z-table" })) panel.setAttribute(k, v);
   const panelRoot = panel.attachShadow({ mode: "open" });
-  // The window is measured from the calculator's, the colors of a row and a
-  // column from the tables in Khan Academy's own solutions.
+  // The window is measured from the calculator's, the colors of a marked row and
+  // column from the tables in Khan Academy's own solutions. What's in it is the
+  // exam's sheet: its typeface, its rules, and five white rows, then five gray.
   panelRoot.innerHTML = `<style>${KaUI.css}
     :host { position: fixed !important; z-index: 1070; display: flex !important; flex-direction: column; width: min(${WIDTH_PX}px, calc(100vw - ${2 * EDGE_PX}px)); height: min(${HEIGHT_PX}px, calc(100vh - ${2 * EDGE_PX}px));
       box-sizing: border-box !important; background: #fff !important; border: 1px solid #dbdcdd !important; border-radius: 12px !important; box-shadow: 0 4px 8px rgba(33, 36, 44, .16) !important; }
@@ -35,21 +54,30 @@
     h2 { margin: 0; font-size: 16px; line-height: 20px; font-weight: 700; }
     header button { width: 24px; height: 24px; padding: 0; color: #717378; }
     header button:focus-visible { outline: 2px solid #1865f2; }
-    p { flex: none; margin: 0; padding: 0 24px 16px; font-size: 16px; line-height: 20px; }
-    .scroll { flex: 1 1 auto; min-height: 0; margin: 0 24px 24px; overflow: auto; overscroll-behavior: contain; border: 1px solid #dbdcdd; }
-    .scroll:focus-visible { outline: 2px solid #1865f2; }
-    table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
-    th, td { height: 32px; padding: 0 5px; text-align: center; background: #fff; border-bottom: 1px solid #dbdcdd; }
-    tbody tr:last-child > * { border-bottom: 0; }
-    th { font-weight: 700; }
-    thead th { position: sticky; top: 0; z-index: 1; background: #f7f8fa; }
-    tr > :first-child { position: sticky; left: 0; border-right: 1px solid #dbdcdd; background: #f7f8fa; }
-    thead th:first-child { z-index: 2; font-style: italic; }
-    tr > .on { background: #aae0d3; }
-    tr > .at { background: #80d0bd; }
+    .scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; border-radius: 0 0 11px 11px; font-family: "Times New Roman", Times, "Liberation Serif", serif; color: #000; }
+    .scroll:focus-visible { outline: 2px solid #1865f2; outline-offset: -2px; }
+    section { min-width: 512px; padding: 24px; }
+    section + section { padding-top: 16px; }
+    .picture { position: sticky; left: 24px; max-width: calc(100vw - ${2 * EDGE_PX + 50}px); display: flex; align-items: flex-end; justify-content: center; gap: 24px; }
+    .picture p { flex: 0 1 156px; margin: 0 0 20px; font-size: 15px; line-height: 18px; }
+    svg:not(.icon) { flex: 0 1 290px; min-width: 0; }
+    text { font-size: 24px; }
+    @media (max-width: 560px) { .picture { flex-direction: column; align-items: flex-start; gap: 0; } .picture p { flex: none; margin-bottom: 12px; } svg:not(.icon) { flex: none; } }
+    .z, thead th:first-child { font-style: italic; }
+    h3 { margin: 16px 0 6px; font-size: 16px; line-height: 20px; }
+    h3 span { margin-left: 16px; }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; border-bottom: 1px solid #000; font-size: 15px; line-height: 20px; font-variant-numeric: lining-nums tabular-nums; }
+    th, td { height: 22px; padding: 0 4px; text-align: center; font-weight: 400; background: #fff; }
+    thead th { position: sticky; top: 0; z-index: 1; height: 32px; border-top: 2px solid #000; border-bottom: 1px solid #000; }
+    tbody tr:first-child > * { height: 30px; padding-top: 8px; }
+    tbody tr:last-child > * { height: 27px; padding-bottom: 5px; }
+    tr > :first-child { position: sticky; left: 0; border-right: 1px solid #000; }
+    thead th:first-child { z-index: 2; width: 46px; }
+    tbody tr:nth-child(10n + 6) > *, tbody tr:nth-child(10n + 7) > *, tbody tr:nth-child(10n + 8) > *, tbody tr:nth-child(10n + 9) > *, tbody tr:nth-child(10n + 10) > * { background: #e4e4e4; }
+    table tr > .on.on { background: #aae0d3; }
+    table tr > .at.at { background: #80d0bd; }
   </style><header>${KaUI.icon("grip")}<h2>Z-table</h2><button type="button" aria-label="Hide Z-table">${KaUI.icon("x")}</button></header>
-    <p>Proportion below each z-score</p>
-    <div class="scroll" tabindex="0" role="group" aria-label="Table"><table><thead><tr><th scope="col">z</th>${HUNDREDTHS.map((h) => `<th scope="col">.0${h}</th>`).join("")}</tr></thead><tbody>${ROWS.map(row).join("")}</tbody></table></div>`;
+    <div class="scroll" tabindex="0" role="group" aria-label="Table">${PAGES.map(page).join("")}</div>`;
   const $ = (sel) => panelRoot.querySelector(sel);
 
   let at = null; // where the window was put: { left, top }
@@ -65,12 +93,11 @@
     button.textContent = text;
     host.setAttribute("data-ka-ztable", text); // content.js: a tap on it goes through the scratchpad
   }
-  let scrolled = null;
+  let scrolled = 0;
   function show() {
     document.body.append(panel);
     move(at?.left ?? innerWidth, at?.top ?? (innerHeight - panel.offsetHeight) / 2);
-    // First at 0.0, with a few of the negative ones above it.
-    $(".scroll").scrollTop = scrolled ?? $("tbody").rows[31].offsetTop - $("thead").offsetHeight;
+    $(".scroll").scrollTop = scrolled;
     label();
     if (button.matches(":focus-visible")) $(".scroll").focus({ preventScroll: true });
   }
@@ -101,12 +128,12 @@
   function mark(e) {
     const cell = e.target.closest("td");
     if (!cell || cell.classList.contains("at")) return;
-    for (const old of $("table").querySelectorAll(".on, .at")) old.classList.remove("on", "at");
+    for (const old of panelRoot.querySelectorAll(".on, .at")) old.classList.remove("on", "at");
     for (const c of cell.parentElement.cells) c.classList.add("on");
-    for (const r of $("table").rows) r.cells[cell.cellIndex].classList.add("on");
+    for (const r of cell.closest("table").rows) r.cells[cell.cellIndex].classList.add("on");
     cell.classList.add("at");
   }
-  for (const t of ["pointerover", "pointerdown"]) $("table").addEventListener(t, mark);
+  for (const t of ["pointerover", "pointerdown"]) $(".scroll").addEventListener(t, mark);
 
   // Its keys scroll the table: they aren't the page's shortcuts.
   panel.addEventListener("keydown", (e) => {
