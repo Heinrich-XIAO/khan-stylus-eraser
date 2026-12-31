@@ -33,6 +33,8 @@ The extension also runs on a phone, in a browser that takes Chrome extensions, s
 
 To install it, download the repository as a ZIP file, extract it, open `chrome://extensions`, turn on Developer mode, tap **Load unpacked** and pick the folder. The question history, the problem feed's progress and its settings stay in each browser, so the phone has its own. The tablet's express keys need a computer.
 
+To have the same inside Khan Academy's own Android app, see [`khan-app/`](khan-app/README.md).
+
 ## Dictation
 
 Hold the microphone button at the bottom of an exercise, left of Skip and Check, or **Space**, say math, and let go. You can also tap the button to start and tap it again to end. If you were in the answer field, it's typed there. Otherwise it's written on the scratchpad as a typeset line, under the last one you dictated or else under the question. The tablet's **third express key** does the same: press it to start, and again to end. Escape drops the take.
