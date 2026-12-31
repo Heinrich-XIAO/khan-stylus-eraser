@@ -40,12 +40,58 @@ run("a press just as the sheet comes up doesn't skip it unseen", {}, async (h) =
     new MutationObserver((_, o) => { if (!sheet.hidden) { o.disconnect(); sheet.querySelector("[data-primary]").click(); } }).observe(sheet, { attributes: true });
   });
   await h.answer("7");
+  await h.page.click('button:text-is("Show summary")');
   await sheet(h, /4 of 4/);
   await sleep(700);
   assert.equal(path(h), EX("a"));
   assert.ok(await h.feed(".sheet").isVisible(), "the sheet is still there");
   await h.tablet("bottom");
   await until(() => path(h) === EX("b"), 3000, "a later press goes on");
+});
+
+// The summary's own footer, which the fixture doesn't have.
+const footer = (h) => h.page.evaluate(() => document.body.insertAdjacentHTML("beforeend", `<div data-testid="content-library-footer" style="position:fixed;left:0;right:0;bottom:0;height:66px"><button>Try again</button></div>`));
+for (const [wrong, says, instead] of [[0, /4 of 4/, true], [1, /3 of 4/, false]]) run(`the sheet waits for the summary, and ${instead ? "takes the place of" : "sits above"} its footer after ${wrong} misses`, {}, async (h) => {
+  await start(h);
+  for (let i = 0; i < 4; i++) {
+    if (i < wrong) { await h.answer("1"); await h.page.click('button:text-is("Try again")'); }
+    await h.answer("7");
+    await h.page.waitForSelector('[data-testid="exercise-next-question"]');
+    await sleep(300);
+    if (i < 3) await h.page.click('button:text-is("Next question")');
+  }
+  await sleep(1000);
+  assert.equal(await h.feed(".sheet").isVisible(), false, "no sheet beside Show summary");
+  await h.page.click('button:text-is("Show summary")');
+  await sheet(h, says);
+  await footer(h);
+  await h.page.evaluate(() => document.querySelector('[data-testid="content-library-footer"] button').focus()); // as Khan Academy does
+  assert.equal(await h.page.evaluate(() => document.activeElement.hasAttribute("data-ka-feed")), true, "Enter is for the sheet");
+  await sleep(500);
+  const box = await h.feed(".sheet").boundingBox();
+  assert.deepEqual([await h.page.locator('[data-testid="content-library-footer"] button').isVisible(), Math.round(box.y + box.height), await h.feed("[data-primary]").getAttribute("class")],
+    instead ? [false, 760, "primary"] : [true, 694, "secondary"]);
+  await h.feed("[data-primary]").click();
+  await until(() => path(h) === EX("b"), 4000, "b");
+  assert.equal(await h.page.locator('[data-testid="content-library-footer"] button').isVisible(), true, "the footer is back for the next set");
+});
+
+run("a set left before its summary still counts, by Stop or by a link", {}, async (h) => {
+  await start(h);
+  for (let i = 0; i < 4; i++) { await h.answer("7"); await h.page.waitForSelector('[data-testid="exercise-next-question"]'); await sleep(300); if (i < 3) await h.page.click('button:text-is("Next question")'); }
+  await h.page.goto(KHAN + COURSE);
+  await sleep(500);
+  await h.feed(".launch").click(); // Continue the feed
+  await until(() => path(h) === EX("b"), 5000, "b, not a again");
+  await h.page.waitForSelector("#answer");
+  await sleep(500);
+  for (let i = 0; i < 4; i++) { await h.answer("7"); await h.page.waitForSelector('[data-testid="exercise-next-question"]'); await sleep(300); if (i < 3) await h.page.click('button:text-is("Next question")'); }
+  await h.feed(".stop").click();
+  assert.match(await h.feed(".sheet").innerText(), /You can now do Skill a and Skill b/);
+  await h.feed('.do button:text-is("Done")').click();
+  await until(async () => !(await h.storage("session")), 3000, "the end");
+  const { a, b } = await h.storage("skills");
+  assert.deepEqual([a, b].map((s) => s.sets.map((x) => [x.right, x.total])), [[[4, 4]], [[4, 4]]]);
 });
 
 run("skipping the last question still ends the set", {}, async (h) => {
@@ -351,8 +397,8 @@ run("the sheet stands on Khan Academy's footer, and its popover clears the sheet
   await start(h);
   await h.page.evaluate(() => document.body.insertAdjacentHTML("beforeend", `<div data-testid="content-library-footer" style="position:fixed;left:200px;right:0;bottom:0;height:66px;background:#fff"><div role="tooltip">Show solution</div></div>
     <div id="popover" style="position:fixed;right:0;top:0;height:100px;transform:translateY(0)"><button data-testid="popover-close-btn">x</button></div>`));
-  await h.doSet();
-  await sheet(h, /4 of 4/);
+  await h.doSet(1);
+  await sheet(h, /3 of 4/);
   // The page puts it in place only after adding it.
   await h.page.evaluate(() => { document.querySelector("#popover").style.transform = `translateY(${innerHeight - 170}px)`; });
   await sleep(500);

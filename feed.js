@@ -191,6 +191,8 @@
   function watchSet() {
     if (kaLifetime.aborted || !onCard() || sheet) { goneAt = 0; return; }
     const cur = state.session.current, shown = readSet();
+    // Over, and off its last question: on the summary, or reloaded into a new set.
+    if (cur.over && (shown ? shown.answered < shown.total : !question())) return finish(cur, Core.kept(cur));
     if (!shown) {
       // From the last question to the summary without its button, as by Skip:
       // the set is over. Between two questions the dots go only for a moment.
@@ -210,9 +212,11 @@
     const set = cur.main ? Core.withBonus(cur.main, shown) : shown;
     if (!cur.set) cur.before = set.answered;
     if (JSON.stringify(set) !== JSON.stringify(cur.set)) { cur.set = set; save("session"); render(); }
-    // Done once the last question is right too, not at its first miss.
+    // Over once the last question is right too, not at its first miss. The
+    // sheet waits for the summary, or it would be a second bar of buttons over
+    // Show summary.
     const next = nextButton();
-    if (set.answered === set.total && next && !/bonus|next question/i.test(label(next))) finish(cur, set);
+    if (!cur.over && set.answered === set.total && next && !/bonus|next question/i.test(label(next))) { cur.over = true; save("session"); }
   }
 
   // Next, Show summary or Skip, pressed before the feed has seen the question it leaves.
@@ -227,14 +231,20 @@
 
   const UNSEEN_MS = 500;
   let finishedAt = 0; // when a set's end last brought up the sheet by itself
+  let perfect = false; // the sheet is about a set without a miss
   function finish(card, set) {
-    onLast = false;
     finishedAt = Date.now();
+    const result = record(card, set);
+    perfect = set.right === set.total;
+    showSheet(result === "bad" ? "bad" : Core.doneToday(state) ? "end" : "good", card, set);
+  }
+  function record(card, set) {
+    onLast = false;
     const result = Core.finishSet(state, card, { ...set, ms: Core.cardMs(state.session) });
     state.session.lastAt = Date.now();
     save("session", "skills");
     log("finished", card.slug, set, result);
-    showSheet(result === "bad" ? "bad" : Core.doneToday(state) ? "end" : "good", card, set);
+    return result;
   }
 
   // ---- Naming mistakes ----
@@ -433,7 +443,9 @@
 
   async function importPractice() {
     const results = await chrome.runtime.sendMessage({ type: "history:results" }).catch(() => null);
-    if (Array.isArray(results)) Core.importHistory(state.skills, results);
+    // Not the set that's over and yet to be taken in: it would count twice.
+    const cur = state.session?.current;
+    if (Array.isArray(results)) Core.importHistory(state.skills, results.filter((r) => !(cur?.over && r.slug === cur.slug)));
   }
 
   // On from a quiz of a course the feed doesn't know yet: get its skills first.
@@ -448,7 +460,11 @@
 
   async function start() {
     closeStale();
-    if (state.session) return state.session.current ? open(state.session.current) : next();
+    if (state.session) {
+      const cur = state.session.current;
+      if (cur?.over) record(cur, Core.kept(cur));
+      return state.session.current ? open(state.session.current) : next();
+    }
     busy = true; render();
     await importPractice();
     // On a course page, that course; else the one practised last.
@@ -531,6 +547,7 @@
   const STRIP_ROW = "display: flex; align-items: center; gap: 16px; max-width: 1200px; height: 100%; margin: 0 auto; padding: 0 20px;";
   const pageStyle = document.createElement("style");
   pageStyle.textContent = `html.${KaUI.STRIP} section.stp-animated-banner { height: 0 !important; min-height: 0 !important; border: 0 !important; overflow: hidden !important; visibility: hidden !important; }
+    html.ka-feed-instead [data-testid="content-library-footer"] { visibility: hidden !important; }
     html.ka-feed-sheet [role="tooltip"] { visibility: hidden !important; }
     @media (max-width: 599px) {
       html.ka-feed-sheet [data-ka-dictate] { display: none !important; }
@@ -809,7 +826,7 @@
       if (!actions.length && !over) actions.push(["Next", () => next()]);
       if (media) actions.push([media.kind === "article" ? "Read article" : "Watch video", () => {
         session.queue = session.queue.filter((c) => c.slug !== card.slug);
-        session.current = { ...card, reason: "return", set: null, watched: true, fromMs: session.activeMs };
+        session.current = { ...card, reason: "return", set: null, over: false, watched: true, fromMs: session.activeMs };
         save("session");
         openMedia(media);
       }]);
@@ -844,11 +861,10 @@
     if (minutes) actions.unshift([`Take a ${minutes} min break`, () => { kaPomodoroPage.takeBreak(); finishedAt = Date.now(); showSheet(kind, card, set); }]);
     $(".say").replaceChildren(...say);
     // The primary button sits at the right end, where Khan Academy's own is.
-    // The footer below has the view's one filled button.
-    const [first, second] = pageFooter() ? ["secondary", "tertiary"] : ["primary", "secondary"];
     const buttons = actions.map(([label, run], i) => {
-      const b = el("button", { type: "button", textContent: label, className: !i ? first : label === stop[0] || i > 1 ? "tertiary" : second });
+      const b = el("button", { type: "button", textContent: label, className: "tertiary" });
       if (!i) b.setAttribute("data-primary", "");
+      else if (i === 1 && label !== stop[0]) b.setAttribute("data-second", "");
       // A second quick press of the tablet button or Enter was meant for the page.
       b.addEventListener("click", (e) => { if (e.detail || Date.now() - finishedAt > UNSEEN_MS) run(); });
       return b;
@@ -864,13 +880,21 @@
   }
 
   // On top of Khan Academy's footer, whose buttons stay in reach, and not over
-  // the list of lessons beside it. At the bottom of a page without a footer.
+  // the list of lessons beside it. After a perfect set there's nothing to try
+  // again: the summary's footer gives its place to the sheet. At the bottom of
+  // a page without a footer.
   const pageFooter = () => find('[data-testid="content-library-footer"]');
   function placeSheet() {
-    const footer = pageFooter()?.getBoundingClientRect();
+    const footer = pageFooter()?.getBoundingClientRect(), instead = !!footer && perfect && !question();
+    html.classList.toggle("ka-feed-instead", instead);
+    // The footer, where it stays, has the view's one filled button.
+    const [first, second] = footer && !instead ? ["secondary", "tertiary"] : ["primary", "secondary"];
+    $("[data-primary]").className = first;
+    if ($("[data-second]")) $("[data-second]").className = second;
+    $(".sheet").style.right = `${instead ? Math.max(0, innerWidth - footer.right) : 0}px`;
     $(".sheet").style.left = `${footer?.left ?? 0}px`;
     $(".sheet").style.borderLeft = footer ? "1px solid #dbdcdd" : ""; // the page's own line, which runs on beside the footer
-    $(".sheet").style.bottom = `${footer ? Math.max(0, innerHeight - footer.top) : 0}px`;
+    $(".sheet").style.bottom = `${footer ? Math.max(0, innerHeight - (instead ? footer.bottom : footer.top)) : 0}px`;
   }
   // Its place once it has slid in.
   const sheetTop = () => innerHeight - parseFloat($(".sheet").style.bottom) - $(".sheet").offsetHeight;
@@ -892,7 +916,8 @@
 
   function closeSheet() {
     sheet = null;
-    html.classList.remove("ka-feed-sheet");
+    perfect = false;
+    html.classList.remove("ka-feed-sheet", "ka-feed-instead");
     $(".sheet").hidden = true;
     html.style.removeProperty("--ka-feed-sheet");
     // Or Enter would press the feed's last button again instead of Check.
@@ -905,8 +930,17 @@
   const answerOffer = () => { state.session.current.watched = true; save("session"); };
   $bar(".know").addEventListener("click", () => { answerOffer(); render(); });
   $bar(".learn").addEventListener("click", () => { answerOffer(); openMedia(state.session.current.media); });
-  $bar(".stop").addEventListener("click", () => showSheet("end"));
+  $bar(".stop").addEventListener("click", () => {
+    const cur = state.session.current;
+    if (cur?.over) record(cur, Core.kept(cur));
+    showSheet("end");
+  });
   $bar(".swap").addEventListener("click", () => { Core.swap(state.session); next(); });
+  // The summary gives its own button the focus as it loads: Enter is for the sheet's.
+  const SETTLE_MS = 1500;
+  document.addEventListener("focusin", (e) => {
+    if (sheet && Date.now() - finishedAt < SETTLE_MS && pageFooter()?.contains(e.target)) $("[data-primary]").focus({ preventScroll: true });
+  }, { signal: kaLifetime });
   // Holding Enter on the last Check must not run on through the sheet.
   host.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.repeat) e.preventDefault(); });
   // Typing in the feed isn't an answer, nor a page shortcut.
@@ -940,5 +974,5 @@
     if (location.hash === "#ka-feed") { history.replaceState(history.state, "", location.pathname + location.search); start(); }
   });
 
-  kaLifetime.addEventListener("abort", () => { popoverMoves.disconnect(); clearInterval(timer); clearTimeout(noteTimer); html.style.removeProperty("--ka-feed-sheet"); host.remove(); barHost.remove(); launchHost.remove(); pageStyle.remove(); html.classList.remove(KaUI.STRIP, "ka-feed-sheet"); });
+  kaLifetime.addEventListener("abort", () => { popoverMoves.disconnect(); clearInterval(timer); clearTimeout(noteTimer); html.style.removeProperty("--ka-feed-sheet"); host.remove(); barHost.remove(); launchHost.remove(); pageStyle.remove(); html.classList.remove(KaUI.STRIP, "ka-feed-sheet", "ka-feed-instead"); });
 })();

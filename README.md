@@ -80,6 +80,8 @@ One set of problems after another, picked for you, that stops by itself when you
 - **Naming mistakes:** when you correct a wrong number, the feed compares the two and says what happened if it's clear: wrong sign, decimal point off, upside down, digits swapped, off by one, a factor of 2, or rounding.
 - **At the end:** it lists what you can now do and what's still open.
 
+The feed says how a set went and what's next on Khan Academy's summary, after **Show summary**. After a perfect set, its bar takes the place of the summary's own; after a miss it sits above it, so **Try again** stays in reach.
+
 Between two sets, the bottom express key and Enter press the feed's main button. The next skill opens without a page load; going back to a skill you've already opened loads the page.
 
 The **Problem feed** page (linked from the question history) has the courses, the daily targets, and your last sessions. **Practice habits** there says whether it's working: how often you keep going after a bad set and after a good one, how many bad ones you put right later, and how much you remember a week on. All of it stays in the browser, except the cells you choose to write to your sheet.

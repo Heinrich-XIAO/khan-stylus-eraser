@@ -179,7 +179,9 @@ const KaFeedCore = (() => {
 
   // A quiz the learner started goes on the session as its current card. The one
   // it takes the place of comes after it.
-  function startQuiz({ skills, session }, { path, title }, now) {
+  function startQuiz(state, { path, title }, now) {
+    settle(state, now);
+    const { skills, session } = state;
     const [, course, slug] = path.match(/^(\/[^/]+\/[^/]+)\/(?:.*\/)?quiz\/([^/]+)/);
     const cur = session.current;
     if (cur && !isQuiz(cur)) {
@@ -215,7 +217,7 @@ const KaFeedCore = (() => {
     } else {
       const seen = new Set([...session.cards.map((c) => c.slug), ...session.skipped]);
       const easier = easierThan(card.slug, card.course, courses, skills, seen);
-      const { set, main, before, fromMs, ...again } = { ...card, reason: "return" };
+      const { set, main, before, fromMs, over, ...again } = { ...card, reason: "return" };
       if (isAside(card)) for (const c of [easier, again]) if (c) c.aside = true;
       // Missed twice in one sitting: a third go rarely helps, so it waits.
       session.queue = [...(easier ? [easier] : []), ...(fails < 2 ? [again] : [])];
@@ -256,8 +258,15 @@ const KaFeedCore = (() => {
     addSet(skills, cur, { at, right: set.right, total: set.total, ...(set.answered < set.total && { partial: set.answered }) });
   }
 
+  // Take in a set that's over but was left before its summary.
+  function settle(state, at) {
+    const { session } = state, cur = session.current;
+    if (cur?.over) finishSet(state, cur, { ...kept(cur), at, ms: cardMs(session) });
+  }
+
   // Close the session into the log.
   function endSession(state, now) {
+    settle(state, now);
     const { session, skills, log } = state;
     const cur = session.current, set = cur?.set && kept(cur);
     const left = started(cur) ? { slug: cur.slug, title: cur.title, ...set } : null;

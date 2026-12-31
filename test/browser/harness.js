@@ -113,6 +113,8 @@ async function launch({ cfg = {}, storage = {}, at = "https://www.khanacademy.or
         await page.waitForSelector('[data-testid="exercise-next-question"]');
         if (i < total - 1) { await sleep(220); await page.click('button:text-is("Next question")'); }
       }
+      const summary = page.locator('button:text-is("Show summary")'); // not before a bonus question
+      if (await summary.isVisible()) { await sleep(220); await summary.click(); }
     },
     // What git pull does: the extension's files change, and the watcher reloads it.
     async hotReload() {
