@@ -31,12 +31,12 @@ const COURSE = "/math/c";
 const skill = (slug, unit = "u1", level = 0) => ({ slug, unit, level, levelAt: 0, title: `Skill ${slug}`, path: `${COURSE}/${unit}/l/e/${slug}` });
 const course = (skills) => ({ [COURSE]: { id: COURSE, path: COURSE, title: "Course", on: true, seenAt: 1, skills } });
 
-async function launch({ cfg = {}, storage = {}, at = "https://www.khanacademy.org/", html, scrollbars = false, realWindow = false, mic } = {}) {
+async function launch({ cfg = {}, storage = {}, at = "https://www.khanacademy.org/", html, scrollbars = false, realWindow = false, mic, phone = false } = {}) {
   const tmp = fs.mkdtempSync(path.join(process.env.KA_TMP || os.tmpdir(), "ka-review-"));
   const ext = path.join(tmp, "ext");
   for (const f of FILES) fs.cpSync(path.join(ROOT, f), path.join(ext, f), { recursive: true });
   const context = await playwright().chromium.launchPersistentContext(path.join(tmp, "profile"), {
-    executablePath: chrome(), headless: true, viewport: realWindow ? null : { width: 1100, height: 760 }, ignoreDefaultArgs: ["--disable-extensions", ...(scrollbars ? ["--hide-scrollbars"] : [])],
+    executablePath: chrome(), headless: true, viewport: realWindow ? null : phone ? { width: 360, height: 740 } : { width: 1100, height: 760 }, ...(phone ? { hasTouch: true, isMobile: true } : {}), ignoreDefaultArgs: ["--disable-extensions", ...(scrollbars ? ["--hide-scrollbars"] : [])],
     args: ["--headless=new", `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--host-resolver-rules=MAP * ~NOTFOUND", "--no-first-run",
       "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", // a microphone that beeps, or plays the WAV file `mic` once
       ...(mic ? [`--use-file-for-fake-audio-capture=${mic}%noloop`] : []),

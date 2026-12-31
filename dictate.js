@@ -33,6 +33,10 @@
   root.innerHTML = `<style>${KaUI.css}
     :host { display: inline-block; position: relative; z-index: 1070; flex: none; width: 40px; height: 40px; user-select: none; }
     :host([floating]) { position: fixed; right: 16px; bottom: 82px; }
+    :host([phone]) { width: 50px; height: 50px; bottom: calc(90px + var(--keypad, 0px)); }
+    :host([phone]) .icon-button { width: 50px; height: 50px; border: 1px solid #dbdcdd; box-shadow: 0 4px 8px rgba(33, 36, 44, .16); }
+    :host([phone]) .icon-button:not(:active, .on) { background: #fff; }
+    :host([phone]) .icon-button:is(:active, .on) { border-color: #1865f2; box-shadow: inset 0 0 0 1px #1865f2, 0 4px 8px rgba(33, 36, 44, .16); }
     [part] { touch-action: none; }
     .tip { display: flex; align-items: center; gap: 8px; max-width: min(480px, calc(100vw - 32px)); transform: translateX(calc(-50% + var(--shift, 0px))); cursor: default; }
     .tip::after { left: calc(50% - var(--shift, 0px)); }
@@ -50,10 +54,20 @@
   const talk = root.querySelector("div");
   const retryButton = root.querySelector("button");
   let hideTimer = 0, retry = null, mode = "idle";
+  // A phone's footer has no room for it: there it's above, in the thumb's reach.
+  const phone = matchMedia("(max-width: 599px)");
+  phone.addEventListener("change", () => look(), { signal: kaLifetime });
+  function keypadHeight() {
+    let el = [...document.querySelectorAll('[data-testid="NUM_0"]')].find(visible);
+    while (el && getComputedStyle(el).position !== "absolute") el = el.parentElement;
+    return el?.offsetHeight ?? 0;
+  }
   // In the footer beside Skip and Check; over the page while it has no such row.
   function place() {
-    const slot = KaUI.footerSlot();
-    if (host.isConnected && (slot ? slot.parentElement === host.parentElement : !host.hasAttribute("floating") && host.getClientRects().length)) return;
+    host.toggleAttribute("phone", phone.matches);
+    if (phone.matches) host.style.setProperty("--keypad", `${keypadHeight()}px`);
+    const slot = phone.matches ? null : KaUI.footerSlot();
+    if (host.isConnected && (slot ? slot.parentElement === host.parentElement : !phone.matches && !host.hasAttribute("floating") && host.getClientRects().length)) return;
     host.toggleAttribute("floating", !slot);
     if (slot) slot.before(host); else if (host.parentElement !== document.documentElement) document.documentElement.append(host);
   }
@@ -224,11 +238,13 @@
   }
 
   // ---- the answer field ----
-  const FIELD = '.mq-editable-field, input:not([type="radio"], [type="checkbox"])';
+  const PHONE_FIELD = ".keypad-input"; // with Khan Academy's own keypad; the focus is on it, not inside
+  const FIELD = `${PHONE_FIELD}, .mq-editable-field, input:not([type="radio"], [type="checkbox"])`;
   const fieldOf = (el) => (el?.closest?.(".perseus-renderer") ? el.closest(FIELD) : null);
   // The pen draws without taking the focus from the field: the last press counts too.
   let pressedPad = false;
   window.addEventListener("pointerdown", (e) => { if (e.isTrusted && !e.composedPath().includes(host)) pressedPad = !!pad()?.contains(e.target); }, { capture: true, signal: kaLifetime });
+  window.addEventListener("focusin", (e) => { if (e.target.matches?.(PHONE_FIELD)) pressedPad = false; }, { capture: true, signal: kaLifetime }); // tapped through the scratchpad (content.js)
   const destination = () => (pressedPad && visible(pad()) ? null : fieldOf(document.activeElement));
 
   function fill(field, add) {
@@ -241,10 +257,15 @@
       document.execCommand("insertText", false, text);
       return;
     }
+    const latex = add[0].replace(/\\[,;:!]/g, " ");
+    if (field.matches(PHONE_FIELD)) {
+      if (field.dispatchEvent(new CustomEvent("ka-stylus-eraser:write", { bubbles: true, cancelable: true, detail: latex }))) throw nothing("This answer box can’t hold that. Nothing changed.");
+      return;
+    }
     // A math field reads pasted LaTeX, a moment after the paste event.
     const textarea = field.querySelector("textarea");
     textarea.focus();
-    textarea.value = add[0].replace(/\\[,;:!]/g, " ");
+    textarea.value = latex;
     textarea.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true }));
   }
 
@@ -353,6 +374,7 @@
   // ---- the button: hold it, or tap it to start and again to end ----
   let held = null; // { id, at } while it's pressed
   talk.addEventListener("mousedown", (e) => e.preventDefault()); // the answer field keeps the focus
+  talk.addEventListener("contextmenu", (e) => e.preventDefault()); // a phone's, for holding
   talk.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || e.target === retryButton || held || space) return;
     if (take) return void stop();

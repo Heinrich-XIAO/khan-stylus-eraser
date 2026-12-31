@@ -46,6 +46,66 @@ function kaSample(sample, Type, type, changes) {
   }, { capture: true, signal: kaLifetime });
 })();
 
+// Two fingers on the open scratchpad: a tap is Undo, and a drag scrolls a
+// question taller than the screen. The first finger has begun a stroke by the
+// time the second lands: it's ended and taken back.
+(() => {
+  const TOGETHER_MS = 150, MOVE_PX = 10, TAP_MS = 400;
+  const PAD = '[data-testid="drawing-area"]';
+  const OWN = 'button, [role="button"], [role="radio"], input, foreignObject, [data-ka-lasso]';
+  let first = null; // { down, marks } the finger drawing, until it has drawn a line
+  let pair = null;  // { down, ids, y, moved, scroller } two fingers, until both are up
+  const onPad = (e) => e.target instanceof Element && !!e.target.closest(PAD) && !e.target.closest(OWN);
+  const marks = () => [...(document.querySelector("#drawing-area-shapes-group")?.children ?? [])];
+  const far = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) > MOVE_PX;
+
+  function scrollerOf(el) {
+    while (el && !(el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
+    return el;
+  }
+
+  function takeBack({ down, marks: before }) {
+    // The first for our own handlers, which drop what they hold; Khan Academy ends the stroke at the second.
+    down.target.dispatchEvent(kaSample(down, PointerEvent, "pointercancel"));
+    const up = new PointerEvent("pointerup", { bubbles: true, cancelable: true, composed: true, isPrimary: true, pointerId: down.pointerId, pointerType: "touch", clientX: down.clientX, clientY: down.clientY });
+    document.querySelector("#drawing-area-shapes-group")?.ownerSVGElement.dispatchEvent(up);
+    const now = marks();
+    if ((now.length !== before.length || now.some((el, i) => el !== before[i])) && kaPad.canUndo()) kaPad.undo();
+  }
+
+  function onPointer(e) {
+    if (e.pointerType !== "touch" || !(e.isTrusted || kaSamples.has(e))) return;
+    if (pair) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (e.type === "pointerdown") pair.ids.add(e.pointerId);
+      else if (e.type === "pointermove") {
+        if (e.pointerId !== pair.down.pointerId) return;
+        if (far(e, pair.down)) pair.moved = true;
+        if (pair.moved && pair.scroller) pair.scroller.scrollTop -= e.clientY - pair.y;
+        pair.y = e.clientY;
+      } else {
+        pair.ids.delete(e.pointerId);
+        if (pair.ids.size) return;
+        const { moved, down } = pair;
+        pair = null;
+        if (e.type === "pointerup" && !moved && e.timeStamp - down.timeStamp < TAP_MS && kaPad.canUndo()) kaPad.undo();
+      }
+      return;
+    }
+    if (e.type === "pointerdown" && e.isPrimary) first = onPad(e) ? { down: e, marks: marks() } : null;
+    else if (!first) return;
+    else if (e.type === "pointerdown") {
+      if (e.timeStamp - first.down.timeStamp > TOGETHER_MS || !onPad(e)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      const { down } = first;
+      takeBack(first);
+      first = null;
+      pair = { down: e, ids: new Set([down.pointerId, e.pointerId]), y: e.clientY, moved: false, scroller: scrollerOf(document.querySelector(PAD)) };
+    } else if (e.pointerId === first.down.pointerId && (e.type !== "pointermove" || far(e, first.down))) first = null;
+  }
+  for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(t, onPointer, { capture: true, passive: false, signal: kaLifetime });
+})();
+
 // The open scratchpad lies over the exercise's "Show Calculator", "Hide
 // Calculator", "Show table" and the like: a tap on one goes through to it, and a
 // line across it is still a line. The scratchpad's grid leaves them out, so that
@@ -75,7 +135,8 @@ function kaSample(sample, Type, type, changes) {
     if (!pad) return null;
     const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !pad.contains(el));
     const button = under?.closest(BUTTON);
-    return button && isTool(button) ? button : null;
+    // A phone's answer field: a tap on it opens Khan Academy's keypad.
+    return button && isTool(button) ? button : under?.closest(".keypad-input") ?? null;
   }
 
   const byId = (id) => [...document.querySelectorAll(`[data-testid="${id}"]`)].find((el) => el.getClientRects().length);
@@ -863,6 +924,9 @@ const kaPad = (() => {
   // Cancelling the real pointerdown also cancels the compatibility mouse
   // events, so send those too for listeners that only handle mouse input.
   function replay(e) {
+    // A cancelled one has no position: the stroke ends where it got to.
+    if (e.type === "pointercancel") e = clone(stroke.last, PointerEvent, "pointerup");
+    stroke.last = e;
     if (e.type === "pointerdown") stroke.target = document.elementFromPoint(e.clientX, e.clientY) || document.body;
     stroke.target.dispatchEvent(clone(e, PointerEvent, e.type));
     const mouse = { pointerdown: "mousedown", pointermove: "mousemove", pointerup: "mouseup" }[e.type];
@@ -876,10 +940,20 @@ const kaPad = (() => {
     await new Promise(requestAnimationFrame);
   }
 
+  // Or the browser takes the finger for scrolling and cancels the stroke. On
+  // the element itself: it may leave the page as the scratchpad opens, and the
+  // finger's events still go to it.
+  function keepTouch(el) {
+    const keep = (e) => { if (e.cancelable) e.preventDefault(); };
+    for (const t of ["touchstart", "touchmove"]) el.addEventListener(t, keep, { passive: false });
+    for (const t of ["touchend", "touchcancel"]) el.addEventListener(t, () => { for (const t of ["touchstart", "touchmove"]) el.removeEventListener(t, keep); }, { once: true });
+  }
+
   // Open the scratchpad and replay onto it the stroke these events began.
   function openWith(toggle, events) {
     const s = stroke = { pointerId: events[0].pointerId, target: null, ready: false, queue: events, ended: false };
     log("opening scratchpad", toggle);
+    if (events[0].pointerType === "touch") keepTouch(events[0].target);
     toggle.click();
     waitForScratchpad().then(() => {
       s.ready = true;

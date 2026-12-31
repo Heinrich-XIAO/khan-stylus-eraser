@@ -7,6 +7,7 @@
   if (window !== window.top) return;
   const ASK = "ka-stylus-eraser:pad", ANSWER = "ka-stylus-eraser:pad-answer", RELOADED = "ka-stylus-eraser:reloaded";
   const SOLUTION = "ka-stylus-eraser:solution", SOLUTION_ANSWER = "ka-stylus-eraser:solution-answer", MAX_UP_SOLUTION = 35;
+  const WRITE = "ka-stylus-eraser:write";
   const TOOLS = ["pen", "text", "eraser"], MAX_UP = 15;
 
   const isControls = (v) => TOOLS.includes(v?.activeTool) && typeof v.setTool === "function" && typeof v.undo === "function";
@@ -86,7 +87,23 @@
     document.dispatchEvent(new CustomEvent(SOLUTION_ANSWER, { detail: JSON.stringify(steps) }));
   }
 
+  // LaTeX at the cursor of a phone's answer field, which has no text box to
+  // paste into. Taken (preventDefault) once it's in Khan Academy's state too.
+  function onWrite(e) {
+    try {
+      let fiber = e.target[Object.keys(e.target).find((k) => k.startsWith("__reactFiber$"))];
+      for (let up = 0; fiber && up < MAX_UP; up++, fiber = fiber.return) {
+        const { mathField, props } = fiber.stateNode ?? {};
+        if (typeof mathField?.getContent !== "function" || typeof props?.onChange !== "function") continue;
+        mathField.mathField.write(e.detail);
+        props.onChange(mathField.getContent(), () => {});
+        return e.preventDefault();
+      }
+    } catch { /* Khan Academy has changed: dictate.js says it wasn't written */ }
+  }
+
+  document.addEventListener(WRITE, onWrite);
   document.addEventListener(ASK, onAsk);
   document.addEventListener(SOLUTION, onSolution);
-  document.addEventListener(RELOADED, () => { document.removeEventListener(ASK, onAsk); document.removeEventListener(SOLUTION, onSolution); }, { once: true });
+  document.addEventListener(RELOADED, () => { document.removeEventListener(WRITE, onWrite); document.removeEventListener(ASK, onAsk); document.removeEventListener(SOLUTION, onSolution); }, { once: true });
 })();

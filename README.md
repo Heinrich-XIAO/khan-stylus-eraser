@@ -22,6 +22,17 @@ To answer a multiple-choice question without closing the scratchpad, hold the pe
 
 The tablet's **bottom express key** presses the exercise's confirm button (Check, Next question, Try again, ...), and so does **Enter** on the keyboard. The **top express key** opens or closes the scratchpad, and the **second express key** turns focus mode on or off. macOS ignores the tablet's four express keys, so a small native helper (`native/tablet_buttons.swift`) reads them over HID and passes each press to the extension through native messaging. The keys do nothing while another app is in front.
 
+## On an Android phone
+
+The extension also runs on a phone, in a browser that takes Chrome extensions, such as [Titanium](https://github.com/jqssun/android-titanium-browser). There you use a finger and your voice instead of the stylus:
+
+- **Draw** on the question with one finger: the scratchpad opens, and the line lands on it.
+- **Undo** with a two-finger tap. **Scroll** a long question with two fingers while the scratchpad is open.
+- **Answer** by tapping the answer field, with the scratchpad open or closed, and then using Khan Academy's keypad or your voice.
+- **Talk** with the microphone button, which on a phone is above the footer, or above the keypad while that's open. Speech goes into the answer field if you tapped it last, and otherwise on the scratchpad.
+
+To install it, download the repository as a ZIP file, extract it, open `chrome://extensions`, turn on Developer mode, tap **Load unpacked** and pick the folder. The question history, the problem feed's progress and its settings stay in each browser, so the phone has its own. The tablet's express keys need a computer.
+
 ## Dictation
 
 Hold the microphone button at the bottom of an exercise, left of Skip and Check, or **Space**, say math, and let go. You can also tap the button to start and tap it again to end. If you were in the answer field, it's typed there. Otherwise it's written on the scratchpad as a typeset line, under the last one you dictated or else under the question. The tablet's **third express key** does the same: press it to start, and again to end. Escape drops the take.
