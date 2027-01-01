@@ -4,11 +4,12 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -16,12 +17,13 @@ import android.graphics.drawable.InsetDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.text.InputType;
 import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.webkit.JavascriptInterface;
+import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
-import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebBackForwardList;
 import android.webkit.WebChromeClient;
@@ -30,6 +32,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -38,30 +41,31 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.HashMap;
+import java.util.Map;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * The extension's own pages, and Khan Academy's website, signed in as the app is, for what the app has no screen for.
- * The problem feed starts here, with the list of courses or a wheel, and goes on to the app's own exercise screen.
+ * What the extension has to show in the app: the question history, the feed's settings and courses, and syncing. Its pages
+ * are never seen. They say what to show (screens.js, courses.js), and Screen or Question draws it. The problem feed starts
+ * here too, and goes on to the app's own exercise screen.
  */
 public final class SiteActivity extends Activity {
-    /** The extension's pages, on Khan Academy's address so that they share its storage. They come from this app, not from there. */
-    private static final String PAGES = "/ka-stylus/";
-    static final String HISTORY = "https://www.khanacademy.org" + PAGES + "viewer.html";
-    private static final String COURSES = "https://www.khanacademy.org" + PAGES + "courses.html";
-    static final String FEED = COURSES + "?open"; // never seen: see courses.js
-    private static final String SETTINGS = "https://www.khanacademy.org" + PAGES + "feed.html";
-    static final String SYNC = "https://www.khanacademy.org" + PAGES + "sync.html";
-    private static final int COVER_MS = 20000;
+    /** The pages, on Khan Academy's address so that they share its storage. They come from this app, not from there. */
+    private static final String PAGES = "/ka-stylus/", HERE = "https://www.khanacademy.org" + PAGES;
+    static final String HISTORY = HERE + "screens.html?at=history", SYNC = HERE + "screens.html?at=sync";
+    private static final String COURSES = HERE + "courses.html";
+    static final String FEED = COURSES + "?open";
     private WebView web;
-    private TextView title, other; // the bar: what's open, and the way to the other of the extension's two pages
-    private View cover; // over the page while it's on its way to a problem
+    private TextView title, other; // the bar: what's open, and the way to another screen
+    private View cover; // a wheel over everything, until there's something to show
     private FrameLayout below;
-    private Courses courses; // over all of them, to choose from
-    private PermissionRequest asking;
-    private boolean picking; // site.js is reading a course's skills
-    private boolean inFeed; // the website, since the feed was started on it
+    private View screen; // a Screen or a Question, over the web view
+    private String key = ""; // which one it is
+    private final Map<String, Integer> scrolled = new HashMap<>(); // where each was left
+    private Camera camera; // waits to be allowed
+    private boolean picking; // site.js is reading a course's skills, off Khan Academy's website
 
     static Intent at(Context from, String url) { return new Intent(from, SiteActivity.class).setData(Uri.parse(url)); }
 
@@ -90,7 +94,6 @@ public final class SiteActivity extends Activity {
         cover.setClickable(true);
         ((FrameLayout) cover).addView(new Ui.Wheel(this), new FrameLayout.LayoutParams(Ui.dp(this, 96), Ui.dp(this, 96), Gravity.CENTER));
         below.addView(cover, new FrameLayout.LayoutParams(-1, -1));
-        cover();
         page.addView(below, new LinearLayout.LayoutParams(-1, 0, 1));
         page.setOnApplyWindowInsetsListener((v, in) -> {
             bar.setPadding(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(), in.getSystemWindowInsetRight(), 0);
@@ -102,21 +105,11 @@ public final class SiteActivity extends Activity {
 
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
-        web.getSettings().setMediaPlaybackRequiresUserGesture(false); // the camera's picture, on SYNC
         web.addJavascriptInterface(new Bridge(web), "KaNative");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                String host = String.valueOf(request.getUrl().getHost()), at = request.getUrl().toString();
-                // The extension's pages link to the website for what the app has itself.
-                if (isOwn(Uri.parse(String.valueOf(view.getUrl()))) && KaPatch.isKhan(at)) {
-                    if (at.endsWith("#ka-feed")) { view.loadUrl(FEED); return true; }
-                    if (at.endsWith("/profile/me/courses")) { view.loadUrl(COURSES + "?add"); return true; }
-                    if (isProblem(at)) { exercise(request.getUrl().getPath()); return true; }
-                }
-                if (host.equals("khanacademy.org") || host.endsWith(".khanacademy.org") || !request.isForMainFrame()) return false;
-                try { startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl())); } catch (ActivityNotFoundException e) { /* nothing opens it */ }
-                return true;
+                return request.isForMainFrame() && !KaPatch.isKhan(request.getUrl().toString()); // nothing here leads elsewhere
             }
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) { finish(); return true; } // or Android ends the whole app
@@ -124,15 +117,13 @@ public final class SiteActivity extends Activity {
             public void onPageStarted(WebView view, String url, Bitmap icon) {
                 picking = url.endsWith("#ka-course") || (picking && isCourse(url)); // it can load again without the hash
                 web.getSettings().setLoadsImagesAutomatically(!picking); // no one sees them
-                if (courses != null) { below.removeView(courses); courses = null; }
-                if (picking || url.startsWith(COURSES)) cover();
+                show(null);
+                cover.setVisibility(View.VISIBLE);
             }
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (picking && request.isForMainFrame()) view.loadUrl(COURSES + "?slow=" + Uri.encode(request.getUrl().getPath()));
             }
-            @Override
-            public void doUpdateVisitedHistory(WebView view, String url, boolean again) { name(url); }
             @Override
             public void onPageFinished(WebView view, String url) { if (isOwn(Uri.parse(url))) Dark.pictures(view); else KaPatch.finished(view, url, "ka/site.js"); }
             @Override
@@ -142,14 +133,13 @@ public final class SiteActivity extends Activity {
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override
-            public void onPermissionRequest(PermissionRequest request) { runOnUiThread(() -> allow(request)); }
+            public boolean onJsConfirm(WebView view, String url, String message, JsResult result) { return ask(message, null, result, true); }
             @Override
-            public boolean onJsConfirm(WebView view, String url, String message, JsResult result) { return ask(message, result, true); }
+            public boolean onJsAlert(WebView view, String url, String message, JsResult result) { return ask(message, null, result, false); }
             @Override
-            public boolean onJsAlert(WebView view, String url, String message, JsResult result) { return ask(message, result, false); }
+            public boolean onJsPrompt(WebView view, String url, String message, String was, JsPromptResult result) { return ask(message, was, result, true); }
         });
         if (state == null || web.restoreState(state) == null) web.loadUrl(getIntent().getDataString());
-        web.requestFocus(); // the time on a question counts while the page has the focus
     }
 
     private static boolean isOwn(Uri url) { return KaPatch.isKhan(url.toString()) && url.getPath().startsWith(PAGES); }
@@ -165,58 +155,120 @@ public final class SiteActivity extends Activity {
                 String page = KaPatch.read(in), scripts = KaPatch.read(getAssets().open("ka/pages.js"));
                 in = new ByteArrayInputStream(page.replace("<head>", "<head><script>" + KaPatch.script(scripts) + "</script>").getBytes("UTF-8"));
             }
-            return new WebResourceResponse(html ? "text/html" : kind.equals("js") ? "text/javascript" : kind.equals("woff2") ? "font/woff2" : "image/png", "UTF-8", in);
+            return new WebResourceResponse(html ? "text/html" : kind.equals("js") ? "text/javascript" : kind.equals("css") ? "text/css" : kind.equals("woff2") ? "font/woff2" : "image/png", "UTF-8", in);
         } catch (IOException e) {
             return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
         }
     }
 
-    private boolean ask(String message, JsResult result, boolean canCancel) {
+    /** One of the page's dialogs. was: what's in the field to type in, if it has one. */
+    private boolean ask(String message, String was, JsResult result, boolean canCancel) {
+        EditText field = was == null ? null : new EditText(this);
         AlertDialog.Builder box = new AlertDialog.Builder(this, Dark.isOn() ? android.R.style.Theme_Material_Dialog_Alert : 0).setMessage(message)
-            .setPositiveButton(android.R.string.ok, (d, which) -> result.confirm()).setOnCancelListener((d) -> result.cancel());
+            .setPositiveButton(android.R.string.ok, (d, which) -> { if (field == null) result.confirm(); else ((JsPromptResult) result).confirm(field.getText().toString()); })
+            .setOnCancelListener((d) -> result.cancel());
         if (canCancel) box.setNegativeButton(android.R.string.cancel, (d, which) -> result.cancel());
-        AlertDialog shown = box.show();
-        if (Dark.isOn()) {
-            shown.getWindow().setBackgroundDrawable(new InsetDrawable(Ui.paper(this), Ui.dp(this, 16)));
-            for (int button : new int[] {AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE}) shown.getButton(button).setTextColor(Dark.BLUE);
+        if (field != null) {
+            field.setText(was);
+            field.setSingleLine();
+            field.setSelectAllOnFocus(true);
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+            field.setContentDescription(message);
+            field.setBackgroundTintList(ColorStateList.valueOf(Screen.blue()));
+            FrameLayout around = new FrameLayout(this);
+            around.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
+            around.addView(field);
+            box.setView(around);
         }
+        AlertDialog shown = box.show();
+        if (Dark.isOn()) shown.getWindow().setBackgroundDrawable(new InsetDrawable(Ui.paper(this), Ui.dp(this, 16)));
+        for (int button : new int[] {AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE}) shown.getButton(button).setTextColor(Screen.blue());
         return true;
     }
 
-    private final Runnable uncover = this::uncover;
-    private void cover() {
-        cover.setVisibility(View.VISIBLE);
-        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        cover.removeCallbacks(uncover);
-        cover.postDelayed(uncover, COVER_MS); // whatever happened
-    }
     /** On the app's own screen for it; without a path, its home page. */
     static void exercise(Context from, String path) {
         Uri to = Uri.parse(path.isEmpty() ? "khanacademy://home" : "https://www.khanacademy.org" + path);
         from.startActivity(new Intent(Intent.ACTION_VIEW, to).setClassName(from, FeedRow.MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
-    private void exercise(String path) { exercise(this, path); close(); }
 
-    private void choose(JSONObject list) throws JSONException {
-        if (courses != null) below.removeView(courses);
-        courses = new Courses(this, list) {
-            @Override void picked(String path, String name) { leave("kaPicked(" + JSONObject.quote(path) + "," + JSONObject.quote(name) + ")"); }
-            @Override void pressed(String button) { leave("kaPressed(" + JSONObject.quote(button) + ")"); }
-        };
-        below.addView(courses, new FrameLayout.LayoutParams(-1, -1));
-    }
-    private void leave(String script) {
-        below.removeView(courses);
-        courses = null;
-        cover();
-        web.evaluateJavascript(script, null);
-    }
+    private void act(int id, String value) { web.evaluateJavascript("kaDo(" + id + "," + (value.isEmpty() ? "undefined" : value) + ")", null); }
 
-    private void uncover() {
-        String url = String.valueOf(web.getUrl());
-        if (picking || url.startsWith(COURSES)) return; // never seen: each ends by itself
+    /** What the page says to show; null while it's another page's turn. */
+    private void show(JSONObject said) {
+        View next = null;
+        String now = said == null ? "" : said.optString("key");
+        if (screen instanceof Screen) scrolled.put(key, screen.getScrollY());
+        try {
+            if (said != null) next = said.has("question") ? question(said.getJSONObject("question")) : list(said);
+        } catch (JSONException e) { android.util.Log.w("KaPatch", "screen", e); return; }
+        View was = screen;
+        screen = next;
+        if (was instanceof Question) ((Question) was).release(web);
+        if (web.getParent() == null) below.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
+        if (next != null) below.addView(next, below.indexOfChild(cover), new FrameLayout.LayoutParams(-1, -1));
+        if (was != null) below.removeView(was);
+        key = now;
+        setRequestedOrientation(camera == null ? ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        web.setImportantForAccessibility(next instanceof Question ? View.IMPORTANT_FOR_ACCESSIBILITY_YES : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if (said == null) { other.setVisibility(View.GONE); return; }
         cover.setVisibility(View.GONE);
-        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        title.setText(said.optString("title"));
+        JSONObject to = said.optJSONObject("other");
+        other.setVisibility(to == null ? View.GONE : View.VISIBLE);
+        if (to != null) {
+            other.setText(to.optString("text"));
+            other.setOnClickListener((v) -> act(to.optInt("do"), ""));
+        }
+        Integer at = scrolled.get(now);
+        if (at != null && next instanceof Screen) { View list = next; list.post(() -> list.scrollTo(0, at)); }
+    }
+
+    private View list(JSONObject said) throws JSONException {
+        camera = null;
+        return new Screen(this, said) {
+            @Override void act(int id, String value) { SiteActivity.this.act(id, value); }
+            @Override View camera() { return camera = scan(); }
+        };
+    }
+
+    private View question(JSONObject said) throws JSONException {
+        camera = null;
+        if (screen instanceof Question) ((Question) screen).release(web); // from one question to another
+        if (web.getParent() == null) below.addView(web, 0);
+        return new Question(this, said, web) {
+            private boolean busy;
+            private double wanted = Double.NaN;
+            @Override void act(int id) { SiteActivity.this.act(id, ""); }
+            /** One at a time: while the page draws one moment, only the latest of the next ones is kept. */
+            @Override
+            void seek(double time) {
+                wanted = time;
+                if (busy) return;
+                busy = true;
+                wanted = Double.NaN;
+                web.evaluateJavascript("kaSeek(" + (time < 0 ? "null" : String.valueOf(time)) + ")", (done) -> {
+                    busy = false;
+                    if (!Double.isNaN(wanted) && isAttachedToWindow()) seek(wanted);
+                });
+            }
+        };
+    }
+
+    private boolean mayScan() { return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED; }
+    private Camera scan() {
+        Camera made = new Camera(this) {
+            @Override void seen(String gray, int size) { web.evaluateJavascript("kaFrame('" + gray + "'," + size + ")", (done) -> look()); }
+            @Override void failed() { web.evaluateJavascript("kaNoCamera(false)", null); }
+        };
+        if (mayScan()) made.post(made::start); else requestPermissions(new String[] {Manifest.permission.CAMERA}, 1);
+        return made;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        if (results.length == 0 || camera == null) return;
+        if (results[0] == PackageManager.PERMISSION_GRANTED) camera.start(); else web.evaluateJavascript("kaNoCamera(true)", null);
     }
 
     private final class Bridge extends KaPatch.Bridge {
@@ -225,18 +277,17 @@ public final class SiteActivity extends Activity {
         private Uri saved;
         private boolean failed; // leaves out the parts still to come
 
-        /** The page is there to be seen. */
+        /** See screens.js. */
         @JavascriptInterface
-        public void ready(String token) { if (ours(token)) runOnUiThread(SiteActivity.this::uncover); }
-
-        /** courses.js has no problem to go on with. */
-        @JavascriptInterface
-        public void courses(String token, String list) {
-            if (ours(token)) runOnUiThread(() -> { try { choose(new JSONObject(list)); } catch (JSONException e) { android.util.Log.w("KaPatch", "courses", e); } });
+        public void screen(String token, String said) {
+            if (ours(token)) runOnUiThread(() -> { try { show(new JSONObject(said)); } catch (JSONException e) { android.util.Log.w("KaPatch", "screen", e); } });
         }
+        /** The next screen takes a moment. */
+        @JavascriptInterface
+        public void wait(String token) { if (ours(token)) runOnUiThread(() -> cover.setVisibility(View.VISIBLE)); }
         @Override
         @JavascriptInterface
-        public void exercise(String token, String path) { if (ours(token)) runOnUiThread(() -> SiteActivity.this.exercise(path)); }
+        public void exercise(String token, String path) { if (ours(token)) runOnUiThread(() -> { SiteActivity.exercise(SiteActivity.this, path); close(); }); }
 
         /** A file for Downloads, part after part, in base64. */
         @JavascriptInterface
@@ -274,7 +325,7 @@ public final class SiteActivity extends Activity {
         int size = Ui.dp(this, 56);
         View back = new Ui.Back(this);
         back.setContentDescription("Back");
-        back.setOnClickListener((v) -> { if (isOwn(Uri.parse(String.valueOf(web.getUrl())))) onBackPressed(); else close(); });
+        back.setOnClickListener((v) -> onBackPressed());
         bar.addView(back, new LinearLayout.LayoutParams(size, size));
         title = Ui.text(this, "", 18, Color.WHITE, Typeface.BOLD);
         title.setAccessibilityHeading(true);
@@ -283,50 +334,25 @@ public final class SiteActivity extends Activity {
         at.leftMargin = -Ui.dp(this, 6); // as on the app's own exercises
         bar.addView(title, at);
         other = Ui.button(this, "", Color.WHITE, Color.TRANSPARENT);
-        other.setOnClickListener((v) -> web.loadUrl(isHistory(String.valueOf(web.getUrl())) ? SETTINGS : HISTORY));
+        other.setVisibility(View.GONE);
         bar.addView(other, new LinearLayout.LayoutParams(-2, Ui.dp(this, 40)));
-        name(getIntent().getDataString());
+        String url = String.valueOf(getIntent().getDataString());
+        title.setText(url.startsWith(COURSES) ? "Problem feed" : url.equals(SYNC) ? "Sync" : "Question history"); // until the page says
         return bar;
     }
 
-    private static boolean isHistory(String url) { return url.startsWith(HISTORY); }
-
-    private void name(String url) {
-        boolean own = isOwn(Uri.parse(url));
-        if (own) inFeed = false; else inFeed |= url.endsWith("#ka-course");
-        title.setText(inFeed || url.startsWith(SETTINGS) || url.startsWith(COURSES) ? "Problem feed" : url.startsWith(SYNC) ? "Sync" : own ? "Question history" : "Khan Academy");
-        other.setVisibility(own ? View.VISIBLE : View.GONE);
-        other.setText(isHistory(url) ? "Problem feed" : "History");
-    }
-
-    /** The microphone, for Khan Academy's pages only, and the camera, for SYNC only. */
-    private void allow(PermissionRequest request) {
-        String wanted = request.getResources().length == 1 ? request.getResources()[0] : "";
-        String needs = wanted.equals(PermissionRequest.RESOURCE_AUDIO_CAPTURE) ? Manifest.permission.RECORD_AUDIO
-            : wanted.equals(PermissionRequest.RESOURCE_VIDEO_CAPTURE) && String.valueOf(web.getUrl()).startsWith(SYNC) ? Manifest.permission.CAMERA : null;
-        if (needs == null || !KaPatch.isKhan(request.getOrigin().toString())) { request.deny(); return; }
-        if (checkSelfPermission(needs) == PackageManager.PERMISSION_GRANTED) { request.grant(request.getResources()); return; }
-        if (asking != null) asking.deny();
-        asking = request;
-        requestPermissions(new String[] {needs}, 1);
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
-        if (asking == null) return;
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) asking.grant(asking.getResources()); else asking.deny();
-        asking = null;
-    }
-
-    /** Leaves from a problem, since the page before it is a problem that's done; elsewhere it's the browser's Back. */
+    /** To the page's former screen, if it has one, or the former page. */
     @Override
     public void onBackPressed() {
-        WebBackForwardList list = web.copyBackForwardList();
-        int at = list.getCurrentIndex();
-        if (at < 1 || isProblem(list.getItemAtIndex(at).getUrl()) || (!isOwn(Uri.parse(list.getCurrentItem().getUrl())) && isProblem(list.getItemAtIndex(at - 1).getUrl()))) close(); else web.goBack();
+        if (picking) { close(); return; }
+        web.evaluateJavascript("window.kaBack ? kaBack() : false", (went) -> {
+            if ("true".equals(went)) return;
+            WebBackForwardList list = web.copyBackForwardList();
+            int at = list.getCurrentIndex();
+            if (at > 0 && isOwn(Uri.parse(list.getItemAtIndex(at - 1).getUrl()))) web.goBack(); else close();
+        });
     }
     private static boolean isCourse(String url) { return Uri.parse(url).getPathSegments().size() == 2 && !isOwn(Uri.parse(url)); }
-    private static boolean isProblem(String url) { return url.matches(".*/(e|quiz|test)/.*"); }
 
     /**
      * What to open again: pressing the app's icon takes away what's on top of its home page (MainActivity is singleTask).
@@ -341,9 +367,10 @@ public final class SiteActivity extends Activity {
     protected void onPause() {
         super.onPause();
         web.onPause();
+        if (camera != null) camera.end();
         String url = String.valueOf(web.getUrl());
-        if (!closed) left = inFeed ? FEED : url;
+        if (!closed) left = picking ? FEED : url;
     }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); if (camera != null && mayScan()) camera.start(); }
     @Override protected void onDestroy() { ((FrameLayout) web.getParent()).removeView(web); web.destroy(); super.onDestroy(); }
 }

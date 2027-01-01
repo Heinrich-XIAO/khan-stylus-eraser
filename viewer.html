@@ -55,10 +55,6 @@
   .badge { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 4px; background: #eef0f3; color: var(--muted); }
   .badge.correct { background: #e6f4e7; color: var(--ok); } .badge.incorrect { background: #fceeec; color: var(--bad); }
   .problem-head .meta { margin-left: auto; color: var(--muted); font-size: 14px; }
-  .frame-wrap { overflow: hidden; }
-  .frame-crop { position: relative; overflow: hidden; transform-origin: top left; }
-  .replay-viewport { display: none; position: absolute; left: 0; right: 0; pointer-events: none; z-index: 2; border-top: 2px dashed var(--accent); border-bottom: 2px dashed var(--accent); box-shadow: 0 0 0 9999px rgba(33, 36, 44, .08); }
-  iframe { display: block; border: 0; background: #fff; }
   .timeline { display: grid; gap: 16px; padding: 16px; border-bottom: 1px solid var(--line); }
   .tl-summary { display: grid; gap: 8px; font-size: 14px; line-height: 18px; }
   .tl-summary strong { margin-right: 8px; }
@@ -84,18 +80,6 @@
   :is(.tl-mark, .tl-key).hint { background: #ffb100; }
   :is(.tl-mark, .tl-key):is(.skip, .reload) { background: #909296; }
   .tl-summary .meta { color: var(--muted); font-size: 14px; }
-  .calc { display: flex; gap: 16px; }
-  .calc[hidden] { display: none; }
-  .calc img { width: 320px; height: 240px; border: 1px solid var(--line); border-radius: 4px; }
-  .calc ul { list-style: none; margin: 6px 0 0; padding: 0; }
-  .calc li { border-left: 4px solid var(--color, var(--line)); padding: 2px 0 2px 10px; margin-bottom: 6px; font-family: ui-serif, Georgia, serif; font-size: 16px; overflow-wrap: anywhere; }
-  .calc img[hidden] + div li { border: 0; padding-left: 0; } /* no curve for a stripe to stand for */
-  .calc li.off { opacity: .5; }
-  .calc svg { display: inline-block; max-width: 100%; }
-  .calc li.text { font-family: inherit; }
-  .calc table { border-collapse: collapse; }
-  .calc th, .calc td { border: 1px solid var(--line); padding: 1px 10px; text-align: right; font-weight: 400; }
-  .calc th { background: var(--bg); }
   .tl-controls { display: flex; align-items: center; gap: 16px; }
   /* Wider than the track by half the knob at each end, so that its middle is on the time. */
   input.tl-slider { position: absolute; left: -8px; bottom: 0; width: calc(100% + 16px); height: 16px; }
@@ -117,11 +101,10 @@
     .table .row > :last-child { grid-area: 1 / 2 / span 2; }
     .session .head > div { min-width: 0; overflow-wrap: anywhere; }
     .problem-head { flex-wrap: wrap; gap: 8px; }
-    .calc { flex-direction: column; }
-    .calc img { width: 100%; height: auto; }
     .tl-at { min-width: 0; }
   }
 </style>
+<link rel="stylesheet" href="replay.css">
 </head>
 <body>
 <header><nav><a href="viewer.html">Question history</a><a href="feed.html">Problem feed</a><a href="sync.html">Sync</a></nav></header>
@@ -129,6 +112,7 @@
 <script src="history-db.js"></script>
 <script src="takes-db.js"></script>
 <script src="work.js"></script>
+<script src="replay.js"></script>
 <script src="viewer.js"></script>
 <script src="sync-tick.js"></script>
 </body>

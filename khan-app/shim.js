@@ -109,7 +109,11 @@ const backgroundChrome = {
   tabs: {
     query: async () => [{ id: 1, url: location.href, incognito: false, active: true, lastAccessed: Date.now() }],
     sendMessage: (_, msg) => send("page", msg),
-    create: async ({ url }) => KaNative.open(KA_TOKEN, url),
+    // Only the question history is ever opened: viewer.html?ids=one,another.
+    create: async ({ url }) => {
+      const ids = new URL(url).searchParams.get("ids");
+      KaNative.open(KA_TOKEN, `${EXTENSION}screens.html?at=${ids ? `session:${encodeURIComponent(ids)}` : "history"}`);
+    },
   },
   scripting: {
     async executeScript({ func, files }) {

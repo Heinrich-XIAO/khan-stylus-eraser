@@ -1,5 +1,5 @@
 // How long someone really worked, for every place that shows or uses it: the
-// question history (viewer.js) and the problem feed (feed.js).
+// question history (replay.js) and the problem feed (feed.js).
 
 // After a longer pause than this nobody was working, and the start of it wasn't
 // thinking either: none of it counts. On an article or a video it's THINK_MS;

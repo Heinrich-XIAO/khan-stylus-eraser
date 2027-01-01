@@ -1,11 +1,12 @@
-// The app's own screen for Khan Academy's website (SiteActivity.java), for what the app has no screen for.
+// Khan Academy's website in the app, never seen (SiteActivity.java), for what only it has: a course's skills.
 (() => {
   // A course picked for the feed: feed.js reads its skills off this page, which stays
   // covered, and then courses.js starts. Their levels come later, or not at all in a new
   // course. The mark is in the session's storage because Khan Academy may clean the
   // address, and load the page twice.
-  const course = location.pathname, picked = sessionStorage.getItem("ka-course") === course;
-  if (!picked) KaNative.ready(KA_TOKEN);
+  const course = location.pathname, picked = sessionStorage.getItem("ka-course");
+  // Sent elsewhere by Khan Academy.
+  if (picked !== course) location.replace(`/ka-stylus/courses.html?${picked ? new URLSearchParams({ slow: picked }) : "add"}`);
   else {
     const LOOK_MS = 400, LEVELS_MS = 3000, NONE_MS = 5000, GIVE_UP_MS = 45000, since = Date.now();
     let had = 0, steadyAt = 0, titledAt = 0;
@@ -24,6 +25,4 @@
       }
     }, LOOK_MS);
   }
-  // Khan Academy's cookie notice would cover the page. Unanswered, it allows nothing.
-  document.head.append(Object.assign(document.createElement("style"), { textContent: "#consent-banner { display: none !important; }" }));
 })();

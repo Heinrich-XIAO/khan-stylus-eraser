@@ -639,7 +639,7 @@
     copy.querySelectorAll("textarea").forEach((t, i) => { t.textContent = typed[i].value; });
     return copy.outerHTML;
   }
-  // viewer.js knows the wrapper by its class.
+  // replay.js knows the wrapper by its class.
   function drawingShapes() {
     const group = shapesGroup();
     if (!group?.children.length) return "";

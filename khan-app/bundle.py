@@ -1,5 +1,5 @@
 """bundle.py <repo> <folder>: the extension for the app, in the order its manifest gives. In each script, KA_TOKEN stands for KaPatch.java's.
-screen.js goes on the app's own exercise pages, site.js on the website's pages in the app's other screen, pages.js in the extension's pages, which are in ext/."""
+screen.js goes on the app's own exercise pages, site.js on the website's pages in the app's other screen, pages.js in the app's own two pages, which are in ext/ with what they load."""
 import json, pathlib, re, shutil, sys
 
 here, repo, out = pathlib.Path(__file__).parent, pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
@@ -29,11 +29,11 @@ def page(first=""):
 out.mkdir(parents=True, exist_ok=True)
 (out / "screen.js").write_text(page())
 (out / "site.js").write_text(page((here / "site.js").read_text()))
-(out / "pages.js").write_text(f"{shim}\n{read(here / 'pages.js', here / 'courses.js')}\n{background}")
+(out / "pages.js").write_text(f"{shim}\n{read(here / 'pages.js', here / 'screens.js', here / 'courses.js')}\n{background}")
 (out / "ext").mkdir(exist_ok=True)
-shutil.copy(here / "courses.html", out / "ext")
-for f in repo.glob("*.html"):
-    for name in [f.name, *re.findall(r'<script src="([^"]+)"', f.read_text())]:
+for f in here.glob("*.html"):
+    shutil.copy(f, out / "ext")
+    for name in re.findall(r'<(?:script src|link rel="stylesheet" href)="([^"]+)"', f.read_text()):
         (out / "ext" / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(repo / name, out / "ext" / name)
 for d in ["fonts", "icons", "mathjax"]:

@@ -125,7 +125,7 @@ The history stays in the browser (the extension's IndexedDB) and isn't uploaded,
 The question history, the problem feed and the dictation recordings can be the same in your browser and in the [Android app](khan-app/README.md). You can stop a feed at your desk and carry on with it in bed.
 
 1. On the computer, open the question history (the extension's button in the toolbar) and press **Connect**. It shows a code.
-2. On the phone, press **Scan code** when the app asks to add your computer. Later it's under **History**, then **Connect**.
+2. On the phone, press **Scan code** when the app asks to add your computer. Later it's under **History**, then **Sync with your computer**.
 3. Point the phone at the code.
 
 The devices don't have to be on at the same time. Each sends what's new while a Khan Academy page is open: a checked answer after a few seconds, a question you're still working on once you pause for 20 seconds. Each looks for news every 30 seconds. If you're offline, it goes on later. If you changed the same thing on both, the later change counts. Deleting a practice deletes it everywhere.

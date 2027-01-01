@@ -1,7 +1,6 @@
 // Start, in the app. This page is never seen: it works out the next problem from the
 // pages' storage, and Java opens that on the app's own exercise screen. Without a course
-// to take it from, Java shows the list of courses (Courses.java), which answers with
-// kaPicked. feed.js carries on from there, on the exercise.
+// to take it from, it lists them on the app's screen (Screen.java). feed.js carries on from there, on the exercise.
 if (location.pathname.endsWith("/courses.html")) {
   const STALE_MS = 30 * 60e3; // as in feed.js
   const SHEET_MS = 3000;
@@ -43,7 +42,13 @@ if (location.pathname.endsWith("/courses.html")) {
   // What Khan Academy's own "My courses" asks. It answers only its own queries, to the letter.
   const MY_COURSES = "{\"operationName\":\"MyCourses\",\"variables\":{},\"query\":\"query MyCourses {\\n  classPicker {\\n    enabled\\n    classesInGradeLevels {\\n      id\\n      subjects {\\n        id\\n        __typename\\n      }\\n      __typename\\n    }\\n    gradeLevelGroups {\\n      title\\n      levels {\\n        id\\n        title\\n        __typename\\n      }\\n      __typename\\n    }\\n    domains {\\n      slug\\n      title\\n      subjects {\\n        id\\n        key\\n        slug\\n        title: translatedTitle\\n        __typename\\n      }\\n      __typename\\n    }\\n    __typename\\n  }\\n  user {\\n    id\\n    selfSelectedGradeLevel\\n    districtGradeLevel\\n    cleverId\\n    isDistrictSynced\\n    classPickerCourseProgresses {\\n      ...CourseProgress\\n      __typename\\n    }\\n    recentTopics(limit: 4) {\\n      id\\n      slug\\n      title: translatedTitle\\n      unit: parent {\\n        id\\n        title: translatedTitle\\n        thumbnailUrl: largeIconPath\\n        domain: domainSlug\\n        nodeUrl: relativeUrl\\n        __typename\\n      }\\n      __typename\\n    }\\n    __typename\\n  }\\n}\\n\\nfragment CourseProgress on CourseProgress {\\n  curationNode {\\n    domainSlug\\n    iconPath\\n    id\\n    slug\\n    title: translatedTitle\\n    relativeUrl\\n    __typename\\n  }\\n  unitProgresses {\\n    lastWorkedOn\\n    currentMastery: currentMasteryV2 {\\n      percentage\\n      skillsProficient\\n      skillsTotal\\n      __typename\\n    }\\n    curationNode {\\n      id\\n      iconPath\\n      title: translatedTitle\\n      relativeUrl\\n      masteryEnabled\\n      courseMasteryEnabled\\n      __typename\\n    }\\n    __typename\\n  }\\n  __typename\\n}\"}";
   async function choose(message = "", button = "") {
-    const show = (list) => KaNative.courses(KA_TOKEN, JSON.stringify({ message, button, mine: [], groups: [], ...list }));
+    const row = ({ path, title }) => ({ title, do: () => picked(path, title) });
+    const show = ({ mine = [], groups = [], message: text = message, button: act = button }) => KaNative.screen(KA_TOKEN, screenJson({ key: "courses", title: "Problem feed", other: { text: "History", do: () => { location.href = "screens.html?at=history"; } }, items: [
+      ...(text ? [{ text }] : []),
+      ...(act ? [{ buttons: [{ text: act, primary: true, do: () => pressed(act) }] }] : []),
+      ...(mine.length ? [{ heading: "Your courses" }, ...mine.map(row)] : []),
+      ...(groups.length ? [{ heading: mine.length ? "All courses" : "Choose a course" }, ...groups.map((g) => ({ fold: g.title, items: g.courses.map(row) }))] : []),
+    ] }));
     try {
       const res = await fetch("/api/internal/graphql/MyCourses", { method: "POST", headers: { "content-type": "application/json", "x-ka-fkey": "1" }, body: MY_COURSES });
       const { user, classPicker } = (await res.json()).data;
@@ -62,25 +67,29 @@ if (location.pathname.endsWith("/courses.html")) {
   }
 
   // The course's skills are only on its page: site.js reads them there, unseen, and comes back here.
-  window.kaPicked = async (path, title) => {
+  async function picked(path, title) {
+    KaNative.wait(KA_TOKEN);
     const { courses } = await load();
     courses[path] = { skills: [], seenAt: 0, ...courses[path], id: path, path, title, on: true };
     await store.set({ courses });
     sessionStorage.setItem("ka-course", path);
     if (courses[path].skills.length) begin(); else location.href = `${path}#ka-course`;
-  };
-  window.kaPressed = (button) => (button === "Keep going" ? start({ past: true }) : asked.has("slow") ? kaPicked(asked.get("slow"), failed) : begin());
+  }
+  function pressed(button) {
+    KaNative.wait(KA_TOKEN);
+    if (button === "Keep going") start({ past: true }); else if (asked.has("slow")) picked(asked.get("slow"), failed); else begin();
+  }
 
   async function begin() {
-    const picked = sessionStorage.getItem("ka-course");
+    const course = sessionStorage.getItem("ka-course");
     sessionStorage.removeItem("ka-course");
     const { courses } = await load(), read = Object.entries(courses).filter(([, c]) => c.skills.length);
     failed = courses[asked.get("none") ?? asked.get("slow")]?.title ?? "That course";
     if (read.length < Object.keys(courses).length) await store.set({ courses: Object.fromEntries(read) }); // picked, but left before its skills were there
     if (asked.has("none")) choose(`${failed} has no exercises for the problem feed. Choose another course.`);
     else if (asked.has("slow")) choose(`We couldn’t load ${failed}. Check your internet connection.`, "Try again");
-    else if (location.search === "?add" && !picked) choose();
-    else start({ first: picked });
+    else if (location.search === "?add" && !course) choose();
+    else start({ first: course });
   }
   document.addEventListener("DOMContentLoaded", begin);
 }

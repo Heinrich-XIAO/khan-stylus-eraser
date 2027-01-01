@@ -64,9 +64,10 @@ final class Ui {
 
     /** The one filled button of a view. */
     static TextView primary(Context c, String words) {
-        TextView view = button(c, words, Color.WHITE, BLUE);
+        int blue = Dark.isOn() ? Dark.BLUE : BLUE;
+        TextView view = button(c, words, Color.WHITE, blue);
         GradientDrawable box = new GradientDrawable(), mask = new GradientDrawable();
-        box.setCornerRadius(dp(c, 4)); box.setColor(BLUE);
+        box.setCornerRadius(dp(c, 4)); box.setColor(blue);
         mask.setCornerRadius(dp(c, 4)); mask.setColor(-1);
         view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff), box, mask));
         return view;

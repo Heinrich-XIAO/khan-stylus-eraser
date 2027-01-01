@@ -37,7 +37,7 @@ async function showCode({ others: known }) {
   const box = el("div", { className: "code meta", textContent: "Loading…" }), problem = banner();
   show(head(more ? "Add another device" : "Sync with your phone"), el("div", { className: "connect" },
     el("div", {}, el("p", { textContent: `Your question history, problem feed and dictation recordings will be the same on ${more ? "all your devices" : "both"}.` }),
-      steps([`Open the Khan Academy app on ${phone}.`], ["On the home page, press ", bold("History"), ", then ", bold("Connect"), "."], [`Point ${phone} at this code.`]),
+      steps([`Open the Khan Academy app on ${phone}.`], ["On the home page, press ", bold("History"), ", then ", bold("Sync with your computer"), "."], [`Point ${phone} at this code.`]),
       el("p", { className: "meta", textContent: "Don’t share the code: anyone who scans it can see your history." }), problem), box));
   let on = true;
   leave = () => { on = false; };
