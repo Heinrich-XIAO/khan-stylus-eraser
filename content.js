@@ -47,21 +47,32 @@ function kaSample(sample, Type, type, changes) {
 })();
 
 // Two fingers on the open scratchpad: a tap is Undo, and a drag scrolls a
-// question taller than the screen. The first finger has begun a stroke by the
-// time the second lands: it's ended and taken back.
+// question taller than the screen, and past its end makes the scratchpad longer.
+// The first finger has begun a stroke by the time the second lands: it's ended
+// and taken back.
+const kaSpace = { add: null }; // space.js: add(scroller) makes the open scratchpad longer
 (() => {
   const TOGETHER_MS = 150, MOVE_PX = 10, TAP_MS = 400;
+  const PULL_PX = 32; // this far past the end, or scrolling down to it would add room too
   const PAD = '[data-testid="drawing-area"]';
   const OWN = 'button, [role="button"], [role="radio"], input, foreignObject, [data-ka-lasso]';
   let first = null; // { down, marks } the finger drawing, until it has drawn a line
-  let pair = null;  // { down, ids, y, moved, scroller } two fingers, until both are up
+  let pair = null;  // { down, ids, y, moved, past, scroller } two fingers, until both are up
   const onPad = (e) => e.target instanceof Element && !!e.target.closest(PAD) && !e.target.closest(OWN);
   const marks = () => [...(document.querySelector("#drawing-area-shapes-group")?.children ?? [])];
   const far = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) > MOVE_PX;
 
   function scrollerOf(el) {
-    while (el && !(el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
-    return el;
+    const all = [];
+    for (; el; el = el.parentElement) if (/auto|scroll/.test(getComputedStyle(el).overflowY)) all.push(el);
+    return all.find((el) => el.scrollHeight > el.clientHeight + 1) ?? all[0];
+  }
+
+  function drag({ scroller }, by) {
+    const past = scroller.scrollTop + by - (scroller.scrollHeight - scroller.clientHeight);
+    pair.past = by > 0 && past > 0 ? pair.past + Math.min(by, past) : 0;
+    if (pair.past > PULL_PX) { kaSpace.add?.(scroller); pair.past = 0; }
+    scroller.scrollTop += by;
   }
 
   function takeBack({ down, marks: before }) {
@@ -81,7 +92,7 @@ function kaSample(sample, Type, type, changes) {
       else if (e.type === "pointermove") {
         if (e.pointerId !== pair.down.pointerId) return;
         if (far(e, pair.down)) pair.moved = true;
-        if (pair.moved && pair.scroller) pair.scroller.scrollTop -= e.clientY - pair.y;
+        if (pair.moved && pair.scroller) drag(pair, pair.y - e.clientY);
         pair.y = e.clientY;
       } else {
         pair.ids.delete(e.pointerId);
@@ -100,7 +111,7 @@ function kaSample(sample, Type, type, changes) {
       const { down } = first;
       takeBack(first);
       first = null;
-      pair = { down: e, ids: new Set([down.pointerId, e.pointerId]), y: e.clientY, moved: false, scroller: scrollerOf(document.querySelector(PAD)) };
+      pair = { down: e, ids: new Set([down.pointerId, e.pointerId]), y: e.clientY, moved: false, past: 0, scroller: scrollerOf(document.querySelector(PAD)) };
     } else if (e.pointerId === first.down.pointerId && (e.type !== "pointermove" || far(e, first.down))) first = null;
   }
   for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(t, onPointer, { capture: true, passive: false, signal: kaLifetime });

@@ -104,11 +104,36 @@ run("a hot reload keeps the added room", {}, async (h) => {
   assert.equal((await settled(h)).pad, pad);
 });
 
-run("on a phone the button makes way for the drawing controls", { cfg: { menu: "react", undo: true } }, async (h) => {
-  await h.page.setViewportSize({ width: 412, height: 860 });
-  assert.ok(await button(h).isVisible());
-  await h.page.click('[aria-label="Drawing controls"]');
-  await until(async () => !await button(h).isVisible());
-  await h.page.click('[aria-label="Drawing controls"]');
-  await until(() => button(h).isVisible());
+const phone = (name, cfg, fn) => run(`on a phone, ${name}`, { phone: true, cfg: { undo: true, ...cfg } }, fn);
+// Two fingers down the middle, moved by dy in steps of 10.
+async function two(h, dy) {
+  const touch = (type, ...ys) => h.cdp.send("Input.dispatchTouchEvent", { type, touchPoints: ys.map((y, id) => ({ x: 150 + 80 * id, y, id })) });
+  const y = dy < 0 ? 420 : 200;
+  await touch("touchStart", y);
+  await sleep(20);
+  await touch("touchStart", y, y);
+  for (let at = 10; at <= Math.abs(dy); at += 10) { await touch("touchMove", y + Math.sign(dy) * at, y + Math.sign(dy) * at); await sleep(12); }
+  await touch("touchEnd");
+  return settled(h);
+}
+
+phone("two fingers past the end make room under a short question, and the drawing stays where it was", {}, async (h) => {
+  assert.equal(await button(h).count(), 0);
+  await h.page.evaluate(() => { document.querySelector("#panel").scrollTop = 1e4; });
+  await line(h, [100, 250], [140, 260]);
+  const before = await settled(h), drawn = await ink(h);
+  const after = await two(h, -200);
+  assert.equal(after.pad, before.pad + PANEL / 2);
+  assert.ok(after.left < PANEL / 2 - 100, "scrolled into it");
+  assert.deepEqual(await ink(h), drawn, "neither moved nor added to");
+  const back = await two(h, 200);
+  assert.equal(back.pad, after.pad, "scrolling up adds nothing");
+});
+
+phone("scrolling to the end of a long question adds nothing until it's pulled further", { tall: 700 }, async (h) => {
+  await h.page.evaluate(() => { const p = document.querySelector("#panel"); p.scrollTop = p.scrollHeight - p.clientHeight - 60; });
+  const before = await settled(h);
+  const end = await two(h, -90);
+  assert.deepEqual([end.pad, end.left <= 1], [before.pad, true]);
+  assert.equal((await two(h, -100)).pad, before.pad + PANEL / 2);
 });

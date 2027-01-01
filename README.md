@@ -14,7 +14,7 @@ While you're answering practice questions, focus mode is on: the left content li
 
 While the scratchpad is open, a tap on a button such as **Show Calculator** or **Hide Calculator**, or on something that unfolds in the question, such as **AP Chemistry equations and constants**, or on **Get another hint**, goes through to it. The scratchpad's grid leaves a gap around those buttons, so you can see which ones they are. A line drawn across the button is still a line.
 
-For more room, press **Add space** at the bottom of the open scratchpad. Each press makes it half a screen longer and scrolls there. Your drawing stays where it is, and the next question starts at the usual size.
+For more room, press **Add space** at the bottom of the open scratchpad. Each press makes it half a screen longer and scrolls there. On a phone, drag up with two fingers past its end instead. Your drawing stays where it is, and the next question starts at the usual size.
 
 If the page moves while you draw, because something above the question comes or goes, the line keeps its shape and its place beside the question.
 
@@ -31,7 +31,7 @@ The tablet's **bottom express key** presses the exercise's confirm button (Check
 The extension also runs on a phone, in a browser that takes Chrome extensions, such as [Titanium](https://github.com/jqssun/android-titanium-browser). There you use a finger and your voice instead of the stylus:
 
 - **Draw** on the question with one finger: the scratchpad opens, and the line lands on it.
-- **Undo** with a two-finger tap. **Scroll** a long question with two fingers while the scratchpad is open.
+- **Undo** with a two-finger tap. **Scroll** a long question with two fingers while the scratchpad is open. Keep going past the end for more room to write.
 - **Answer** by tapping the answer field, with the scratchpad open or closed, and then using Khan Academy's keypad or your voice.
 - **Talk** with the microphone button, which on a phone is above the footer, or above the keypad while that's open. Speech goes into the answer field if you tapped it last, and otherwise on the scratchpad.
 
