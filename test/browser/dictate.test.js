@@ -147,30 +147,62 @@ run("Space works from the scratchpad's tools, and keeps its job in a note", { te
   assert.equal(await h.page.locator("foreignObject").count(), 1);
 });
 
-run("the button: held with the pen, or tapped to start and to end", {}, async (h) => {
+// Two words of a second each, with the pause between them and after them that ends a take.
+const twoWords = path.join(os.tmpdir(), `ka-two-words-${process.pid}.wav`);
+fs.writeFileSync(twoWords, encodeWav(Float32Array.from({ length: 16000 * 30 }, (_, i) => (i % 64000 >= 16000 && i % 64000 < 32000 && i < 128000 ? 0.4 * Math.sin(i / 6) : 0)), 16000));
+test.after(() => fs.rmSync(twoWords));
+const pressed = (h) => h.page.locator("[data-ka-dictate] [part]").getAttribute("aria-pressed");
+run("the button turns the microphone on, and each thing said is written at its pause until it's turned off", {}, async (h) => {
   const box = await until(() => h.page.locator("[data-ka-dictate] [part]").boundingBox(), 3000, "the button");
-  assert.equal(await pill(h).innerText(), "Hold to talk");
+  assert.equal(await pill(h).innerText(), "Talk");
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await blur(h);
   await server(h, [add("x")]);
   await h.pen("mousePressed", x, y);
-  await says(h, /Listening/);
-  await sleep(1300);
-  await h.pen("mouseReleased", x, y - 60);
+  await h.pen("mouseReleased", x, y);
+  await until(async () => (await lines(h)).length === 1, 8000, "the first thing said");
+  assert.equal(await pressed(h), "true");
+  await server(h, [add("y")]);
+  await until(async () => (await lines(h)).length === 2, 8000, "the second, with nothing touched");
+  const meta = await sent(h);
+  assert.deepEqual(meta.lines, ["x"]);
+  assert.ok(meta.bytes < 32000 * 3.3, `without the silence before it: ${meta.bytes} bytes`);
   await says(h, /Heard/);
-  assert.deepEqual(await lines(h), ["x"]);
-  await h.page.click('[data-testid="toggle-drawing-area"]');
-  await h.page.click("#answer");
-  await server(h, [add("7")]);
-  await h.page.mouse.click(x, y);
   await says(h, /Listening/);
-  await sleep(1300);
   await h.page.mouse.click(x, y);
-  await says(h, /Heard/);
-  assert.equal(await h.page.inputValue("#answer"), "7", "in the field that had the focus");
+  await says(h, /^Talk$/);
+  assert.equal(await pressed(h), "false");
+  await sleep(1500);
+  assert.deepEqual(await lines(h), ["x", "y"], "silence writes nothing");
   await h.page.evaluate(() => window.__fixture.go("/math/c"));
   await until(async () => !(await pill(h).count()), 8000, "no button without a question");
-});
+}, twoWords);
+
+run("with the microphone on, speech goes into the answer field it was begun in, and turning it off writes the rest", {}, async (h) => {
+  await h.page.click("#answer");
+  await server(h, [add("7")]);
+  await h.page.locator("[data-ka-dictate] [part]").click({ position: { x: 20, y: 20 } });
+  await says(h, /Listening/);
+  await sleep(1700);
+  await h.page.locator("[data-ka-dictate] [part]").click({ position: { x: 20, y: 20 } });
+  await says(h, /Heard/);
+  assert.equal(await h.page.inputValue("#answer"), "7");
+  assert.equal(await pressed(h), "false");
+}, twoWords);
+
+run("the microphone goes off when the tab is hidden, and at Escape", {}, async (h) => {
+  await blur(h);
+  await server(h, []);
+  const button = h.page.locator("[data-ka-dictate] [part]");
+  for (const off of [() => h.page.keyboard.press("Escape"), () => h.hide(h.page, true)]) {
+    await button.click({ position: { x: 20, y: 20 } });
+    await says(h, /Listening/);
+    await off();
+    await until(async () => (await pressed(h)) === "false", 3000, "the microphone to go off");
+    await says(h, /^Talk$/);
+  }
+  assert.deepEqual(await lines(h), []);
+}, spoken);
 
 run("takes are kept with their sound, to download from the history page", {}, async (h) => {
   await blur(h);

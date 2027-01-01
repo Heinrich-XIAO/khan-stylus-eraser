@@ -51,10 +51,11 @@ async function say(h, f, latex, wait) {
       : new Response(`${JSON.stringify({ t: "done", result: { transcript: "said", ops: [{ op: "add", line: 0, latex, uncertain: false, note: "" }] } })}\n`);
   }, latex);
   const b = await h.page.locator("[data-ka-dictate] [part=talk]").boundingBox();
-  await f.touch("touchStart", [b.x + b.width / 2, b.y + b.height / 2]);
+  const tap = async () => { await f.touch("touchStart", [b.x + b.width / 2, b.y + b.height / 2]); await f.touch("touchEnd"); };
+  await tap();
   await until(async () => /Listening/.test(await status(h)), 5000, "listening");
-  await sleep(1300);
-  await f.touch("touchEnd");
+  await sleep(900); // less than the pause that would end a take by itself
+  await tap();
   await until(async () => wait.test(await status(h)), 8000, `the note to say ${wait}`);
 }
 const field = (h) => h.page.evaluate(() => window.phoneField);
@@ -167,4 +168,20 @@ run("holding a dictated line highlights it and edits that line only, and a strok
   await f.two();
   await f.two();
   assert.deepEqual(await latex(), ["x^{2}", "y=1"], "the edit is one Undo");
+
+  // With the microphone on, a hold is about its line too, and the microphone is still on after it.
+  const button = h.page.locator("[data-ka-dictate] [part=talk]"), mic = await button.boundingBox();
+  const tap = async () => { await f.touch("touchStart", [mic.x + 25, mic.y + 25]); await f.touch("touchEnd"); };
+  await (await h.worker()).evaluate(() => { const answer = globalThis.fetch; globalThis.fetch = (url, init) => !String(url).endsWith("/transcribe") && !JSON.parse(init.body.get("meta")).target ? new Response(`${JSON.stringify({ t: "done", result: { transcript: "hm", ops: [] } })}\n`) : answer(url, init); });
+  await tap();
+  await until(async () => /Listening/.test(await status(h)), 5000, "listening");
+  await f.touch("touchStart", await middle());
+  await until(() => held.count(), 5000, "the highlight");
+  await sleep(1300);
+  await f.touch("touchEnd");
+  await until(async () => (await latex())[0] === "x^{3}", 8000, "the edit of the held line");
+  await until(async () => !(await held.count()), 8000, "the highlight to go");
+  assert.equal(await button.getAttribute("aria-pressed"), "true");
+  await tap();
+  assert.equal(await button.getAttribute("aria-pressed"), "false");
 });

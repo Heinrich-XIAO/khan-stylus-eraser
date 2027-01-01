@@ -8,7 +8,7 @@ const profile = path.join(DIR, "profile"), shots = path.join(DIR, "shots");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // A browser with a copy of the logged-in profile, so that several can run at once.
-async function open({ extension = true, keep = false, width = 1280, height = 800 } = {}) {
+async function open({ extension = true, keep = false, width = 1280, height = 800, mic } = {}) {
   fs.mkdirSync(shots, { recursive: true });
   fs.chmodSync(DIR, 0o700);
   const dir = keep ? profile : fs.mkdtempSync(path.join(DIR, "run-"));
@@ -16,6 +16,7 @@ async function open({ extension = true, keep = false, width = 1280, height = 800
   const context = await playwright().chromium.launchPersistentContext(dir, {
     executablePath: chrome(), headless: true, viewport: { width, height }, deviceScaleFactor: 2, ignoreDefaultArgs: ["--disable-extensions"],
     args: ["--headless=new", "--no-first-run", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+      ...(mic ? [`--use-file-for-fake-audio-capture=${mic}%noloop`] : []), // a WAV file, played once, instead of beeps
       ...(extension ? [`--disable-extensions-except=${ROOT}`, `--load-extension=${ROOT}`] : [])],
   });
   const page = context.pages()[0] ?? await context.newPage();

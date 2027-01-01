@@ -33,7 +33,7 @@ The extension also runs on a phone, in a browser that takes Chrome extensions, s
 - **Draw** on the question with one finger: the scratchpad opens, and the line lands on it.
 - **Undo** with a two-finger tap. **Scroll** a long question with two fingers while the scratchpad is open. Keep going past the end for more room to write.
 - **Answer** by tapping the answer field, with the scratchpad open or closed, and then using Khan Academy's keypad or your voice.
-- **Talk** with the microphone button, which on a phone is above the footer, or above the keypad while that's open. Speech goes into the answer field if you tapped it last, and otherwise on the scratchpad.
+- **Talk** by turning on the microphone button, which on a phone is above the footer, or above the keypad while that's open. Speech goes into the answer field if you tapped it last, and otherwise on the scratchpad.
 
 To install it, download the repository as a ZIP file, extract it, open `chrome://extensions`, turn on Developer mode, tap **Load unpacked** and pick the folder. The question history, the problem feed's progress and its settings stay in each browser, so the phone has its own. The tablet's express keys need a computer.
 
@@ -41,7 +41,9 @@ To have the same inside Khan Academy's own Android app, see [`khan-app/`](khan-a
 
 ## Dictation
 
-Hold the microphone button at the bottom of an exercise, left of Skip and Check, or **Space**, say math, and let go. You can also tap the button to start and tap it again to end. If you were in the answer field, it's typed there. Otherwise it's written on the scratchpad as a typeset line, under the last one you dictated or else under the question. The tablet's **third express key** does the same: press it to start, and again to end. Escape drops the take.
+Press the microphone button at the bottom of an exercise, left of Skip and Check, and say math. Whenever you pause for about a second, what you said is written, and it keeps listening for more, on the next questions too. Press the button again to turn it off. The tablet's **third express key** does the same. If you were in the answer field, it's typed there. Otherwise it's written on the scratchpad as a typeset line, under the last one you dictated or else under the question.
+
+The microphone also turns off when you leave the tab, after half a minute with no question showing, and with Escape, which drops what you were saying. To say one thing only, hold **Space** and let go at the end.
 
 - It writes what you said and never solves or simplifies it. "Next line" starts a new line.
 - On the scratchpad you can edit by voice: "scratch that", "make it cubed instead of squared", "delete line 2". In an answer field you can only add.
@@ -50,7 +52,7 @@ Hold the microphone button at the bottom of an exercise, left of Skip and Check,
 - A note above the button shows what was heard. Its dot is amber when a word could have meant something else.
 - A short tap of Space is still a space. Space keeps its usual job in scratchpad notes and on buttons reached with the keyboard.
 
-This is the core of [MathTex](https://github.com/Heinrich-XIAO/mathtex). While you hold the key, the recording goes to MathTex's server, which has it transcribed (its README says by whom) and makes the LaTeX. The question's text goes along, only as a hint for the notation. The microphone isn't recorded at other times. The browser asks for the microphone the first time, and keeps it open for 20 seconds after a take so that the next one starts at once.
+This is the core of [MathTex](https://github.com/Heinrich-XIAO/mathtex). What you say goes to MathTex's server, which has it transcribed (its README says by whom) and makes the LaTeX. The question's text goes along, only as a hint for the notation. Silence while the microphone is on isn't sent, and nothing is recorded while it's off. Anything else it hears while on is sent, such as someone talking beside you. The browser asks for the microphone the first time, and keeps it open for 20 seconds after Space so that the next one starts at once.
 
 Every take is also kept in the browser, for benchmarks: its sound, what was heard, the lines before it and the edits that came back, or the error. Cancelled takes and silence aren't. The question history page (the toolbar icon) has a **Dictation recordings** row that downloads them all as one `.tar`, with a WAV file for each take and `takes.json`, or deletes them. `takes-db.js` has the format.
 
