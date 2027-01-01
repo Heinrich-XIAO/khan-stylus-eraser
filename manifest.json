@@ -57,6 +57,16 @@
         "*://*.khanacademy.org/*"
       ],
       "js": [
+        "video.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "*://*.khanacademy.org/*"
+      ],
+      "js": [
         "desmos.js",
         "pad.js"
       ],
