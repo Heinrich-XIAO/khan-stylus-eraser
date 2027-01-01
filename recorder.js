@@ -58,20 +58,32 @@
     return el && el !== document.body ? { root: el, area } : { root: area.parentElement, area };
   }
 
+  // A <style>'s text, if it has all of the sheet's rules. Put together from the
+  // rules, it would lack some borders: Chrome leaves out "border: 1px solid
+  // var(--color)" where another border property follows it.
+  const styleTexts = new WeakMap(); // <style> -> { text, rules: how many are in it }
+  function styleText({ ownerNode, cssRules }) {
+    const text = ownerNode?.tagName === "STYLE" ? ownerNode.textContent : "";
+    if (!text.trim()) return null;
+    if (styleTexts.get(ownerNode)?.text !== text) {
+      const alone = new CSSStyleSheet();
+      alone.replaceSync(text);
+      styleTexts.set(ownerNode, { text, rules: alone.cssRules.length });
+    }
+    return styleTexts.get(ownerNode).rules === cssRules.length ? text : null;
+  }
+
   // The page's styles in cascade order: CSS text where readable, else the
   // stylesheet's URL (cross-origin CDN files).
   function pageStyles() {
     return [...document.styleSheets].map((sheet) => {
-      try { return { css: [...sheet.cssRules].map((r) => r.cssText).join("\n"), media: sheet.media.mediaText }; }
+      try { return { css: styleText(sheet) ?? [...sheet.cssRules].map((r) => r.cssText).join("\n"), media: sheet.media.mediaText }; }
       catch { return sheet.href ? { href: sheet.href, media: sheet.media.mediaText } : null; }
     }).filter(Boolean);
   }
 
-  // Copy the live DOM with what the user typed/picked and what canvases show.
-  function snapshot() {
-    const found = captureRoot();
-    if (!found) return null;
-    const { root } = found;
+  // Copy the live DOM with what the user typed/picked.
+  function copyOf(root) {
     const clone = root.cloneNode(true);
     const pairs = (sel) => [root.querySelectorAll(sel), clone.querySelectorAll(sel)];
 
@@ -84,8 +96,32 @@
       else c.setAttribute("value", el.value);
     });
 
-    const [liveCanvases, cloneCanvases] = pairs("canvas");
-    liveCanvases.forEach((el, i) => {
+    clone.querySelectorAll("script, noscript, [data-ka-space]").forEach((el) => el.remove());
+    return clone;
+  }
+
+  // Wrap it in bare copies of its ancestors so CSS rules that depend on
+  // them (".framework-perseus ...", focus mode's by the panel's id) still
+  // match, without their layout.
+  function wrapped(clone, root) {
+    let html = clone;
+    for (let a = root.parentElement; a && a !== document.body; a = a.parentElement) {
+      const wrap = a.cloneNode(false);
+      const vars = [...a.style].filter((k) => k.startsWith("--")).map((k) => `${k}:${a.style.getPropertyValue(k)};`).join("");
+      wrap.style.cssText = vars + "display:block;position:static;margin:0;padding:0;border:0;width:auto;height:auto;max-width:none;overflow:visible;transform:none";
+      wrap.append(html);
+      html = wrap;
+    }
+    return html.outerHTML;
+  }
+
+  function snapshot() {
+    const found = captureRoot();
+    if (!found) return null;
+    const { root } = found, clone = copyOf(root);
+    // What canvases show.
+    const cloneCanvases = clone.querySelectorAll("canvas");
+    root.querySelectorAll("canvas").forEach((el, i) => {
       const img = document.createElement("img");
       try { img.src = el.toDataURL(); } catch { return; }
       img.style.cssText = el.style.cssText;
@@ -93,8 +129,6 @@
       img.className = el.className;
       cloneCanvases[i].replaceWith(img);
     });
-
-    clone.querySelectorAll("script, noscript, [data-ka-space]").forEach((el) => el.remove());
     // The drawing is stored on its own (onDrawingChange); the viewer draws it
     // into this empty drawing area.
     const cloneArea = clone.querySelector('[data-testid="drawing-area"]');
@@ -105,19 +139,8 @@
     }
     clone.style.position = "relative";
     clone.style.width = `${root.getBoundingClientRect().width}px`;
-    // Wrap it in bare copies of its ancestors so CSS rules that depend on
-    // them (".framework-perseus ...", focus mode's by the panel's id) still
-    // match, without their layout.
-    let html = clone;
-    for (let a = root.parentElement; a && a !== document.body; a = a.parentElement) {
-      const wrap = a.cloneNode(false);
-      const vars = [...a.style].filter((k) => k.startsWith("--")).map((k) => `${k}:${a.style.getPropertyValue(k)};`).join("");
-      wrap.style.cssText = vars + "display:block;position:static;margin:0;padding:0;border:0;width:auto;height:auto;max-width:none;overflow:visible;transform:none";
-      wrap.append(html);
-      html = wrap;
-    }
     const attrs = (el) => Object.fromEntries([...el.attributes].filter((a) => a.name !== "style").map((a) => [a.name, a.value]));
-    return { load: loadId, html: html.outerHTML, htmlAttrs: attrs(document.documentElement), bodyAttrs: attrs(document.body),
+    return { load: loadId, html: wrapped(clone, root), htmlAttrs: attrs(document.documentElement), bodyAttrs: attrs(document.body),
       width: Math.round(root.getBoundingClientRect().width), viewportWidth: innerWidth };
   }
 
@@ -221,6 +244,7 @@
       track("shown");
       if (document.hidden || !document.hasFocus()) track("hidden");
       for (const calculator of calculators.values()) if (calculator.open) track("calculator", calculator);
+      for (const w of windows.values()) w.copy();
       recordPage(snapshot());
       recordScroll();
     }
@@ -355,10 +379,14 @@
   //   shape {op, id, html, end?}  a drawn shape was added, changed (its state once the pen
   //                         lifted) or removed; t is when the stroke/change began, end when it finished
   //   answer {how, target, value}   the answer was clicked, typed ("input") or dragged ("press")
-  //   calculator {which, open, formulas, state, image}   what a calculator shows (desmos.js), as it
+  //   calculator {which, open, formulas, state}   what a calculator has in it (desmos.js), as it
   //                         changes; which: "financial" for the ones for loans, Desmos' without;
   //                         formulas: [{ latex, text or table, color, hidden, value, params }], state: all of
-  //                         it, for Desmos' own setState, image: its graph, if it has one, when that looks different
+  //                         it, for Desmos' own setState. Before 2027, image: its graph, when that looked different
+  //   window {which, load, size, view, html, graphs}   how a calculator's window looked, when that changed:
+  //                         its size and the page's, [width, height], and its DOM: all of it, or a list of what's
+  //                         new and of the parts, [start, end], that are as in the last whole one of the same
+  //                         load; graphs: its canvases' pictures, in order, when they changed
   //   check, result {status}, hint, skip, next, start-over, click {target}
   function track(type, data = {}, p = problem) {
     if (!p) return;
@@ -370,11 +398,107 @@
   // A calculator stays open, with what's in it, from one question to the next.
   const calculators = new Map(); // which -> its last event's fields, with the last image
   document.addEventListener("ka-stylus-eraser:calculator", (e) => {
-    const { t, ...shows } = JSON.parse(e.detail);
-    calculators.set(shows.which, shows.open ? { image: calculators.get(shows.which)?.image, ...shows } : shows);
+    const { t, ...shows } = JSON.parse(e.detail), { which } = shows;
+    calculators.set(which, shows);
     if (ensureProblem()) track("calculator", { t: Math.max(t, problem.startedAt), ...shows });
+    if (!shows.open) { windows.get(which)?.stop(); windows.delete(which); return; }
+    if (!(e.target instanceof Element)) return;
+    const root = e.target.closest('[role="dialog"]') ?? e.target;
+    if (windows.get(which)?.root !== root) {
+      windows.get(which)?.stop();
+      windows.set(which, followWindow(root, which));
+    }
+    windows.get(which).changed();
   }, { signal: kaLifetime });
-  const flushCalculator = () => document.dispatchEvent(new CustomEvent("ka-stylus-eraser:calculator-flush"));
+  const flushCalculator = () => {
+    document.dispatchEvent(new CustomEvent("ka-stylus-eraser:calculator-flush"));
+    for (const w of windows.values()) w.flush();
+  };
+
+  // `to` as a list of its new pieces and of the parts, [start, end], that it has from `from`.
+  function changes(from, to) {
+    const a = from.split(/(?=<)/), b = to.split(/(?=<)/), starts = [0], parts = [];
+    for (const tag of a) starts.push(starts.at(-1) + tag.length);
+    const goOn = (i, j) => [0, 1, 2].every((n) => a[i + n] === b[j + n]);
+    for (let i = 0, j = 0; j < b.length;) {
+      let same = 0;
+      while (j + same < b.length && a[i + same] === b[j + same]) same++;
+      if (same) parts.push([starts[i], starts[i + same]]);
+      i += same;
+      j += same;
+      if (j >= b.length) break;
+      // The nearest place from where both go on alike.
+      let skipped = 0, added = 0;
+      for (let far = 1; !skipped && !added; far++) {
+        if (far > 500) { added = b.length - j; break; }
+        for (let k = 0; k <= far; k++) if (goOn(i + k, j + far - k)) { skipped = k; added = far - k; break; }
+      }
+      if (added) parts.push(b.slice(j, j + added).join(""));
+      i += skipped;
+      j += added;
+    }
+    return parts;
+  }
+
+  // The open calculators' windows, copied as they look whenever that changes,
+  // so that the history can show them exactly as they were.
+  const windows = new Map(); // which -> followWindow()
+  const COPY_MS = 150, GRAPH_MS = 500, SETTLED_MS = 400, USED_MS = 3000;
+  function followWindow(root, which) {
+    let of = null, whole = "", last = ""; // the question of the last copies, its last whole one, and the last one
+    let graphs = [], graphsAt = 0, usedAt = Date.now(), copying = 0, settling = 0;
+
+    // settled: what's drawn is too. A graph is copied only now and then while it moves.
+    function copy(settled = true) {
+      if (!isCurrent() || !root.isConnected || !root.checkVisibility({ visibilityProperty: true })) return;
+      const fresh = of !== problem, redraw = fresh || settled || Date.now() - graphsAt >= GRAPH_MS;
+      const drawn = redraw ? [...root.querySelectorAll("canvas")].map((canvas) => { try { return canvas.toDataURL(); } catch { return ""; } }) : graphs;
+      const clone = copyOf(root);
+      const live = root.querySelectorAll("*"), { width, height } = root.getBoundingClientRect();
+      // Before anything in the copy is left out: how far its lists are scrolled.
+      const copies = root.querySelector("script, noscript, [data-ka-space]") ? [] : clone.querySelectorAll("*");
+      copies.forEach((c, i) => { if (live[i].scrollTop || live[i].scrollLeft) c.dataset.kaScroll = `${live[i].scrollLeft} ${live[i].scrollTop}`; });
+      // A picture takes its place (replay.js), which mustn't get the page's styles for pictures.
+      const canvases = clone.querySelectorAll("canvas");
+      root.querySelectorAll("canvas").forEach((canvas, i) => {
+        const style = getComputedStyle(canvas);
+        for (const key of ["display", "position", "inset", "width", "height", "max-width", "max-height", "min-width", "min-height", "margin", "border", "padding", "box-sizing", "vertical-align", "object-fit"]) canvases[i].style.setProperty(key, style.getPropertyValue(key));
+      });
+      clone.querySelectorAll(".dcg-mq-blink").forEach((caret) => caret.classList.remove("dcg-mq-blink"));
+      // Where it was dragged to doesn't matter.
+      Object.assign(clone.style, { boxSizing: "border-box", position: "relative", inset: "auto", margin: "0", transform: "none", width: `${width}px`, height: `${height}px` });
+      const html = wrapped(clone, root), redrawn = JSON.stringify(drawn) !== JSON.stringify(graphs);
+      if (redraw) graphsAt = Date.now();
+      if (!fresh && html === last && !redrawn) return;
+      if (redrawn) graphs = drawn;
+      let parts = fresh ? null : changes(whole, html);
+      if (!parts || JSON.stringify(parts).length > html.length / 2) { parts = html; whole = html; }
+      of = problem;
+      last = html;
+      track("window", { which, load: loadId, size: [width, height], view: [innerWidth, innerHeight], html: parts, ...((fresh || redrawn) && graphs.length && { graphs }) });
+    }
+    function settle() {
+      clearTimeout(copying);
+      clearTimeout(settling);
+      copying = settling = 0;
+      copy();
+    }
+    function changed() {
+      copying ||= setTimeout(() => { copying = 0; copy(false); }, COPY_MS);
+      clearTimeout(settling);
+      settling = setTimeout(settle, SETTLED_MS);
+    }
+    // What moves by itself, such as a slider that plays, is copied once desmos.js tells it has stopped.
+    const moved = () => { if (Date.now() - usedAt < USED_MS) changed(); };
+    const seen = new MutationObserver(moved), over = new AbortController();
+    seen.observe(root, { subtree: true, childList: true, characterData: true, attributes: true });
+    for (const type of ["pointerdown", "pointermove", "pointerup", "keydown", "input", "wheel", "scroll"]) {
+      root.addEventListener(type, () => { usedAt = Date.now(); if (type === "input" || type === "scroll") changed(); }, { capture: true, passive: true, signal: over.signal });
+    }
+    const stop = () => { clearTimeout(copying); clearTimeout(settling); seen.disconnect(); over.abort(); };
+    kaLifetime.addEventListener("abort", stop, { signal: over.signal });
+    return { root, copy, changed, flush: () => { if (settling) settle(); }, stop };
+  }
 
   // Check: the buttons tell the result. The next question's button means right,
   // another label on Check's own ("Try again") wrong. Not by their words: the

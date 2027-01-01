@@ -13,7 +13,7 @@ const addCalculator = (h) => h.page.evaluate(() => {
   el.innerHTML = "<button>Help</button>";
   const seen = new Set();
   const calc = window.calc = { list: [], expressionAnalysis: {}, getExpressions: () => calc.list, getState: () => ({ graph: {}, expressions: { list: calc.list } }),
-    observeEvent: (_, f) => seen.add(f), unobserveEvent: () => seen.clear(), screenshot: () => `data:image/gif;base64,R0lGODlhAQABAAAAACw=#${calc.list.length}`,
+    observeEvent: (_, f) => seen.add(f), unobserveEvent: () => seen.clear(),
     set(list, values = {}) { calc.list = list; calc.expressionAnalysis = values; seen.forEach((f) => f()); } };
   el.__reactFiber$x = { memoizedState: null, return: { memoizedState: { memoizedState: 1, next: { memoizedState: { current: calc }, next: null } }, return: null } };
 });
@@ -22,7 +22,15 @@ const timelines = async (h) => (await h.worker()).evaluate(async () => {
   const [s] = await HistoryDB.sessions();
   return (await HistoryDB.problems(s.id)).sort((a, b) => a.startedAt - b.startedAt).length && (await HistoryDB.timelines(s.id)).sort((a, b) => a.events[0].t - b.events[0].t).map((t) => t.events);
 });
-async function openHistory(h) {
+// The history as it was kept before 2027: the formulas without the windows, and the graph now and then.
+const asBefore = async (h, image) => (await h.worker()).evaluate(async (image) => {
+  for (const id of await HistoryDB.problemIds()) {
+    const { timeline } = await HistoryDB.record(id);
+    await HistoryDB.putRecord({ timeline: { ...timeline, events: timeline.events.filter((e) => e.type !== "window").map((e) => e.type === "calculator" && e.open && image ? { ...e, image } : e) } });
+  }
+}, image);
+async function openHistory(h, image) {
+  await asBefore(h, image);
   const v = await h.context.newPage();
   await v.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/viewer.html`);
   await v.click("a.row");
@@ -32,7 +40,7 @@ async function openHistory(h) {
 // A line's words: typeset, they're its label.
 const words = (lines) => lines.evaluateAll((all) => all.map((x) => x.querySelector("[aria-label]")?.ariaLabel ?? x.textContent));
 const scrub = (v, t) => v.locator(".tl-slider").first().evaluate((s, t) => { s.value = t; s.dispatchEvent(new Event("input")); }, t);
-// What it showed, one after another; an event can also have only a newer picture.
+// What it showed, one after another.
 const calculator = (events) => events.filter((e) => e.type === "calculator").map((e) => [e.open, ...(e.formulas ?? []).map((f) => f.latex)])
   .filter((c, i, all) => JSON.stringify(c) !== JSON.stringify(all[i - 1]));
 
@@ -59,6 +67,7 @@ run("what the calculator shows is in the history, for each question it was open 
   assert.deepEqual(calculator(second), [[true, "y=x^{2}", "\\frac{8}{3}"], [false]]);
   assert.ok(!first.some((e) => e.type === "hint"));
 
+  await asBefore(h);
   const v = await h.context.newPage(), errors = [];
   v.on("pageerror", (e) => errors.push(e.message));
   await v.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/viewer.html`);
@@ -92,7 +101,7 @@ run("a formula is replayed as it was typed, and the last of it isn't lost to Nex
   const last = first.findLast((e) => e.type === "calculator");
   assert.equal(last.state.expressions.list[0].latex, "y=9"); // what Desmos' setState takes
 
-  const v = await openHistory(h);
+  const v = await openHistory(h, "data:image/gif;base64,R0lGODlhAQABAAAAACw=");
   const line = v.locator(".calc").first().locator("li");
   for (const e of first.filter((e) => e.formulas?.length)) {
     await scrub(v, e.t + 1);
@@ -209,7 +218,7 @@ run("the financial calculators are in the history, beside Desmos", {}, async (h)
   await h.page.waitForSelector('[data-testid="exercise-next-question"]');
   await sleep(400);
   const filled = ["Loan Amount: 2000", "Interest Rate: 5", "Loan Term: 24 Months", "Monthly Payment: $87.74"];
-  const financial = (events) => events.filter((e) => e.which === "financial").map((e) => [e.open, ...(e.formulas ?? []).map((f) => f.text)]);
+  const financial = (events) => events.filter((e) => e.type === "calculator" && e.which === "financial").map((e) => [e.open, ...(e.formulas ?? []).map((f) => f.text)]);
   const [first, second] = await timelines(h);
   assert.deepEqual([financial(first)[0], financial(first)[1], financial(first).at(-1)], [[true], [true, "Loan Amount: 2000"], [true, ...filled]]);
   assert.deepEqual(financial(second), [[true, ...filled], [false]]);
@@ -243,6 +252,7 @@ run("a question that comes with another kind of calculator doesn't keep the last
   await sleep(400);
   const second = (await timelines(h))[1].filter((e) => e.type === "calculator");
   assert.deepEqual(calculator(second), [[true, "y=x"], [false], [true], [true, "2+2"]]);
+  await asBefore(h);
   const last = await h.context.newPage();
   await last.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/viewer.html`);
   await last.click("a.row");
@@ -250,4 +260,88 @@ run("a question that comes with another kind of calculator doesn't keep the last
   await box.waitFor();
   assert.deepEqual(await words(box.locator("li")), ["2+2 = 4"]);
   assert.equal(await box.locator("img").isVisible(), false);
+});
+
+// The window Khan Academy has a calculator in, with what a copy of it could get wrong: a border whose color is a
+// variable, a graph, a list that's scrolled, a field's text, and styles that depend on what's around it.
+const addWindow = (h) => h.page.evaluate(() => {
+  document.head.append(Object.assign(document.createElement("style"), { textContent: `
+    .around { --line: #7a5; } .around .win { position: absolute; left: 300px; top: 60px; width: 260px; height: 320px; color: #21242c; background: #fff; border: 1px solid #999; border-radius: 8px; box-shadow: 0 4px 8px #0004; transform: translate(20px, 10px); }
+    .win .keys { border: 1px solid var(--line); border-top: none; padding: 7px; } .win img { height: auto; max-width: 50%; border: 9px solid red; } .win canvas { width: 200px; height: 80.5px; }
+    .win .list { height: 60px; overflow: auto; } .win p { margin: 0; height: 25px; } @keyframes in { from { opacity: 0; } } .win .keys { animation: in 5s both; }` }));
+  const around = document.body.appendChild(document.createElement("div"));
+  around.className = "around";
+  around.innerHTML = '<div class="win" role="dialog"><canvas width="400" height="161"></canvas><div class="list"></div><input><div class="keys">keys</div></div>';
+  const el = document.querySelector('[data-testid="desmos-calculator"]'), win = around.firstChild, list = win.querySelector(".list");
+  win.append(el);
+  Object.assign(el.style, { position: "static", height: "30px", display: "block" });
+  win.querySelector(".keys").getAnimations().forEach((a) => a.finish());
+  window.lines = (texts) => { // as Desmos does: it draws, then tells
+    list.replaceChildren(...texts.map((text) => Object.assign(document.createElement("p"), { textContent: text })));
+    list.scrollTop = 999;
+    const g = win.querySelector("canvas").getContext("2d");
+    g.fillStyle = "#06c"; g.fillRect(0, 0, 400, 161); g.fillStyle = "#fc0"; g.fillRect(10, 10, 30 * texts.length, 50);
+    calc.set(texts.map((latex, i) => ({ id: `${i}`, latex, color: "#c00" })));
+  };
+});
+
+run("the calculator's window is replayed exactly as it looked", {}, async (h) => {
+  await addCalculator(h);
+  await addWindow(h);
+  await sleep(700);
+  const moments = [], win = h.page.locator(".win");
+  for (const texts of [["y=x"], ["y=x", "2+2", "y=7"], ["y=x", "2+2", "y=7", "a=1", "b=2"]]) {
+    await h.page.evaluate((t) => lines(t), texts);
+    if (texts.length === 5) await h.page.fill(".win input", "typed");
+    await h.page.mouse.move(5, 5);
+    await h.page.evaluate(() => document.activeElement.blur());
+    await sleep(700);
+    const { x, y, width, height } = await win.boundingBox();
+    // Without the corners, where the page behind shows.
+    moments.push({ t: await h.page.evaluate(() => Date.now()), last: texts.at(-1), live: await h.page.screenshot({ clip: { x: x + 8, y: y + 8, width: width - 16, height: height - 16 } }) });
+  }
+  // What moves by itself isn't copied over and over.
+  await sleep(3000);
+  const from = await h.page.evaluate(() => Date.now());
+  await h.page.evaluate(async () => { for (let i = 0; i < 10; i++) { document.querySelector(".keys").textContent = `keys ${i}`; await new Promise((r) => setTimeout(r, 100)); } });
+  await sleep(600);
+  const to = await h.page.evaluate(() => Date.now());
+  await h.answer("7");
+  await h.page.waitForSelector('[data-testid="exercise-next-question"]');
+  await sleep(600);
+
+  const kept = (await timelines(h))[0].filter((e) => e.type === "window");
+  assert.equal(kept.filter((e) => e.t > from && e.t < to).length, 0);
+  assert.equal(typeof kept[0].html, "string");
+  assert.ok(kept.slice(1).some((e) => Array.isArray(e.html)), "only what changed is stored");
+  const v = await h.context.newPage(), errors = [];
+  await v.setViewportSize({ width: 1100, height: 1400 });
+  v.on("pageerror", (e) => errors.push(e.message));
+  await v.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/viewer.html`);
+  await v.click("a.row");
+  const crop = v.locator(".calc .frame-crop").first();
+  await crop.waitFor();
+  for (const { t, live, last } of moments) {
+    await scrub(v, t);
+    await sleep(500);
+    assert.equal(await v.locator(".calc iframe").first().contentFrame().locator(".list p").last().textContent(), last);
+    const { x, y, width, height } = await crop.boundingBox();
+    const shown = await v.screenshot({ clip: { x: x + 24, y: y + 24, width: width - 48, height: height - 48 } });
+    const off = await v.evaluate(async (pngs) => {
+      const [a, b] = await Promise.all(pngs.map(async (png) => {
+        const i = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob()), c = new OffscreenCanvas(i.width, i.height).getContext("2d");
+        c.drawImage(i, 0, 0);
+        return c.getImageData(0, 0, i.width, i.height);
+      }));
+      return a.width !== b.width || a.height !== b.height ? `${[a.width, a.height, b.width, b.height]}` : a.data.filter((n, i) => Math.abs(n - b.data[i]) > 12).length;
+    }, [live, shown].map((png) => png.toString("base64")));
+    assert.equal(off, 0, last);
+  }
+  assert.equal(await v.locator(".calc li").count(), 0); // no list beside it
+  // On a phone it's smaller, rather than cut off.
+  await v.setViewportSize({ width: 240, height: 900 });
+  await sleep(300);
+  const card = await v.locator(".problem").first().boundingBox(), small = await crop.boundingBox();
+  assert.ok(small.width < 270 && small.x + small.width <= card.x + card.width + 1, `${small.x + small.width} in ${card.x + card.width}`);
+  assert.deepEqual(errors, []);
 });

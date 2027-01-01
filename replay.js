@@ -32,12 +32,22 @@ function makeRoom(doc) {
   if (missing > 0) box.style.minHeight = `${box.getBoundingClientRect().height + missing}px`;
 }
 
-function frame(problem, styles, drawing, onLoad, replayable) {
+// A page of Khan Academy's with only `body` on it, and its styles: those of a page load, css after them.
+function pageOf({ htmlAttrs, bodyAttrs }, styles, load, css, body) {
   const attr = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-  const sheets = (styles?.loads?.[problem.load] ?? styles?.sheets ?? []).map((s) => {
+  const sheets = (styles?.loads?.[load] ?? styles?.sheets ?? []).map((s) => {
     const media = s.media ? ` media="${attr(s.media)}"` : "";
     return s.href ? `<link rel="stylesheet" href="${attr(s.href)}"${media}>` : `<style${media}>${s.css.replace(/<\/style/gi, "<\\/style")}</style>`;
   }).join("");
+  const attrs = (o = {}) => Object.entries(o).map(([k, v]) => ` ${k.replace(/[^\w:-]/g, "")}="${attr(v)}"`).join("");
+  return `<!DOCTYPE html><html${attrs(htmlAttrs)}><head><meta charset="utf-8"><base href="https://www.khanacademy.org/">` +
+    // An extension page's own default font is smaller than a website's.
+    `<style>body{font:14px/1.4 Lato,"Noto Sans",Helvetica,Corbel,sans-serif;color:#21242c}</style>${sheets}` +
+    // Dark mode is a filter: taken off, it's the page in light.
+    `<style>html,body{margin:0;background:#fff;overflow:hidden;filter:none!important}${css}</style></head><body${attrs(bodyAttrs)}>${body}</body></html>`;
+}
+
+function frame(problem, styles, drawing, onLoad, replayable) {
   const iframe = el("iframe", { title: `Question ${problem.index + 1}` });
   // No scripts run in the snapshot; same origin only so its height can be read.
   iframe.setAttribute("sandbox", "allow-same-origin");
@@ -46,13 +56,8 @@ function frame(problem, styles, drawing, onLoad, replayable) {
   const width = problem.width || 900;
   iframe.style.width = `${Math.max(width, problem.viewportWidth || width)}px`;
   iframe.style.height = "400px";
-  const attrs = (o = {}) => Object.entries(o).map(([k, v]) => ` ${k.replace(/[^\w:-]/g, "")}="${attr(v)}"`).join("");
-  iframe.srcdoc = `<!DOCTYPE html><html${attrs(problem.htmlAttrs)}><head><meta charset="utf-8"><base href="https://www.khanacademy.org/">` +
-    // An extension page's own default font is smaller than a website's.
-    `<style>body{font:14px/1.4 Lato,"Noto Sans",Helvetica,Corbel,sans-serif;color:#21242c}</style>${sheets}` +
-    // Focus mode's room above the question (content.js), which snapshots from before the panel's id was kept miss.
-    // Dark mode is a filter: taken off, it's the page in light.
-    `<style>html,body{margin:0;background:#fff;overflow:hidden;filter:none!important}html.ka-stylus-focus .exercise-chrome-content-for-mobile-zoom{padding-top:62px!important}</style></head><body${attrs(problem.bodyAttrs)}>${withDrawing(problem.html, drawing, replayable)}</body></html>`;
+  // Focus mode's room above the question (content.js), which snapshots from before the panel's id was kept miss.
+  iframe.srcdoc = pageOf(problem, styles, problem.load, "html.ka-stylus-focus .exercise-chrome-content-for-mobile-zoom{padding-top:62px!important}", withDrawing(problem.html, drawing, replayable));
   const viewport = el("div", { className: "replay-viewport" });
   const crop = el("div", { className: "frame-crop" }, iframe, viewport);
   crop.style.width = `${width}px`;
@@ -99,10 +104,10 @@ function analyze(events, drawing) {
     else if (e.type === "reload" && i && hidden.at(-1)?.[1] !== Infinity) hidden.push([ev[i - 1].t, e.t]);
     // A reload records "hidden" as the page unloads, and no "visible": anything
     // the user does shows the tab is back.
-    else if (!["shape", "result", "page"].includes(e.type) && hidden.at(-1)?.[1] === Infinity) hidden.at(-1)[1] = e.t;
+    else if (!["shape", "result", "page", "window"].includes(e.type) && hidden.at(-1)?.[1] === Infinity) hidden.at(-1)[1] = e.t;
   }
   // When the user did something: not what the page does by itself, nor scrolling.
-  const did = ev.filter((e) => !["shape", "page", "scroll", "hidden", "visible"].includes(e.type))
+  const did = ev.filter((e) => !["shape", "page", "window", "scroll", "hidden", "visible"].includes(e.type))
     .flatMap((e) => e.type === "stroke" ? [e.t, ...(e.points ?? []).map(([, , dt]) => e.t + dt), e.end ?? e.t] : [e.t])
     .sort((a, b) => a - b);
   const strokes = ev.filter((e) => e.type === "stroke");
@@ -137,9 +142,24 @@ function analyze(events, drawing) {
     erases: strokes.filter(erasing).length,
     shapes: keptShapes(ev.filter((e) => e.type === "shape" || e.type === "reload"), strokes, drawing),
     calculator: ev.filter((e) => e.type === "calculator"),
+    windows: wholeWindows(ev.filter((e) => e.type === "window")),
     pages: ev.filter((e) => e.type === "page"),
     scrolls: ev.filter((e) => e.type === "scroll"),
   };
+}
+
+// Each look of a calculator's window with all of its html and graphs: an event
+// has only what changed (recorder.js).
+function wholeWindows(events) {
+  const whole = new Map(), graphs = new Map();
+  return events.flatMap((e) => {
+    const key = `${e.which} ${e.load}`;
+    if (typeof e.html === "string") whole.set(key, e.html);
+    if (!whole.has(key)) return [];
+    if (e.graphs) graphs.set(key, e.graphs);
+    const base = whole.get(key);
+    return [{ ...e, html: typeof e.html === "string" ? e.html : e.html.map((part) => typeof part === "string" ? part : base.slice(...part)).join(""), graphs: graphs.get(key) ?? [] }];
+  });
 }
 
 // Recordings from before 2026-12-30 have every shape removed by an eraser that
@@ -290,17 +310,75 @@ function tableView(columns) {
   return el("table", {}, row("th", columns.map((c) => c.latex)), ...Array.from({ length: rows }, (_, i) => row("td", columns.map((c) => c.values[i]))));
 }
 
-// What a calculator showed: its graph, if it has one, and formulas at time t,
-// or, at the end (null), the last there was in it.
-function calculatorView(states, name) {
+// A calculator's window exactly as it was, in a page of its own with the
+// styles it had on Khan Academy's.
+function windowView(p, styles, name) {
+  const AROUND = 16; // its shadow; the same as in replay.css
+  const iframe = el("iframe", { title: name }), crop = el("div", { className: "frame-crop" }, iframe), wrap = el("div", { className: "frame-wrap" }, crop);
+  iframe.setAttribute("sandbox", "allow-same-origin");
+  let now = null, load, drawn = null;
+  const fit = () => {
+    if (!now) return;
+    const [width, height] = now.size.map((n) => Math.ceil(n) + 2 * AROUND);
+    // The window, without its shadow, is as wide as the text above it at most.
+    const scale = wrap.clientWidth ? Math.min(1, (wrap.clientWidth - 2 * AROUND) / (width - 2 * AROUND)) : 1;
+    Object.assign(iframe.style, { width: `${Math.max(now.view[0], width)}px`, height: `${Math.max(now.view[1], height)}px` });
+    Object.assign(crop.style, { width: `${width}px`, height: `${height}px`, transform: scale < 1 ? `translateX(${AROUND * (1 - scale)}px) scale(${scale})` : "" });
+    wrap.style.height = `${height * scale}px`;
+  };
+  const draw = () => {
+    fit();
+    const body = iframe.contentDocument?.body;
+    if (!body || iframe.contentDocument.URL !== "about:srcdoc" || drawn === now) return;
+    drawn = now;
+    const t = document.createElement("template");
+    t.innerHTML = now.html;
+    // Without scripts, a page doesn't show canvases.
+    t.content.querySelectorAll("canvas").forEach((canvas, i) => {
+      if (!now.graphs[i]) return;
+      const img = el("img", { src: now.graphs[i], className: canvas.className });
+      img.style.cssText = canvas.style.cssText;
+      canvas.replaceWith(img);
+    });
+    body.replaceChildren(t.content);
+    for (const x of body.querySelectorAll("[data-ka-scroll]")) [x.scrollLeft, x.scrollTop] = x.dataset.kaScroll.split(" ");
+  };
+  iframe.addEventListener("load", () => { drawn = null; if (now) draw(); });
+  addEventListener("resize", fit);
+  const show = (look) => {
+    wrap.hidden = !look;
+    if (!look || look === now) return;
+    now = look;
+    if (load === now.load) return draw();
+    load = now.load;
+    drawn = now; // not on the page of the load before
+    fit();
+    // Its animations are over, and no one is typing in it.
+    iframe.srcdoc = pageOf(p, styles, load, `body{padding:${AROUND}px!important}*,::before,::after{animation-duration:0s!important;animation-delay:0s!important;transition:none!important}`, "");
+  };
+  return { wrap, show };
+}
+
+// What a calculator showed at time t, or, at the end (null), the last there
+// was in it: its window, or in a recording from before those were kept, its
+// graph, if it has one, and formulas.
+function calculatorView(states, name, windows, p, styles) {
   if (!states.some((e) => e.open)) return null;
+  const view = windowView(p, styles, name);
   const image = el("img", { alt: "The calculator's graph" }), list = el("ul");
-  const box = el("div", { className: "calc" }, image, el("div", {}, el("strong", { textContent: name }), list));
+  const lines = el("div", {}, el("strong", { textContent: name }), list), box = el("div", { className: "calc" }, view.wrap, image, lines);
   let shown = null;
   const show = (t) => {
     const now = t === null ? states.findLast((e) => e.formulas?.length) ?? states.findLast((e) => e.open) : states.findLast((e) => e.t <= t);
     box.hidden = !now?.open;
-    if (box.hidden || now === shown) return;
+    if (box.hidden) return;
+    // Its looks from when it opened until it closed. The first is a moment after it opened.
+    const at = states.indexOf(now), from = states.slice(0, at).findLast((e) => !e.open)?.t ?? -Infinity, to = states.slice(at).find((e) => !e.open)?.t ?? Infinity;
+    const looks = windows.filter((w) => w.t >= from && w.t <= to), look = t === null ? looks.at(-1) : looks.findLast((w) => w.t <= t) ?? looks[0];
+    view.show(look);
+    lines.hidden = !!look;
+    if (look) { image.hidden = true; shown = null; return; }
+    if (now === shown) return;
     shown = now;
     // An event has the graph only when it looked different from the one before.
     // Once closed, the next one to open can be of another kind.
@@ -359,8 +437,10 @@ const strokesText = (a) => `${a.strokes.length} stroke${a.strokes.length === 1 ?
 // The question p, and how it was at a time: seek(null) is the end.
 function questionView(p, styles, drawing, events) {
   const a = events?.length ? analyze(events, drawing) : null;
-  const calculators = a ? [calculatorView(a.calculator.filter((e) => !e.which), "Calculator"),
-    calculatorView(a.calculator.filter((e) => e.which === "financial"), "Financial Calculators")].filter(Boolean) : [];
+  const calculators = a ? [[undefined, "Calculator"], ["financial", "Financial Calculators"]].map(([which, name]) => {
+    const of = (events) => events.filter((e) => e.which === which);
+    return calculatorView(of(a.calculator), name, of(a.windows), p, styles);
+  }).filter(Boolean) : [];
   // The replay swaps the page snapshot (when changed), shapes (with smooth
   // mid-stroke progress and live cursor), and scroll viewport; null puts back
   // the final page and drawing as stored last.

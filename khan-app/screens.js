@@ -134,7 +134,7 @@ if (location.pathname.endsWith("/screens.html")) {
       view.seek(null);
       window.kaSeek = view.seek;
       leave = () => { window.kaSeek = () => {}; main.replaceChildren(); };
-      const m = a && marks(a), events = a?.ev.filter((e) => !["page", "shape", "scroll"].includes(e.type)) ?? [];
+      const m = a && marks(a), events = a?.ev.filter((e) => !["page", "window", "shape", "scroll"].includes(e.type)) ?? [];
       put({ title: `Question ${p.index + 1}`, other: a && { text: "Details", do: () => go("details", id, n) }, question: {
         badges: badges(p),
         before: +n > 0 ? () => swap("question", id, `${+n - 1}`) : null, after: +n < problems.length - 1 ? () => swap("question", id, `${+n + 1}`) : null,

@@ -93,7 +93,7 @@ function timelineView({ a, calculators, seek }) {
   const at = el("span", { className: "meta tl-at" });
   const show = () => {
     const t = +slider.value;
-    const last = a.ev.filter((e) => e.t <= t && e.type !== "page").at(-1);
+    const last = a.ev.filter((e) => e.t <= t && e.type !== "page" && e.type !== "window").at(-1);
     at.textContent = `${clock(t - a.start)} / ${clock(span)}${last && t < a.end ? ` · ${eventLabel(last)}` : ""}`;
     seek(t >= a.end ? null : t);
   };

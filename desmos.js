@@ -5,7 +5,7 @@
 (() => {
   if (window !== window.top) return;
   const RELOADED = "ka-stylus-eraser:reloaded", FLUSH = "ka-stylus-eraser:calculator-flush";
-  const TICK_MS = 500, FRAME_MS = 150, IMAGE_MS = 500, SETTLE_MS = 400, WIDTH = 480, HEIGHT = 360;
+  const TICK_MS = 500, FRAME_MS = 150, SETTLE_MS = 400;
 
   // On a small screen, and in a folded section, what's hidden still has its place.
   const isShown = (el) => el.checkVisibility({ visibilityProperty: true });
@@ -14,7 +14,6 @@
   //   isOpen()       it's on the screen
   //   isMoving()     something in it is playing, so what it shows is on its way
   //   read()         { formulas, state }, as in recorder.js's calculator event
-  //   picture()      its graph, or "" without one
   //   stop()         don't tell of changes any more
 
   const isCalculator = (v) => typeof v?.getState === "function" && typeof v.observeEvent === "function";
@@ -32,8 +31,8 @@
   function desmos(el, changed) {
     const calculator = findCalculator(el);
     if (!calculator) return null;
-    // Only the graphing calculator has getExpressions, expressionAnalysis,
-    // screenshot and observe. The others keep their results in their model.
+    // Only the graphing calculator has getExpressions, expressionAnalysis
+    // and observe. The others keep their results in their model.
     const valueOf = (id) => calculator.expressionAnalysis?.[id]?.evaluation?.value ?? calculator.controller?.model?._evaluations?.[id]?.typedConstantValue?.value;
     // The lines in order, each with what Desmos works out for it: a value, or
     // the parameters of a regression.
@@ -52,7 +51,6 @@
       isOpen: () => el.isConnected && isShown(el),
       isMoving: () => calculator.getState().expressions.list.some((x) => x.slider?.isPlaying),
       read() { const state = calculator.getState(); return { formulas: formulas(state.expressions.list), state }; },
-      picture: () => calculator.screenshot?.({ width: WIDTH, height: HEIGHT, targetPixelRatio: 1 }) ?? "",
       stop() { calculator.unobserveEvent("change.kaStylusEraser"); calculator.unobserve?.("graphpaperBounds.kaStylusEraser"); },
     };
   }
@@ -81,7 +79,6 @@
       isOpen: () => first.isConnected && forms().some(isShown),
       isMoving: () => false,
       read: () => ({ formulas: forms().flatMap(lines) }),
-      picture: () => "",
       stop() { seen.disconnect(); for (const form of forms()) form.removeEventListener("input", changed); },
     };
   }
@@ -90,34 +87,28 @@
   // events: a question can have Desmos and the financial ones open at once.
   function follow(selector, connect, which) {
     let el = null, calculator = null;
-    let shown = false, sent = "", image = "", imageAt = 0; // what recorder.js was told last
+    let shown = false, sent = ""; // what recorder.js was told last
     let changedAt = 0, frame = 0, settling = 0;
     const isOpen = () => !!calculator?.isOpen();
-    const tell = (detail) => document.dispatchEvent(new CustomEvent("ka-stylus-eraser:calculator", { detail: JSON.stringify({ ...detail, ...(which && { which }) }) }));
+    // From the calculator itself, for recorder.js to copy its window.
+    const tell = (detail) => (el?.isConnected ? el : document).dispatchEvent(new CustomEvent("ka-stylus-eraser:calculator", { bubbles: true, detail: JSON.stringify({ ...detail, ...(which && { which }) }) }));
 
-    // While it changes, a picture only now and then. Desmos draws and calculates
-    // after telling of a change, so the last one is taken once it has settled.
+    // Desmos calculates after telling of a change, so it's read once more when
+    // it has settled.
     function record(settled) {
       const open = isOpen(), t = changedAt || Date.now(), closing = shown && !open;
       if (calculator && (open || (closing && changedAt))) {
         if (!settled && calculator.isMoving()) return;
         const { formulas, state } = calculator.read(), now = JSON.stringify([state?.graph, state?.expressions, formulas]);
-        let picture = "";
-        if (open && (settled || Date.now() - imageAt >= IMAGE_MS)) {
-          picture = calculator.picture();
-          imageAt = Date.now();
-        }
-        const redrawn = picture && picture !== image;
-        if (now !== sent || redrawn || !shown) tell({ t, open: true, formulas, state, ...(redrawn && { image: picture }) });
+        if (now !== sent || !shown) tell({ t, open: true, formulas, state });
         shown = true;
         sent = now;
-        if (redrawn) image = picture;
       }
       if (closing) closed();
     }
     function closed() {
       shown = false;
-      sent = image = "";
+      sent = "";
       tell({ t: Date.now(), open: false });
     }
     function settle() {
