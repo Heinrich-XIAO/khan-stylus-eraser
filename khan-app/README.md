@@ -17,9 +17,12 @@ The first build makes a key in `~/.config/khan-app/key.jks`. Keep it: Android on
 
     TOOLS=~/tools khan-app/release.sh khan-academy-8-5-2.xapk notes.md
 
-This builds the last commit and releases it in a private GitHub repository (`REPOSITORY`), and the app on your phone then offers it as an update. The script stops if the repository isn't private.
+This builds the last commit and releases it twice on GitHub:
 
-The app reads that repository with a [fine-grained token](https://github.com/settings/personal-access-tokens/new) in `~/.config/khan-app/read-key`. The token goes into the app, so give it that one repository only, with **Contents: Read-only**. If you replace it, or it expires, install the next release by hand.
+- As it is, in a private repository (`REPOSITORY`), for the first install on a phone. The script stops if that repository isn't private.
+- Encrypted, in a public one (`UPDATES`). The app on your phone offers this one as an update, and needs no account or token to read it.
+
+The first release makes the key for the encrypted ones, in `~/.config/khan-app/update-key`, and every release has it inside. Keep it, and keep it private. Anyone who has it, or one of the built apps, can decrypt them all. If you replace it, install the next release by hand.
 
 ## Use it
 

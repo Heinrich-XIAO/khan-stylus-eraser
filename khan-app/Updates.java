@@ -12,16 +12,25 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.SystemClock;
 import android.provider.Settings;
+import java.io.DataInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.GeneralSecurityException;
+import java.util.Arrays;
+import javax.crypto.Cipher;
+import javax.crypto.CipherInputStream;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.PBEKeySpec;
+import javax.crypto.spec.SecretKeySpec;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** The app's own updates: release.sh puts each build in a private repository, and the newest one installs over this one. */
+/** The app's own updates: release.sh puts each build, encrypted, in a public repository, and the newest one installs over this one. */
 final class Updates {
     /** What FeedRow shows above its row. */
     enum Step { NONE, AVAILABLE, DOWNLOADING, INSTALLING, FAILED }
@@ -30,10 +39,10 @@ final class Updates {
 
     private static final String DONE = "app.kapatch.INSTALLED";
     private static final long CHECK_EVERY_MS = 30 * 60000;
-    private static final int TIMEOUT_MS = 25000;
+    private static final int TIMEOUT_MS = 25000, HEAD = 16;
     private static volatile long checkedAt = -CHECK_EVERY_MS;
     private static boolean asked; // for Android's permission
-    private static volatile JSONObject newest; // its file, as GitHub describes it
+    private static volatile String newest; // its tag
 
     private Updates() {}
 
@@ -49,10 +58,8 @@ final class Updates {
             try {
                 JSONObject build = build(activity);
                 if (build == null) return;
-                JSONObject release;
-                try (InputStream in = get(build.getString("latest"), build, "application/vnd.github+json").getInputStream()) { release = new JSONObject(KaPatch.read(in)); }
-                if (release.getString("tag_name").equals(build.getString("tag"))) return;
-                newest = release.getJSONArray("assets").getJSONObject(0);
+                newest = newest(build);
+                if (newest.equals(build.getString("tag"))) return;
                 show(activity, Step.AVAILABLE);
             } catch (IOException | JSONException | RuntimeException e) {
                 checkedAt = -CHECK_EVERY_MS; // perhaps there was no connection
@@ -61,21 +68,31 @@ final class Updates {
         }).start();
     }
 
-    /** What build.sh wrote: this build's release, where the newest is, and a key that only reads that repository. Null if it was built without one. */
+    /** What build.sh wrote: this build's release, where the releases are, and the key they're encrypted with. Null if it was built without one. */
     private static JSONObject build(Context c) throws IOException, JSONException {
         try (InputStream in = c.getAssets().open("ka/build.json")) { return new JSONObject(KaPatch.read(in)); }
         catch (FileNotFoundException e) { return null; }
     }
 
-    private static HttpURLConnection get(String url, JSONObject build, String accept) throws IOException, JSONException {
-        HttpURLConnection http = open(url);
-        http.setInstanceFollowRedirects(false); // the file is on another host, which mustn't get the key
-        http.setRequestProperty("Authorization", "Bearer " + build.getString("key"));
-        http.setRequestProperty("Accept", accept);
+    /** GitHub answers .../releases/latest with the address of the newest release, which ends in its tag. Unlike its API, that has no limit per address, which phones share. */
+    private static String newest(JSONObject build) throws IOException, JSONException {
+        HttpURLConnection http = open(build.getString("releases") + "/latest");
+        http.setInstanceFollowRedirects(false);
         int status = http.getResponseCode();
-        if (status == 302) { http = open(http.getHeaderField("Location")); status = http.getResponseCode(); }
-        if (status != 200) throw new IOException("HTTP " + status);
-        return http;
+        String to = http.getHeaderField("Location");
+        http.disconnect();
+        if (status != 302 || to == null || !to.contains("/releases/tag/")) throw new IOException("HTTP " + status + " " + to);
+        return Uri.parse(to).getLastPathSegment();
+    }
+
+    /** What release.sh's "openssl enc" wrote: "Salted__", 8 bytes of salt, and the app. Whether it's really ours is for Android to check, by its signature. */
+    private static InputStream decrypted(InputStream in, String key) throws IOException, GeneralSecurityException {
+        byte[] head = new byte[HEAD];
+        new DataInputStream(in).readFully(head);
+        byte[] made = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(new PBEKeySpec(key.toCharArray(), Arrays.copyOfRange(head, 8, HEAD), 1, 384)).getEncoded();
+        Cipher cipher = Cipher.getInstance("AES/CTR/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(made, 0, 32, "AES"), new IvParameterSpec(made, 32, 16));
+        return new CipherInputStream(in, cipher);
     }
 
     private static HttpURLConnection open(String url) throws IOException {
@@ -97,12 +114,12 @@ final class Updates {
         show(activity, Step.DOWNLOADING);
         new Thread(() -> {
             try { install(activity); }
-            catch (IOException | JSONException | RuntimeException e) { android.util.Log.w("KaPatch", "update", e); show(activity, Step.FAILED); }
+            catch (IOException | JSONException | GeneralSecurityException | RuntimeException e) { android.util.Log.w("KaPatch", "update", e); show(activity, Step.FAILED); }
         }).start();
     }
 
     /** From Android 12 on, an app may replace itself without Android asking again. */
-    private static void install(Activity activity) throws IOException, JSONException {
+    private static void install(Activity activity) throws IOException, JSONException, GeneralSecurityException {
         PackageInstaller installer = activity.getPackageManager().getPackageInstaller();
         for (PackageInstaller.SessionInfo old : installer.getMySessions()) installer.abandonSession(old.getSessionId()); // cut short
         PackageInstaller.SessionParams about = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
@@ -110,8 +127,11 @@ final class Updates {
         if (Build.VERSION.SDK_INT >= 31) about.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
         int id = installer.createSession(about);
         try (PackageInstaller.Session session = installer.openSession(id)) {
-            long size = newest.getLong("size"), done = 0;
-            try (InputStream in = get(newest.getString("url"), build(activity), "application/octet-stream").getInputStream(); OutputStream out = session.openWrite("app", 0, size)) {
+            JSONObject build = build(activity);
+            HttpURLConnection http = open(build.getString("releases") + "/download/" + newest + "/app.enc");
+            if (http.getResponseCode() != 200) throw new IOException("HTTP " + http.getResponseCode());
+            long size = http.getContentLengthLong() - HEAD, done = 0;
+            try (InputStream in = decrypted(http.getInputStream(), build.getString("key")); OutputStream out = session.openWrite("app", 0, size)) {
                 byte[] part = new byte[65536];
                 for (int n; (n = in.read(part)) > 0;) {
                     out.write(part, 0, n);
