@@ -1,7 +1,7 @@
 // Dictated takes with their sound, kept in the browser for benchmarks. Shared
 // by background.js, which stores them, and viewer.js, which hands them out.
-//   takes: { id, at, path, into, audio, lines, context, early, transcript, ops, model, heard, sttMs, modelMs, totalMs, error }
-//          audio: the WAV that was sent, a Blob; lines: the scratchpad's before it; early: transcribed before the
+//   takes: { id, at, path, into, audio, lines, target, context, early, transcript, ops, model, heard, sttMs, modelMs, totalMs, error }
+//          audio: the WAV that was sent, a Blob; lines: the scratchpad's before it; target: the number of the one it's about, or 0; early: transcribed before the
 //          key was let go; ops: the edits that came back; error: instead of them, if it failed
 const TakesDB = (() => {
   let db;
