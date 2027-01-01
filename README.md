@@ -2,7 +2,7 @@
 
 # Khan Academy Stylus Eraser
 
-Chromium extension: hold the stylus side button (right click), or use the pen's eraser end, to erase on the Khan Academy scratchpad. The previous tool comes back when the pen lifts. A double right click (two quick taps with the side button held) is Undo.
+Chromium extension: hold the stylus side button (right click), or use the pen's eraser end, to erase on the Khan Academy scratchpad. The previous tool comes back when the pen lifts. A double right click (two quick taps with the side button held) is Undo; holding the second press opens a history menu to scrub or step back and forward through your current scratchpad.
 
 Starting to draw on an exercise with the pen opens the scratchpad if it's closed, and the stroke lands on it. In focus mode the mouse and a finger do the same, except that a finger scrolls a question taller than the screen. Taps on buttons, answer choices and input fields still work as usual, and a press just beside an answer field, or while the pointer is moving towards one, doesn't open the scratchpad.
 

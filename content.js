@@ -676,21 +676,27 @@ const kaPad = (() => {
 // Right click / barrel button / eraser end of a stylus on the Khan Academy
 // scratchpad: switch to the eraser tool, replay the stroke as a normal left
 // button stroke, then switch back to the previous tool when the pen lifts.
-// Two quick taps are Undo.
+// Two quick taps are Undo; holding the second press opens the scratchpad
+// history menu.
 (() => {
   const RIGHT = 2, ERASER_END = 5;
   const BUTTONS_RIGHT = 2, BUTTONS_ERASER_END = 32;
   const TAP_MS = 300, TAP_PX = 8;          // a tap is shorter than this, and moves less
   const DOUBLE_MS = 400, DOUBLE_PX = 24;   // the second one follows this soon, this close
+  const SCRUB_START_PX = 12;               // drag this far while holding to scrub and commit on release
+  const MAX_HISTORY = 100;
   const debug = () => localStorage.getItem("kaStylusEraserDebug") === "1";
   const log = (...a) => debug() && console.log("[ka-stylus-eraser]", ...a);
 
   const synthetic = new WeakSet();
-  // held: a second press, which is Undo if it stays a tap and erases if it moves.
-  let session = null; // { pointerId, restore, ready, queue, ended, held }
+  // held: a second press, which is Undo if it stays a tap, erases if it moves,
+  // and opens the history menu if held still for TAP_MS.
+  // menu: the history menu is open while this press is still held.
+  let session = null; // { pointerId, restore, ready, queue, ended, held, menu, timer }
   let down = null;    // the press under way, { x, y, at, moved, count }: how many shapes there were before it
   let tap = null;     // the last press, if it was a tap: down, with its end as at
   let lastEnd = 0;
+  let lastWasErase = false;
 
   const label = (el) =>
     [el.getAttribute("aria-label"), el.getAttribute("title"),
@@ -719,11 +725,400 @@ const kaPad = (() => {
       tools.find((el) => /\b(pen|pencil|draw|marker)\b/i.test(label(el)));
   }
 
+  const isPenActive = () => {
+    const pad = kaPad.state();
+    if (pad) return pad.tool === "pen";
+    const eraser = findEraser();
+    if (!eraser || isActive(eraser)) return false;
+    const tool = currentTool(eraser);
+    return !!tool && (/\b(pen|pencil|draw|marker)\b/i.test(label(tool)) ||
+      tool === toolbarOf(eraser).querySelector('[role="radio"]'));
+  };
+
   const isEraseDown = (e) =>
     e.button === RIGHT || e.button === ERASER_END ||
     (e.buttons & (BUTTONS_RIGHT | BUTTONS_ERASER_END)) !== 0;
 
   const onDrawingSurface = (el) => el instanceof Element && !!el.closest("canvas, svg");
+
+  // ---- scratchpad history tracker & floating menu ----
+  const shapesGroup = () => document.querySelector("#drawing-area-shapes-group");
+  const shapeEls = (group) => [...(group?.children ?? [])].filter((el) => el.localName !== "rect");
+  // By number: an eraser that hits nothing still puts copies in the strokes' place. Its own box is a rect.
+  const shapeCount = () => document.querySelectorAll("#drawing-area-shapes-group > :not(rect)").length;
+
+  const history = (() => {
+    let entries = [];       // [{ key, nodes: [{ node, values }], count }]
+    let index = 0;
+    let currentQKey = "";
+    let currentRenderer = null;
+    let observedGroup = null;
+    let settleTimer = 0;
+    let suppressing = false;
+    let activePointers = new Set();
+
+    // Open menu state
+    let menu = null; // { startIndex, previewIndex, holding, anchorX, scrubbed, swallowUpId }
+
+    function snapshot(group) {
+      const els = shapeEls(group);
+      const nodes = els.map((el) => {
+        const copy = el.cloneNode(true);
+        const values = [...el.querySelectorAll("textarea")].map((t) => t.value);
+        copy.querySelectorAll("textarea").forEach((t, i) => { t.textContent = values[i]; });
+        return { node: copy, values };
+      });
+      const key = nodes.map(({ node, values }) =>
+        node.outerHTML + (values.length ? "\0" + values.join("\0") : "")
+      ).join("\n");
+      return { key, nodes, count: els.length };
+    }
+
+    function applySnapshot(group, snap) {
+      const copies = snap.nodes.map(({ node, values }) => {
+        const copy = node.cloneNode(true);
+        copy.querySelectorAll("textarea").forEach((t, i) => { t.value = values[i]; });
+        return copy;
+      });
+      group.replaceChildren(...copies);
+    }
+
+    function questionKey() {
+      const progress = document.querySelector('[data-testid^="exercise-progress-"][data-testid$="-current"]');
+      const idx = progress?.dataset.testid.match(/^exercise-progress-(\d+)-/)?.[1] ?? "";
+      return `${location.pathname}#${idx}`;
+    }
+
+    function checkQuestion() {
+      const group = shapesGroup();
+      if (!group) return false;
+      const qKey = questionKey();
+      const renderer = document.querySelector(".perseus-renderer");
+      if (qKey !== currentQKey || (renderer && currentRenderer && renderer !== currentRenderer)) {
+        currentQKey = qKey;
+        currentRenderer = renderer;
+        entries = [snapshot(group)];
+        index = 0;
+        if (menu) closeMenu(false);
+        return true;
+      }
+      if (renderer) currentRenderer = renderer;
+      return false;
+    }
+
+    function record() {
+      clearTimeout(settleTimer);
+      settleTimer = 0;
+      if (suppressing || menu) return;
+      const group = shapesGroup();
+      if (!group) return;
+      if (checkQuestion()) return;
+      if (!entries.length) { entries = [snapshot(group)]; index = 0; return; }
+      const snap = snapshot(group);
+      if (snap.key === entries[index].key) return;
+      // Stepping back or forward (e.g. Khan Academy's Undo) keeps the rest of the history.
+      if (index > 0 && snap.key === entries[index - 1].key) { index--; return; }
+      if (index + 1 < entries.length && snap.key === entries[index + 1].key) { index++; return; }
+      entries = entries.slice(0, index + 1);
+      entries.push(snap);
+      if (entries.length > MAX_HISTORY) entries.shift();
+      index = entries.length - 1;
+    }
+
+    function scheduleRecord(ms = 80) {
+      if (suppressing || menu) return;
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        if (!activePointers.size) record();
+      }, ms);
+    }
+
+    const groupObserver = new MutationObserver(() => scheduleRecord(80));
+
+    function attach() {
+      const group = shapesGroup();
+      if (group !== observedGroup) {
+        groupObserver.disconnect();
+        observedGroup = group;
+        if (group) {
+          groupObserver.observe(group, {
+            childList: true, subtree: true, characterData: true,
+            attributes: true, attributeFilter: ["d", "x", "y", "width", "height", "transform"],
+          });
+          if (!checkQuestion() && !entries.length) {
+            entries = [snapshot(group)];
+            index = 0;
+          }
+        }
+      } else if (group) {
+        checkQuestion();
+      }
+      if (menu && (!group || !group.closest('[data-testid="drawing-area"]')?.getClientRects().length)) {
+        closeMenu(true);
+      }
+    }
+
+    kaObserve(attach);
+    attach();
+
+    window.addEventListener("input", (e) => {
+      if (e.target instanceof Element && e.target.closest("#drawing-area-shapes-group")) scheduleRecord(150);
+    }, { capture: true, signal: kaLifetime });
+
+    window.addEventListener("pointerdown", (e) => {
+      if (synthetic.has(e) || kaUnseen.has(e)) return;
+      if (onDrawingSurface(e.target)) activePointers.add(e.pointerId);
+    }, { capture: true, signal: kaLifetime });
+    const releasePointer = (e) => {
+      if (!activePointers.delete(e.pointerId)) return;
+      if (!activePointers.size && !suppressing && !menu) scheduleRecord(60);
+    };
+    window.addEventListener("pointerup", releasePointer, { capture: true, signal: kaLifetime });
+    window.addEventListener("pointercancel", releasePointer, { capture: true, signal: kaLifetime });
+
+    const domKey = () => {
+      const group = shapesGroup();
+      return group ? snapshot(group).key : "";
+    };
+    const currentKey = () => entries[index]?.key ?? "";
+
+    // Undo an accidental erase from the first tap of a double right click
+    // without leaving that intermediate erase in our history.
+    function undoAccidentalErase(t) {
+      const group = shapesGroup();
+      if (!group || !t) return false;
+      const preKey = snapshot(group).key;
+      const erased = shapeCount() < t.count || (t.beforeKey !== undefined && preKey !== t.beforeKey);
+      if (!erased) return false;
+      clearTimeout(settleTimer);
+      settleTimer = 0;
+      suppressing = true;
+      if (entries.length > 1 && entries[index]?.key === preKey && entries[index - 1]?.key === t.beforeKey) {
+        entries.pop();
+        index--;
+      }
+      if (kaPad.canUndo()) kaPad.undo();
+      else if (entries[index]?.key === t.beforeKey) applySnapshot(group, entries[index]);
+      groupObserver.takeRecords();
+      if (snapshot(group).key === t.beforeKey) {
+        suppressing = false;
+      } else {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          groupObserver.takeRecords();
+          suppressing = false;
+        }));
+      }
+      return true;
+    }
+
+    // ---- menu UI (shadow DOM) ----
+    const host = document.createElement("div");
+    host.setAttribute("data-ka-history", "");
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>${KaUI.css}
+      :host { position: fixed; left: 0; top: 0; z-index: 2147483647; user-select: none; touch-action: none; }
+      .panel { width: 320px; padding: 16px; }
+      .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+      .title { font-weight: 700; font-size: 16px; line-height: 20px; }
+      .meta { color: #5f6167; font-variant-numeric: tabular-nums; font-size: 12px; line-height: 16px; }
+      .controls { display: flex; align-items: center; gap: 8px; }
+      input[type="range"] { flex: 1; min-width: 0; }
+      .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; min-height: 32px; }
+      .hint { color: #5f6167; font-size: 12px; line-height: 16px; }
+      .actions { display: flex; gap: 16px; margin-left: auto; }
+    </style>
+    <div class="panel popover" role="dialog" aria-label="Scratchpad history">
+      <div class="head"><span class="title">History</span><span class="meta"></span></div>
+      <div class="controls">
+        <button type="button" class="step icon-button small" data-dir="-1" aria-label="Previous state">${KaUI.icon("left")}</button>
+        <input type="range" min="0" max="0" value="0" aria-label="Scratchpad history">
+        <button type="button" class="step icon-button small" data-dir="1" aria-label="Next state">${KaUI.icon("right")}</button>
+      </div>
+      <div class="foot">
+        <span class="hint"></span>
+        <div class="actions">
+          <button type="button" class="cancel small tertiary">Cancel</button>
+          <button type="button" class="done small primary">Done</button>
+        </div>
+      </div>
+    </div>`;
+
+    const panel = root.querySelector(".panel");
+    const metaEl = root.querySelector(".meta");
+    const slider = root.querySelector('input[type="range"]');
+    const prevBtn = root.querySelector('[data-dir="-1"]');
+    const nextBtn = root.querySelector('[data-dir="1"]');
+    const hintEl = root.querySelector(".hint");
+    const actionsEl = root.querySelector(".actions");
+    const cancelBtn = root.querySelector(".cancel");
+    const doneBtn = root.querySelector(".done");
+
+    function renderMenu() {
+      if (!menu) return;
+      const max = Math.max(0, entries.length - 1);
+      const cur = menu.previewIndex;
+      const count = entries[cur]?.count ?? 0;
+      const shapeText = count === 0 ? "Empty" : count === 1 ? "1 shape" : `${count} shapes`;
+      metaEl.textContent = `${cur} of ${max}`;
+      slider.setAttribute("aria-valuetext", shapeText);
+      slider.style.setProperty("--fill", `${max ? 100 * cur / max : 0}%`);
+      slider.max = String(max);
+      slider.value = String(cur);
+      slider.disabled = max === 0;
+      prevBtn.disabled = cur <= 0;
+      nextBtn.disabled = cur >= max;
+      if (menu.holding) {
+        hintEl.hidden = false;
+        hintEl.textContent = max === 0 ? "No history yet" : "Drag left or right to scrub";
+        actionsEl.hidden = true;
+      } else {
+        hintEl.hidden = max > 0;
+        hintEl.textContent = "No history yet";
+        actionsEl.hidden = false;
+      }
+    }
+
+    function preview(targetIndex) {
+      if (!menu) return;
+      const max = Math.max(0, entries.length - 1);
+      const next = Math.max(0, Math.min(max, targetIndex));
+      if (next === menu.previewIndex) return;
+      menu.previewIndex = next;
+      const group = shapesGroup();
+      if (group && entries[next]) {
+        suppressing = true;
+        applySnapshot(group, entries[next]);
+        groupObserver.takeRecords();
+        suppressing = false;
+      }
+      renderMenu();
+    }
+
+    function commit(targetIndex) {
+      const group = shapesGroup();
+      const startIndex = menu.startIndex;
+      if (!group || !entries[targetIndex]) { index = targetIndex; return; }
+      suppressing = true;
+      if (targetIndex !== startIndex) {
+        // Let Khan Academy snapshot the pre-jump state for its own Undo button.
+        if (entries[startIndex] && isPenActive()) {
+          applySnapshot(group, entries[startIndex]);
+          kaPressPen(group);
+        }
+        applySnapshot(group, entries[targetIndex]);
+        // Re-attach Khan Academy's handlers on restored text notes.
+        const hasNotes = [...group.children].some((el) => el.localName === "foreignObject");
+        if (hasNotes && isPenActive() && kaPad.canUndo()) {
+          kaPressPen(group);
+          kaPad.undo({ unseen: true });
+        }
+      } else if (domKey() !== entries[startIndex].key) {
+        applySnapshot(group, entries[startIndex]);
+      }
+      groupObserver.takeRecords();
+      index = targetIndex;
+      suppressing = false;
+    }
+
+    function closeMenu(apply) {
+      if (!menu) return;
+      const target = apply ? menu.previewIndex : menu.startIndex;
+      commit(target);
+      menu = null;
+      host.remove();
+    }
+
+    prevBtn.addEventListener("click", () => preview(menu.previewIndex - 1));
+    nextBtn.addEventListener("click", () => preview(menu.previewIndex + 1));
+    slider.addEventListener("input", () => preview(+slider.value));
+    cancelBtn.addEventListener("click", () => closeMenu(false));
+    doneBtn.addEventListener("click", () => closeMenu(true));
+    panel.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); });
+
+    // Outside click/tap commits and closes; on the drawing surface it is swallowed
+    // so dismissing doesn't leave a stray dot.
+    function onOutsidePointer(e) {
+      if (!menu || menu.holding) return;
+      if (e.type === "pointerdown") {
+        if (e.composedPath().includes(host)) return;
+        const onPad = onDrawingSurface(e.target);
+        closeMenu(true);
+        if (onPad) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          swallowUpId = e.pointerId;
+        }
+      } else if (swallowUpId !== null && e.pointerId === swallowUpId) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.type === "pointerup" || e.type === "pointercancel") swallowUpId = null;
+      }
+    }
+    let swallowUpId = null;
+
+    function onKey(e) {
+      if (!menu) return;
+      if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); closeMenu(false); }
+      else if (e.key === "Enter") { e.preventDefault(); e.stopImmediatePropagation(); closeMenu(true); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); e.stopImmediatePropagation(); preview(menu.previewIndex - 1); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); e.stopImmediatePropagation(); preview(menu.previewIndex + 1); }
+      else if (e.key === "Home") { e.preventDefault(); e.stopImmediatePropagation(); preview(0); }
+      else if (e.key === "End") { e.preventDefault(); e.stopImmediatePropagation(); preview(entries.length - 1); }
+    }
+
+    const cap = { capture: true, passive: false, signal: kaLifetime };
+    for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(t, onOutsidePointer, cap);
+    window.addEventListener("keydown", onKey, cap);
+
+    function open(x, y, { holding = true, skipRecord = false } = {}) {
+      attach();
+      if (!skipRecord) record();
+      if (!entries.length) {
+        const group = shapesGroup();
+        if (group) { entries = [snapshot(group)]; index = 0; }
+      }
+      menu = { startIndex: index, previewIndex: index, holding, anchorX: x, scrubbed: false };
+      renderMenu();
+      if (!host.isConnected) document.documentElement.append(host);
+      const { width, height } = panel.getBoundingClientRect();
+      const pad = 12;
+      const left = Math.max(pad, Math.min(innerWidth - width - pad, Math.round(x - width / 2)));
+      const above = y - height - 18;
+      const top = above >= pad ? Math.round(above) : Math.min(innerHeight - height - pad, Math.round(y + 18));
+      host.style.left = `${left}px`;
+      host.style.top = `${Math.max(pad, top)}px`;
+    }
+
+    function scrubMove(x) {
+      if (!menu || !menu.holding || entries.length <= 1) return;
+      const dx = x - menu.anchorX;
+      if (!menu.scrubbed && Math.abs(dx) < SCRUB_START_PX) return;
+      menu.scrubbed = true;
+      const stepPx = Math.max(12, Math.min(32, 240 / (entries.length - 1)));
+      preview(menu.startIndex + Math.round(dx / stepPx));
+    }
+
+    function scrubEnd(cancelled) {
+      if (!menu) return;
+      if (cancelled) return closeMenu(false);
+      if (menu.scrubbed) return closeMenu(true);
+      menu.holding = false;
+      renderMenu();
+    }
+
+    function destroy() {
+      clearTimeout(settleTimer);
+      groupObserver.disconnect();
+      if (menu) closeMenu(false);
+      host.remove();
+    }
+
+    return {
+      open, scrubMove, scrubEnd, undoAccidentalErase, record, domKey, currentKey,
+      isOpen: () => !!menu,
+      destroy,
+    };
+  })();
 
   // Clone an event as a plain left-button event.
   function asLeftButton(e) {
@@ -794,43 +1189,78 @@ const kaPad = (() => {
 
   function finish(s) {
     lastEnd = performance.now();
+    lastWasErase = true;
     if (session === s) session = null;
     if (s.restore) setTimeout(s.restore, 0);
     log("end");
   }
 
-  // By number: an eraser that hits nothing still puts copies in the strokes' place. Its own box is a rect.
-  const shapeCount = () => document.querySelectorAll("#drawing-area-shapes-group > :not(rect)").length;
   // If the first tap hit something, that was a step of its own: take it back too.
   function undo() {
-    const erased = shapeCount() < tap.count;
+    const t = tap;
+    const erased = history.undoAccidentalErase(t);
     log("undo", { erased });
     kaPad.undo();
-    if (erased) kaPad.undo();
     tap = null;
     session = null;
     lastEnd = performance.now();
+    lastWasErase = false;
+    requestAnimationFrame(() => requestAnimationFrame(() => history.record()));
+  }
+
+  function openHistory() {
+    if (!session?.held) return;
+    const t = tap;
+    const erased = history.undoAccidentalErase(t);
+    log("history", { erased });
+    tap = null;
+    session.held = false;
+    session.menu = true;
+    session.queue.length = 0;
+    const x = down.x, y = down.y;
+    const show = () => {
+      if (kaLifetime.aborted) return;
+      history.open(x, y, { holding: !!session?.menu, skipRecord: erased });
+    };
+    if (!erased || history.domKey() === t.beforeKey) show();
+    else requestAnimationFrame(() => requestAnimationFrame(show));
   }
 
   function onPointer(e) {
     if (synthetic.has(e)) return;
+    if (history.isOpen() && !session?.menu) return;
     const now = performance.now();
     if (e.type === "pointerdown") {
       if (session) return;
       if (!isEraseDown(e) || !onDrawingSurface(e.target)) { tap = null; return; }
-      const second = tap && now - tap.at < DOUBLE_MS && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < DOUBLE_PX && kaPad.canUndo();
-      down = { x: e.clientX, y: e.clientY, at: now, moved: false, count: shapeCount() };
+      const second = tap && now - tap.at < DOUBLE_MS && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < DOUBLE_PX && (kaPad.canUndo() || shapesGroup());
+      if (!second) history.record();
+      down = { x: e.clientX, y: e.clientY, at: now, moved: false, count: shapeCount(), beforeKey: history.currentKey() };
       if (!second) { tap = null; return start([e]); }
       swallow(e);
-      session = { pointerId: e.pointerId, ready: false, queue: [e], ended: false, held: true };
+      session = { pointerId: e.pointerId, ready: false, queue: [e], ended: false, held: true, timer: 0 };
+      session.timer = setTimeout(openHistory, TAP_MS);
       return;
     }
     if (!session || e.pointerId !== session.pointerId) return;
+    if (session.menu) {
+      swallow(e);
+      if (e.type === "pointermove") history.scrubMove(e.clientX);
+      else if (e.type === "pointerup" || e.type === "pointercancel") {
+        session = null;
+        lastEnd = now;
+        lastWasErase = false;
+        history.scrubEnd(e.type === "pointercancel");
+      }
+      return;
+    }
     down.moved ||= Math.hypot(e.clientX - down.x, e.clientY - down.y) > TAP_PX;
     const isTap = e.type === "pointerup" && !down.moved && now - down.at < TAP_MS;
     if (session.held) {
-      if (isTap) { swallow(e); return undo(); }
+      if (isTap) { clearTimeout(session.timer); swallow(e); return undo(); }
+      if (e.type === "pointercancel") { clearTimeout(session.timer); tap = null; session = null; return; }
       if (e.type === "pointermove" && !down.moved) return forward(e);
+      clearTimeout(session.timer);
       tap = null;
       start([...session.queue, e]);
     } else forward(e);
@@ -845,9 +1275,10 @@ const kaPad = (() => {
   // Compatibility mouse events that follow the pointer events.
   function onMouse(e) {
     if (synthetic.has(e)) return;
+    if (session?.menu) return swallow(e);
     const recent = performance.now() - lastEnd < 400;
     if (session) forward(e);
-    else if (recent && e.type === "mouseup") { swallow(e); replay(e); }
+    else if (recent && e.type === "mouseup") { swallow(e); if (lastWasErase) replay(e); }
   }
 
   function onMenu(e) {
@@ -859,6 +1290,7 @@ const kaPad = (() => {
   for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(t, onPointer, opts);
   for (const t of ["mousedown", "mousemove", "mouseup"]) window.addEventListener(t, onMouse, opts);
   for (const t of ["contextmenu", "auxclick"]) window.addEventListener(t, onMenu, opts);
+  kaLifetime.addEventListener("abort", () => { clearTimeout(session?.timer); history.destroy(); });
 })();
 
 // Starting a pen stroke on the exercise while the scratchpad is closed opens
@@ -876,7 +1308,7 @@ const kaPad = (() => {
     // A number line puts its dot wherever it is pressed.
     '.perseus-widget-interactive-number-line .graphie, ' +
     // The problem feed's bar and buttons (feed.js), the notice of tabs.js, and dictate.js's Retry.
-    '[data-ka-feed], [data-ka-strip], [data-ka-feed-launch], [data-ka-tabs], [data-ka-dictate], [data-ka-prev], [data-ka-prev-modal], [data-ka-ztable], [data-ka-ztable-window]';
+    '[data-ka-feed], [data-ka-strip], [data-ka-feed-launch], [data-ka-tabs], [data-ka-dictate], [data-ka-history], [data-ka-prev], [data-ka-prev-modal], [data-ka-ztable], [data-ka-ztable-window]';
 
   // Graph points, number lines, bars and sorting cards are bare elements with
   // no role: their cursor tells that they can be dragged or clicked, or that a
