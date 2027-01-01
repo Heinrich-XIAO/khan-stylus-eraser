@@ -69,7 +69,7 @@ final class Updates {
     }
 
     /** What build.sh wrote: this build's release, where the releases are, and the key they're encrypted with. Null if it was built without one. */
-    private static JSONObject build(Context c) throws IOException, JSONException {
+    static JSONObject build(Context c) throws IOException, JSONException {
         try (InputStream in = c.getAssets().open("ka/build.json")) { return new JSONObject(KaPatch.read(in)); }
         catch (FileNotFoundException e) { return null; }
     }

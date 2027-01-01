@@ -39,12 +39,14 @@ public final class FeedRow extends ContentProvider implements Application.Activi
         View all = activity.getWindow().getDecorView();
         View[] home = {null};
         boolean[] due = {false};
+        Version version = new Version(activity);
         // React Native lays its views out without Android's layout events, so look after the page has drawn.
         all.getViewTreeObserver().addOnPreDrawListener(() -> {
             if (due[0]) return true;
             due[0] = true;
             all.postDelayed(() -> {
                 due[0] = false;
+                version.show(all);
                 if (home[0] == null || !home[0].isAttachedToWindow()) home[0] = find(all);
                 if (home[0] != null && place(activity, (ViewGroup) home[0])) SyncPrompt.show(activity);
             }, LOOK_MS);
