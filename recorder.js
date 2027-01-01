@@ -94,7 +94,7 @@
       cloneCanvases[i].replaceWith(img);
     });
 
-    clone.querySelectorAll("script, noscript").forEach((el) => el.remove());
+    clone.querySelectorAll("script, noscript, [data-ka-space]").forEach((el) => el.remove());
     // The drawing is stored on its own (onDrawingChange); the viewer draws it
     // into this empty drawing area.
     const cloneArea = clone.querySelector('[data-testid="drawing-area"]');

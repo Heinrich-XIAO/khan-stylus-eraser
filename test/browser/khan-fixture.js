@@ -165,7 +165,7 @@ if (typeof window !== "undefined") (() => {
     if (CFG.real) {
       const content = $("#content-library-content-panel"), renderer = $(".perseus-renderer"), foot = [...$("#ex").parentElement.children].filter((c) => c.id !== "ex"), title = content.querySelector("header");
       content.innerHTML = `<div id="panel" style="height:${CFG.real}px;overflow-y:auto"><div class="bibliotron-exercise" style="position:relative"><div id="ex" style="position:relative">
-        <div class="exercise-chrome-content-for-mobile-zoom"><div id="box" style="min-height:${CFG.tall || CFG.real}px"></div></div></div></div></div>`;
+        <div class="exercise-chrome-content-for-mobile-zoom" style="overflow:auto"><div id="box" style="min-height:${CFG.tall || CFG.real}px"></div></div></div></div></div>`;
       title.style.cssText = "display:block;height:160px"; $("#ex").before(title);
       renderer.style.cssText = "max-width:600px;margin:0 auto"; $("#box").append(renderer); $("#ex").append(area); content.append(...foot);
       if (!F.opened) { F.opened = true; $("#panel").scrollTop = 160; }

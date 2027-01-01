@@ -132,10 +132,10 @@ const kaLines = { at: null, hold: null, release: null }; // at(event): the line 
   let tappedAt = -Infinity; // by the events' own times: a busy page hears of the click long after the tap
   const when = (e) => kaSamples.get(e) ?? e.timeStamp;
 
-  const BUTTON = 'button, [role="button"], [data-ka-ztable]'; // the last is ztable.js's, which has its label there
+  const BUTTON = 'button, [role="button"], [data-ka-ztable], [data-ka-space]'; // ztable.js's, which has its label there, and space.js's
   const FOLD = ".perseus-renderer button[aria-expanded][aria-controls]:not([aria-haspopup])"; // Perseus's explanation widget: its label can be anything
   const NEXT_HINT = ".perseus-hint-renderer ~ button"; // "Get another hint (1/5)", under the hints
-  const isTool = (button) => (button.matches(`${FOLD}, ${NEXT_HINT}`) || /^\s*(show|hide)\s/i.test(button.getAttribute("data-ka-ztable") ?? button.textContent)) && !button.disabled && button.getAttribute("aria-disabled") !== "true";
+  const isTool = (button) => (button.matches(`${FOLD}, ${NEXT_HINT}, [data-ka-space]`) || /^\s*(show|hide)\s/i.test(button.getAttribute("data-ka-ztable") ?? button.textContent)) && !button.disabled && button.getAttribute("aria-disabled") !== "true";
   function toolButton(e) {
     const pad = e.target instanceof Element && !e.target.closest(OWN) && e.target.closest(PAD);
     if (!pad) return null;
@@ -1308,7 +1308,7 @@ const kaPad = (() => {
     // A number line puts its dot wherever it is pressed.
     '.perseus-widget-interactive-number-line .graphie, ' +
     // The problem feed's bar and buttons (feed.js), the notice of tabs.js, and dictate.js's Retry.
-    '[data-ka-feed], [data-ka-strip], [data-ka-feed-launch], [data-ka-tabs], [data-ka-dictate], [data-ka-history], [data-ka-prev], [data-ka-prev-modal], [data-ka-ztable], [data-ka-ztable-window]';
+    '[data-ka-feed], [data-ka-strip], [data-ka-feed-launch], [data-ka-tabs], [data-ka-dictate], [data-ka-history], [data-ka-prev], [data-ka-prev-modal], [data-ka-ztable], [data-ka-ztable-window], [data-ka-space]';
 
   // Graph points, number lines, bars and sorting cards are bare elements with
   // no role: their cursor tells that they can be dragged or clicked, or that a

@@ -14,6 +14,8 @@ While you're answering practice questions, focus mode is on: the left content li
 
 While the scratchpad is open, a tap on a button such as **Show Calculator** or **Hide Calculator**, or on something that unfolds in the question, such as **AP Chemistry equations and constants**, or on **Get another hint**, goes through to it. The scratchpad's grid leaves a gap around those buttons, so you can see which ones they are. A line drawn across the button is still a line.
 
+For more room, press **Add space** at the bottom of the open scratchpad. Each press makes it half a screen longer and scrolls there. Your drawing stays where it is, and the next question starts at the usual size.
+
 If the page moves while you draw, because something above the question comes or goes, the line keeps its shape and its place beside the question.
 
 Once you move on to the next question in a set, the back arrow in the exercise's footer (**Previous question**) shows the one before it: the question, your answer, your drawing and its step-by-step solution, even if you never opened it. Its arrows go to the earlier ones. **Esc** or **Close** returns to where you were.

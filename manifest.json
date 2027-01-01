@@ -39,6 +39,7 @@
       "js": [
         "previous.js",
         "ztable.js",
+        "space.js",
         "recorder.js",
         "progress.js",
         "work.js",
