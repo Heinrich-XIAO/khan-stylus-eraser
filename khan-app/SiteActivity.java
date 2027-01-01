@@ -49,7 +49,6 @@ public final class SiteActivity extends Activity {
     static final String HISTORY = "https://www.khanacademy.org" + PAGES + "viewer.html";
     private static final String SETTINGS = "https://www.khanacademy.org" + PAGES + "feed.html";
     static final String SYNC = "https://www.khanacademy.org" + PAGES + "sync.html";
-    private static final int NAVY = 0xff0b2149; // the app's own bar on a lesson
     private static final int COVER_MS = 20000;
     private WebView web;
     private TextView title, other; // the bar: what's open, and the way to the other of the extension's two pages
@@ -65,6 +64,7 @@ public final class SiteActivity extends Activity {
         super.onCreate(state);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(Dark.bar(getWindow()) ? Dark.SURFACE : Color.WHITE); // seen behind Android's navigation bar
         LinearLayout bar = bar();
         page.addView(bar);
         FrameLayout below = new FrameLayout(this);
@@ -82,7 +82,8 @@ public final class SiteActivity extends Activity {
         page.addView(below, new LinearLayout.LayoutParams(-1, 0, 1));
         page.setOnApplyWindowInsetsListener((v, in) -> {
             bar.setPadding(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(), in.getSystemWindowInsetRight(), 0);
-            below.setPadding(in.getSystemWindowInsetLeft(), 0, in.getSystemWindowInsetRight(), in.getSystemWindowInsetBottom());
+            below.setPadding(in.getSystemWindowInsetLeft(), 0, in.getSystemWindowInsetRight(), 0);
+            page.setPadding(0, 0, 0, in.getSystemWindowInsetBottom());
             return in.consumeSystemWindowInsets();
         });
         setContentView(page);
@@ -192,7 +193,7 @@ public final class SiteActivity extends Activity {
 
     private LinearLayout bar() {
         LinearLayout bar = new LinearLayout(this);
-        bar.setBackgroundColor(NAVY);
+        bar.setBackgroundColor(Dark.of(Dark.NAVY)); // the app's own bar on a lesson
         bar.setGravity(Gravity.CENTER_VERTICAL);
         int size = Ui.dp(this, 56);
         View back = new Ui.Back(this);

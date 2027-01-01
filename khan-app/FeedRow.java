@@ -34,6 +34,7 @@ public final class FeedRow extends ContentProvider implements Application.Activi
     @Override
     public void onActivityCreated(Activity activity, Bundle state) {
         if (!activity.getClass().getName().equals(MAIN)) return;
+        Dark.watch(activity);
         View all = activity.getWindow().getDecorView();
         View[] home = {null};
         boolean[] due = {false};
@@ -124,9 +125,9 @@ public final class FeedRow extends ContentProvider implements Application.Activi
         LinearLayout row = new Row(c, ink);
         row.setTag(ROW);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setBackgroundColor(dark ? 0xff0b2149 : Color.WHITE);
+        row.setBackgroundColor(dark ? Dark.SURFACE : Color.WHITE);
         View line = new View(c);
-        line.setBackgroundColor(dark ? 0xff314465 : Ui.HAIRLINE);
+        line.setBackgroundColor(dark ? 0x29f7f8fa : Ui.HAIRLINE);
         row.addView(line, new LinearLayout.LayoutParams(-1, Ui.dp(c, 1)));
         LinearLayout in = new LinearLayout(c);
         in.setGravity(Gravity.CENTER_VERTICAL);
