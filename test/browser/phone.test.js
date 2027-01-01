@@ -125,3 +125,46 @@ test("the problem feed fits a phone: its bar has the skill's name and Stop, and 
     assert.ok(!await mic.isVisible(), "the microphone isn't over the sheet's buttons");
   } finally { await h.close(); }
 });
+
+run("holding a dictated line highlights it and edits that line only, and a stroke from it is still a stroke", { undo: true }, async (h, f) => {
+  await h.page.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<div role="dialog" aria-modal="true" class="ta-hide ta-display-hide" style="display:none"></div>')); // the cookie banner, answered
+  await h.page.click('[data-testid="toggle-drawing-area"]');
+  await sleep(200);
+  await f.line(60, 400);
+  await say(h, f, "x^{2}", /Heard/);
+  await say(h, f, "y=1", /Heard/);
+  const latex = () => h.page.locator("[data-ka-latex]").evaluateAll((els) => els.map((el) => el.getAttribute("data-ka-latex")));
+  const held = h.page.locator("[data-ka-held]");
+  assert.deepEqual(await latex(), ["x^{2}", "y=1"]);
+  const before = await drawn(h);
+  const middle = async () => { const b = await h.page.locator("[data-ka-latex]").first().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+
+  await (await h.worker()).evaluate(() => {
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith("/transcribe")) return new Response("null");
+      globalThis.sent = JSON.parse(init.body.get("meta"));
+      return new Response(`${JSON.stringify({ t: "done", result: { transcript: "make it cubed", ops: [{ op: "replace", line: sent.target, latex: "x^{3}", uncertain: false, note: "" }] } })}\n`);
+    };
+  });
+  await f.touch("touchStart", await middle());
+  await until(async () => /Listening/.test(await status(h)), 5000, "listening");
+  const mark = await held.boundingBox(), line = await h.page.locator("[data-ka-latex]").first().boundingBox();
+  assert.ok(mark.x < line.x && mark.y < line.y && mark.x + mark.width > line.x + line.width && mark.y + mark.height > line.y + line.height, "the highlight is around the line");
+  await sleep(1300);
+  if (process.env.SHOT) await h.page.screenshot({ path: process.env.SHOT });
+  await f.touch("touchEnd");
+  await until(async () => /make it cubed/.test(await status(h)), 8000, "the edit");
+  const { lines, target } = await (await h.worker()).evaluate(() => globalThis.sent);
+  assert.deepEqual([lines, target], [["x^{2}", "y=1"], 1]);
+  assert.deepEqual(await latex(), ["x^{3}", "y=1"]);
+  assert.equal(await held.count(), 0, "the highlight goes");
+  assert.equal(await drawn(h), before, "the hold leaves no dot");
+
+  const [x, y] = await middle();
+  await f.line(x, y);
+  assert.equal(await drawn(h), before + 1, "a stroke that starts on a line is drawn");
+  assert.deepEqual((await h.strokes()).at(-1)[0].map(Math.round), [x, y].map(Math.round), "from its start");
+  await f.two();
+  await f.two();
+  assert.deepEqual(await latex(), ["x^{2}", "y=1"], "the edit is one Undo");
+});

@@ -171,14 +171,14 @@ async function mathtex(path, { audio, ...meta }) {
 }
 // The words so far, while the key is still held: { text, heard, sttMs }, or null.
 const transcribe = async (audio) => JSON.parse(await mathtex("transcribe", { audio }));
-// take: { id, into, audio, early, lines, context }, early being what transcribe() gave. Each is kept for benchmarks.
+// take: { id, into, audio, early, lines, target, context }, early being what transcribe() gave, and target the number of the line it's about, or 0. Each is kept for benchmarks.
 async function dictate({ type, ...take }, path) {
-  const { audio, early, lines, context } = take, began = Date.now();
+  const { audio, early, lines, target, context } = take, began = Date.now();
   const keep = (rest) => TakesDB.put({ ...take, audio: new Blob([Uint8Array.fromBase64(audio)], { type: "audio/wav" }), at: began, path, totalMs: Date.now() - began, ...rest })
     .then(() => KaSync.kept(take.id))
     .catch((e) => console.warn("a take wasn't kept:", e));
   try {
-    const res = await mathtex("dictate", { audio: early ? undefined : audio, transcript: early?.text ?? "", lines, target: 0, context });
+    const res = await mathtex("dictate", { audio: early ? undefined : audio, transcript: early?.text ?? "", lines, target, context });
     const last = JSON.parse(res.trim().split("\n").at(-1));
     if (last.t !== "done") throw new Error(last.error ?? "The answer was cut off");
     const { transcript, ops, model, modelMs, heard, sttMs } = last.result;

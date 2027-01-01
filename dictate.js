@@ -6,6 +6,7 @@
 // A line on the scratchpad is one path, like a stroke, with its LaTeX in
 // data-ka-latex: Undo, the eraser, the lasso and the history treat it as a
 // stroke, and the lines there now are what "scratch that" and "make it cubed" edit.
+// A finger held on a line talks about that one only.
 (() => {
   if (window !== window.top || !chrome.runtime?.sendMessage) return;
   const HOLD_MS = 200;           // shorter is a tap: an ordinary space
@@ -15,6 +16,7 @@
   const PAUSE_MS = 300, QUIET_RMS = 0.005, VOICE_RMS = 0.01, MAX_EARLY_MS = 30e3;
   const EM_PX = 24, MIN_FIT = 0.5;
   const LATEX = "data-ka-latex";
+  const MODAL = '[aria-modal="true"]:not(.ta-display-hide)'; // the cookie banner stays in the page, hidden, once it's answered
 
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -54,12 +56,16 @@
   const talk = root.querySelector("div");
   const retryButton = root.querySelector("button");
   let hideTimer = 0, retry = null, mode = "idle";
+  // The take under way: { id, ended, into, line, asked, sound }. line: the one
+  // it's about, if one was held. sound: what record() returned, once the
+  // microphone is open.
+  let take = null;
   // A phone's footer has no room for it: there it's above, in the thumb's reach.
   const phone = matchMedia("(max-width: 599px)");
   phone.addEventListener("change", () => look(), { signal: kaLifetime });
   // There it would cover the buttons of the popover for a wrong answer, a dialog's, or the Z-table.
   const pageStyle = document.createElement("style");
-  pageStyle.textContent = `@media (max-width: 599px) { html:has([data-testid="popover-close-btn"], [aria-modal="true"], [data-ka-ztable-window]) [data-ka-dictate] { display: none !important; } }`;
+  pageStyle.textContent = `@media (max-width: 599px) { html:has([data-testid="popover-close-btn"], ${MODAL}, [data-ka-ztable-window]) [data-ka-dictate] { display: none !important; } }`;
   (document.head || document.documentElement).append(pageStyle);
   function keypadHeight() {
     let el = [...document.querySelectorAll('[data-testid="NUM_0"]')].find(visible);
@@ -80,6 +86,7 @@
     clearTimeout(hideTimer);
     talk.className = `icon-button ${kind}${kind === "recording" ? " on" : ""}`;
     mode = kind;
+    if (!take && kind !== "recording" && kind !== "working") mark(null);
     root.querySelector("span").textContent = text;
     retry = again;
     retryButton.hidden = !again;
@@ -102,6 +109,29 @@
     if (kaLifetime.aborted) return;
     if (!host.isConnected || mode === "idle") idle(); else place();
   }
+  // The line that a take is about, from the hold until it's written.
+  let marked = null; // { ui, observer }
+  function mark(line) {
+    marked?.observer.disconnect();
+    marked?.ui.remove();
+    marked = null;
+    if (!line) return;
+    const PAD = 8, group = shapes(), ui = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    const set = (attrs) => { for (const k in attrs) ui.setAttribute(k, attrs[k]); };
+    set({ "data-ka-held": "", rx: 4, fill: "#1865f2", "fill-opacity": 0.08, stroke: "#1865f2", "stroke-width": 2, "pointer-events": "none" });
+    const layout = () => {
+      if (!line.isConnected) return mark(null);
+      const { x, y, width, height } = line.getBBox();
+      set({ x: x - PAD, y: y - PAD, width: width + 2 * PAD, height: height + 2 * PAD, transform: group.getAttribute("transform") ?? "" });
+    };
+    // Khan Academy empties the drawing for the next question, and moves it when the exercise's box changes size.
+    const observer = new MutationObserver(layout);
+    observer.observe(group, { childList: true, attributes: true, attributeFilter: ["transform"] });
+    marked = { ui, observer };
+    layout();
+    group.after(ui);
+  }
+
   kaObserve(() => { if (!queued) { queued = true; setTimeout(look, 100); } });
   look();
   retryButton.addEventListener("click", () => retry?.());
@@ -162,11 +192,8 @@
     };
   }
 
-  // The take under way: { id, ended, into, asked, sound }. sound: what record()
-  // returned, once the microphone is open.
-  let take = null;
-  async function start() {
-    const mine = take = { id: `${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}-${crypto.randomUUID().slice(0, 4)}`, ended: false, into: destination(), asked: questionId(), sound: null, timer: 0 };
+  async function start(line = null) {
+    const mine = take = { id: `${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}-${crypto.randomUUID().slice(0, 4)}`, ended: false, into: line ? null : destination(), line, asked: questionId(), sound: null, timer: 0 };
     chrome.runtime.sendMessage({ type: "dictate:typesetter" }).catch(() => {}); // ready by the time it's needed
     try {
       const from = await openMic();
@@ -217,13 +244,15 @@
 
   const nothing = (text) => Object.assign(new Error(text), { said: true });
   async function write(mine, { audio, early }) {
-    const { into, asked } = mine;
+    const { into, line, asked } = mine;
     const still = () => { if (kaLifetime.aborted || questionId() !== asked) throw nothing("The question changed, so nothing was written."); };
     try {
       const before = await early;
       still();
       const lines = into ? [] : linesNow();
-      const said = await chrome.runtime.sendMessage({ type: "dictate", id: mine.id, into: into ? "field" : "scratchpad", audio, early: before?.text ? before : null, lines: lines.map((l) => l.latex), context: question()?.innerText.slice(0, 4000) ?? "" });
+      const target = line ? lines.findIndex((l) => l.el === line) + 1 : 0;
+      if (line && !target) throw nothing("That line changed while you were talking, so nothing was written.");
+      const said = await chrome.runtime.sendMessage({ type: "dictate", id: mine.id, into: into ? "field" : "scratchpad", audio, early: before?.text ? before : null, lines: lines.map((l) => l.latex), target, context: question()?.innerText.slice(0, 4000) ?? "" });
       if (said.error) throw said.error === "no words" ? nothing("Didn’t catch any words. Nothing changed.") : new Error(said.error);
       still();
       const plan = KaDictate.plan(said.ops, lines, (l) => l.el.isConnected);
@@ -402,12 +431,30 @@
     if (!tapped) stop();
   });
 
+  // ---- a line on the scratchpad: hold it with a finger ----
+  // content.js tells a hold from a tap and from the start of a stroke.
+  const NEAR_PX = 10;
+  kaLines.at = ({ target, clientX: x, clientY: y }) => {
+    if (take || space || !(target instanceof Element) || !shapes()?.ownerSVGElement.contains(target) || target.closest("foreignObject, [data-ka-lasso]")) return;
+    if ((kaPad.state()?.tool ?? "pen") !== "pen") return;
+    const away = ({ el }) => { const b = el.getBoundingClientRect(); return Math.max(b.left - x, x - b.right, b.top - y, y - b.bottom); };
+    return linesNow().map((l) => ({ el: l.el, px: away(l) })).filter((l) => l.px <= NEAR_PX).sort((a, b) => a.px - b.px)[0]?.el;
+  };
+  kaLines.hold = (line) => {
+    if (take) return false;
+    pressedPad = true;
+    start(line);
+    mark(line);
+    return true;
+  };
+  kaLines.release = () => { stop(); };
+
   // ---- Space and the express key ----
   // Space keeps its own job in notes and other text, on a button reached with
   // the keyboard, in menus and dialogs, and outside the exercise.
   const OWN_SPACE = 'textarea, select, [contenteditable]:not([contenteditable="false"]), [role="menu"], [role="listbox"], [role="dialog"], [data-testid="desmos-calculator"]';
   function takesSpace(el) {
-    if (!question() || q('[aria-modal="true"]')) return false;
+    if (!question() || q(MODAL)) return false;
     if (!el || el === document.body || el === document.documentElement || fieldOf(el)) return true;
     // Opening the scratchpad puts the focus on its pen.
     if (el.closest('[role="toolbar"]')?.querySelector('[role="radio"]')) return true;
@@ -444,5 +491,5 @@
     if (msg?.tabletButton !== "third" || kaLifetime.aborted || space) return;
     if (take) stop(); else if (question()) start();
   });
-  kaLifetime.addEventListener("abort", () => { end()?.sound?.drop(); clearTimeout(coolTimer); closeMic(); host.remove(); pageStyle.remove(); });
+  kaLifetime.addEventListener("abort", () => { end()?.sound?.drop(); clearTimeout(coolTimer); closeMic(); mark(null); host.remove(); pageStyle.remove(); });
 })();

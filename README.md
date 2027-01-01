@@ -43,6 +43,7 @@ Hold the microphone button at the bottom of an exercise, left of Skip and Check,
 
 - It writes what you said and never solves or simplifies it. "Next line" starts a new line.
 - On the scratchpad you can edit by voice: "scratch that", "make it cubed instead of squared", "delete line 2". In an answer field you can only add.
+- To change one line, hold your finger on it. It's highlighted while you talk: "make it cubed" changes that line, and other math replaces it. Let go to end.
 - A dictated line behaves like a pen stroke. The eraser, the lasso, Undo (one step per take) and the question history all work on it.
 - A note above the button shows what was heard. Its dot is amber when a word could have meant something else.
 - A short tap of Space is still a space. Space keeps its usual job in scratchpad notes and on buttons reached with the keyboard.

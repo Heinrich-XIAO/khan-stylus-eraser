@@ -114,6 +114,8 @@ function kaSample(sample, Type, type, changes) {
 // Holding still on an answer choice picks it, with the scratchpad open or
 // closed. A tap on that choice then presses Check, and the next one, if it was
 // right, Next question.
+// A finger holding still on a dictated line is for dictate.js, which sets these.
+const kaLines = { at: null, hold: null, release: null }; // at(event): the line there, or undefined
 (() => {
   const TAP_PX = 8, HOLD_MS = 500, THROUGH = "ka-stylus-through";
   const PAD = '[data-testid="drawing-area"]';
@@ -125,7 +127,7 @@ function kaSample(sample, Type, type, changes) {
   const passed = new WeakSet();
   // From pointerdown to pointerup, on a button or a choice. onPad: the page gets
   // nothing of it until it's a line; else it gets all of it until it's a hold.
-  let press = null;   // { button, choice, onPad, events, drawing, held, timer }
+  let press = null;   // { button, choice, line, onPad, events, drawing, held, timer }
   let picked = null;  // { choice, checked } the choice last held; checked: what Check said when it was pressed
   let tappedAt = -Infinity; // by the events' own times: a busy page hears of the click long after the tap
   const when = (e) => kaSamples.get(e) ?? e.timeStamp;
@@ -169,8 +171,13 @@ function kaSample(sample, Type, type, changes) {
   }
 
   function hold() {
+    const { choice, line, events } = press;
+    if (line) {
+      const now = kaLines.at(events[0]); // a take that was still being written may have changed it
+      press.held = !!now && kaLines.hold(now);
+      return;
+    }
     press.held = true;
-    const { choice } = press;
     if (!choice.isConnected || !enabled(choiceButton(choice))) return;
     if (!isPicked(choice)) choiceButton(choice).click(); // a second click would take it back
     picked = { choice, checked: null };
@@ -207,8 +214,9 @@ function kaSample(sample, Type, type, changes) {
       if (e.type === "pointermove") hover(e);
       if (e.type !== "pointerdown" || e.button !== 0 || !e.isPrimary) return;
       const button = toolButton(e), choice = button ? null : choiceAt(e);
-      if (!button && !choice) return;
-      press = { button, choice, onPad: !!e.target.closest(PAD), events: [e], drawing: false, held: false, timer: choice && setTimeout(hold, HOLD_MS) };
+      const line = !button && !choice && e.pointerType === "touch" && !!kaLines.at?.(e);
+      if (!button && !choice && !line) return;
+      press = { button, choice, line, onPad: !!e.target.closest(PAD), events: [e], drawing: false, held: false, timer: (choice || line) && setTimeout(hold, HOLD_MS) };
       if (press.onPad) swallow(e);
       return;
     }
@@ -227,12 +235,12 @@ function kaSample(sample, Type, type, changes) {
       }
     }
     if (!over) return;
-    const { button, choice, onPad, events, drawing, held, timer } = press;
+    const { button, choice, line, onPad, events, drawing, held, timer } = press;
     clearTimeout(timer);
     press = null;
-    if (held) { tappedAt = when(e); return; }
+    if (held) { tappedAt = when(e); if (line) kaLines.release(); return; }
     if (drawing || e.type === "pointercancel") return;
-    if (choice && !isHeldChoice(choice)) { if (onPad) events.forEach(pass); return; }
+    if (line || (choice && !isHeldChoice(choice))) { if (onPad) events.forEach(pass); return; }
     html.classList.remove(THROUGH);
     tappedAt = when(e);
     if (button) button.click(); else tapHeldChoice();
@@ -241,7 +249,7 @@ function kaSample(sample, Type, type, changes) {
   function onMouse(e) {
     if (!real(e)) return;
     const tapped = when(e) - tappedAt < 300;
-    if (e.type === "contextmenu") { if (press?.choice || tapped) swallow(e); } // a finger's or a pen's, for holding
+    if (e.type === "contextmenu") { if (press?.choice || press?.line || tapped) swallow(e); } // a finger's or a pen's, for holding
     else if (press) { if (press.onPad || press.held) swallow(e); }
     else if (e.type === "click" && tapped) { tappedAt = -Infinity; swallow(e); }
   }
