@@ -20,6 +20,6 @@ The user wants every finished change on their phone without asking for it. Once 
 
 - It builds the last commit, so commit and push first. Run the whole test suite before: the phone offers the release as an update right away.
 - `notes.md` is a scratch file, not committed: what changed, in words for the user.
-- Then install it over the previous release in the emulator with **Update**, and check that the app opens and what you changed works.
+- Then install it over the previous release in the emulator with **Update**, and check that the app opens and what you changed works. Start it with `LEAN_RAM_MB=1536`: with less, Android kills the app.
 - Never publish the built APK, `key.jks` or `update-key`, and keep the `khan-finger-app` repository private. The script does the rest.
 - Tell the user the version, such as `8.5.2-c7001a5`, and that **Update** on the app's home page installs it.
