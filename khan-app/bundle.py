@@ -4,7 +4,6 @@ import json, pathlib, re, shutil, sys
 
 here, repo, out = pathlib.Path(__file__).parent, pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 manifest = json.loads((repo / "manifest.json").read_text())
-LEFT_OUT = {"pomodoro-core.js", "pomodoro.js"}
 STARTS = ["document_start", "document_end", "document_idle"]
 
 read = lambda *files: "\n".join(f.read_text() for f in files)
@@ -18,11 +17,11 @@ shim = (here / "shim.js").read_text()
 
 def scripts(world):
     groups = sorted((c for c in manifest["content_scripts"] if c.get("world", "ISOLATED") == world), key=lambda c: STARTS.index(c.get("run_at", "document_idle")))
-    return [repo / f for c in groups for f in c["js"] if f not in LEFT_OUT]
+    return [repo / f for c in groups for f in c["js"]]
 
 
 def page(first=""):
-    isolated = scope("const kaPomodoroPage = null, kaApp = { open: (path) => KaNative.exercise(KA_TOKEN, path) };\n" + read(*scripts("ISOLATED")), "chrome", "pageChrome")
+    isolated = scope("const kaApp = { open: (path) => KaNative.exercise(KA_TOKEN, path) };\n" + read(*scripts("ISOLATED")), "chrome", "pageChrome")
     return f"if (!window.kaPhone) {{ window.kaPhone = true;\n{shim}\n{first}{background}{isolated}{scope(read(*scripts('MAIN')))}}}"
 
 

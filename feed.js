@@ -877,9 +877,6 @@
         el("p", { textContent: "Open the page of a course you're studying, then start the feed there." }));
       actions.push(["OK", closeSheet]);
     }
-    // Between two sets is the time for a break, if the pomodoro has run out.
-    const minutes = ["good", "bad"].includes(kind) && kaPomodoroPage?.breakDue();
-    if (minutes) actions.unshift([`Take a ${minutes} min break`, () => { kaPomodoroPage.takeBreak(); finishedAt = Date.now(); showSheet(kind, card, set); }]);
     $(".say").replaceChildren(...say);
     // The primary button sits at the right end, where Khan Academy's own is.
     const buttons = actions.map(([label, run], i) => {
@@ -894,7 +891,6 @@
     $(".sheet").hidden = false;
     html.classList.add("ka-feed-sheet");
     placeSheet();
-    html.style.setProperty("--ka-feed-sheet", `${innerHeight - sheetTop()}px`); // for pomodoro.js
     render();
     liftPopover();
     $("[data-primary]").focus({ preventScroll: true });
@@ -940,7 +936,6 @@
     perfect = false;
     html.classList.remove("ka-feed-sheet", "ka-feed-instead");
     $(".sheet").hidden = true;
-    html.style.removeProperty("--ka-feed-sheet");
     // Or Enter would press the feed's last button again instead of Check.
     root.activeElement?.blur();
     render();
@@ -995,5 +990,5 @@
     if (location.hash === "#ka-feed") { history.replaceState(history.state, "", location.pathname + location.search); start(); }
   });
 
-  kaLifetime.addEventListener("abort", () => { popoverMoves.disconnect(); clearInterval(timer); clearTimeout(noteTimer); html.style.removeProperty("--ka-feed-sheet"); host.remove(); barHost.remove(); launchHost.remove(); pageStyle.remove(); html.classList.remove(KaUI.STRIP, "ka-feed-sheet", "ka-feed-instead"); });
+  kaLifetime.addEventListener("abort", () => { popoverMoves.disconnect(); clearInterval(timer); clearTimeout(noteTimer); host.remove(); barHost.remove(); launchHost.remove(); pageStyle.remove(); html.classList.remove(KaUI.STRIP, "ka-feed-sheet", "ka-feed-instead"); });
 })();

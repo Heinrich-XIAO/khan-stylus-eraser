@@ -54,18 +54,6 @@ Every take is also kept in the browser, for benchmarks: its sound, what was hear
 
 `dictate-core.js` holds the parts that don't touch the page. `mathjax/` is MathJax 3.2.2 (`es5/tex-svg.js`, Apache 2.0), loaded into a tab only once you dictate there.
 
-## Pomodoro timer
-
-Press **Pomodoro** in the bottom left corner of an exercise to work for 25 minutes, then take a 5 minute break. The break after every fourth block is 15 minutes.
-
-- When a block runs out, two notes sound and the pill offers the next step. Nothing starts by itself, so you can finish the question first.
-- With the problem feed, the break is also offered when you finish a set, as the main button, so the bottom express key and Enter take it.
-- Press the time for **Pause** and **Stop**, or **Skip** during a break.
-- All Khan Academy tabs show the same timer, and it carries on through page loads. Half an hour after a block ran out with nothing pressed, it turns itself off.
-- The sound comes from an open Khan Academy tab you have clicked in since it loaded. Without one, the timer is silent.
-
-`pomodoro-core.js` has the lengths.
-
 ## More than one tab
 
 When you open Khan Academy while another tab already has it, the new tab says so in its bottom left corner. **Go to that tab** switches to the other one (the last used, if there are several) and leaves this one open. The **×** puts the notice away for as long as the tab is open. It also goes when you come back to the tab after closing the others.

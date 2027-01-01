@@ -40,7 +40,7 @@ The first release makes the key for the encrypted ones, in `~/.config/khan-app/u
 
 - **Daily targets:** Google doesn't let anyone sign in inside an app, so the app only reads a sheet that anyone with the link can view. To write to it, set up saving with access for **Anyone**, and note that anyone who has that link can then write to the sheet.
 - **The problem feed** starts from the home page only. It uses the app's own exercise screen, but doesn't show on exercises you open from a lesson. Those do count in it.
-- **Not in the app:** tablet keys, which need the helper on a computer, the pomodoro timer, and the notice about other tabs.
+- **Not in the app:** tablet keys, which need the helper on a computer, and the notice about other tabs.
 - **Khan Academy's calculator** isn't there, because Khan Academy leaves it out on phones.
 
 ## How it works

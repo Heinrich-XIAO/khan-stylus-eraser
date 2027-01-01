@@ -105,7 +105,6 @@ const backgroundChrome = {
   ...both("background", "page"),
   action: inert, windows: inert,
   management: { getSelf: async () => ({ installType: "normal" }) }, // no hot reload
-  alarms: { create: async () => {}, clear: async () => {}, onAlarm: event() },
   tabs: {
     query: async () => [{ id: 1, url: location.href, incognito: false, active: true, lastAccessed: Date.now() }],
     sendMessage: (_, msg) => send("page", msg),
