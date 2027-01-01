@@ -1,11 +1,14 @@
 package app.kapatch;
 
 import android.app.Activity;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Paint;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.view.View;
 import android.view.Window;
+import android.webkit.WebView;
 import java.lang.ref.WeakReference;
 import java.util.HashMap;
 import java.util.Map;
@@ -13,7 +16,7 @@ import java.util.WeakHashMap;
 
 /** The app's dark mode, near black instead of navy, down to Android's own bars. patch.py calls shade(), header() and statusBar() from the app. */
 public final class Dark {
-    static final int NAVY = 0xff0b2149, SURFACE = 0xff0b0d12;
+    static final int NAVY = 0xff0b2149, SURFACE = 0xff0b0d12, LINE = 0x29f7f8fa, BLUE = 0xff4682f3;
     private static final int NAVY_GAP = 0xff091b3d, GAP = 0xff000000; // between the surfaces; the app has it in dark mode only
     private static final int LIGHT_GAP = 0xfff7f8fa; // what the same views get in light mode
 
@@ -46,6 +49,30 @@ public final class Dark {
 
     /** NAVY, or what stands for it in dark mode. */
     static int of(int color) { return !on ? color : color == NAVY ? SURFACE : color == NAVY_GAP ? GAP : color; }
+
+    static boolean isOn() { return on; }
+
+    // Khan Academy's own filter for dark web pages, "hue-rotate(180deg) invert(1) brightness(1.1)": white becomes black, and hues stay.
+    private static final float[] INVERTED = {
+        .6314f, -1.573f, -.1584f, 0, 280.5f,
+        -.4686f, -.473f, -.1584f, 0, 280.5f,
+        -.4686f, -1.573f, .9416f, 0, 280.5f,
+        0, 0, 0, 1, 0};
+    // Videos, their thumbnails with the time on them, and photos keep their colors: they get the filter twice. A thumbnail's light edges, unseen on white, go.
+    private static final String THUMB = "img:is([src*=\"ytimg.com\"], [src*=\"/googleusercontent/\"])", THUMBED = "div:has(> " + THUMB + " + div)", WHOLE = ".perseus-video-widget, " + THUMBED;
+    private static final String PICTURES = "if (!document.querySelector('[data-ka-dark]')) { const style = document.createElement('style'); style.dataset.kaDark = ''; style.textContent = '"
+        + WHOLE + ", :is(video, iframe[src*=\"youtube\"], img[src*=\".jp\"], " + THUMB + "):not(:is(" + WHOLE + ") *) { filter: hue-rotate(180deg) invert(1); } "
+        + THUMBED + " { background: #000 !important; } " + THUMBED + " > div { box-shadow: none !important; }'; document.documentElement.append(style); }";
+
+    /** A web page, as it's drawn: dark from its first moment, where Khan Academy's own filter comes once the page has loaded. */
+    static void page(WebView web, boolean dark) {
+        Paint paint = new Paint();
+        paint.setColorFilter(new ColorMatrixColorFilter(INVERTED));
+        web.setLayerType(dark ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE, dark ? paint : null);
+    }
+
+    /** Once the page has loaded. */
+    static void pictures(WebView web) { if (web.getLayerType() == View.LAYER_TYPE_HARDWARE) web.evaluateJavascript(PICTURES, null); }
 
     static void watch(Activity activity) {
         main = new WeakReference<>(activity);

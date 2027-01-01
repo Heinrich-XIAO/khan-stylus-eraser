@@ -12,6 +12,7 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.InsetDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
@@ -68,11 +69,13 @@ public final class SiteActivity extends Activity {
         LinearLayout bar = bar();
         page.addView(bar);
         FrameLayout below = new FrameLayout(this);
-        below.setBackgroundColor(Color.WHITE);
+        int paper = Dark.isOn() ? Color.BLACK : Color.WHITE;
+        below.setBackgroundColor(paper);
         web = new WebView(this);
+        Dark.page(web, Dark.isOn());
         below.addView(web, new FrameLayout.LayoutParams(-1, -1));
         cover = new FrameLayout(this);
-        cover.setBackgroundColor(Color.WHITE);
+        cover.setBackgroundColor(paper);
         cover.setClickable(true);
         ProgressBar wheel = new ProgressBar(this);
         wheel.setIndeterminateTintList(ColorStateList.valueOf(Ui.BLUE));
@@ -105,7 +108,7 @@ public final class SiteActivity extends Activity {
             @Override
             public void doUpdateVisitedHistory(WebView view, String url, boolean again) { name(url); }
             @Override
-            public void onPageFinished(WebView view, String url) { if (!isOwn(Uri.parse(url))) KaPatch.finished(view, url, "ka/site.js"); }
+            public void onPageFinished(WebView view, String url) { if (isOwn(Uri.parse(url))) Dark.pictures(view); else KaPatch.finished(view, url, "ka/site.js"); }
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return isOwn(request.getUrl()) ? own(request.getUrl(), request.isForMainFrame()) : null;
@@ -143,10 +146,14 @@ public final class SiteActivity extends Activity {
     }
 
     private boolean ask(String message, JsResult result, boolean canCancel) {
-        AlertDialog.Builder box = new AlertDialog.Builder(this).setMessage(message)
+        AlertDialog.Builder box = new AlertDialog.Builder(this, Dark.isOn() ? android.R.style.Theme_Material_Dialog_Alert : 0).setMessage(message)
             .setPositiveButton(android.R.string.ok, (d, which) -> result.confirm()).setOnCancelListener((d) -> result.cancel());
         if (canCancel) box.setNegativeButton(android.R.string.cancel, (d, which) -> result.cancel());
-        box.show();
+        AlertDialog shown = box.show();
+        if (Dark.isOn()) {
+            shown.getWindow().setBackgroundDrawable(new InsetDrawable(Ui.paper(this), Ui.dp(this, 16)));
+            for (int button : new int[] {AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE}) shown.getButton(button).setTextColor(Dark.BLUE);
+        }
         return true;
     }
 

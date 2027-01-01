@@ -30,6 +30,15 @@ final class Ui {
         return view;
     }
 
+    /** What a dialog is on. */
+    static GradientDrawable paper(Context c) {
+        GradientDrawable paper = new GradientDrawable();
+        paper.setColor(Dark.isOn() ? Dark.SURFACE : Color.WHITE);
+        if (Dark.isOn()) paper.setStroke(dp(c, 1), Dark.LINE);
+        paper.setCornerRadius(dp(c, 4));
+        return paper;
+    }
+
     /** A secondary button, 40dp high. */
     static TextView button(Context c, String words, int color, int border) {
         TextView view = text(c, words, 16, color, Typeface.BOLD);

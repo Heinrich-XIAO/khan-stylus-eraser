@@ -129,7 +129,7 @@ public final class FeedRow extends ContentProvider implements Application.Activi
     private static View row(Activity activity, int ink, Updates.Step step) {
         Context c = activity;
         boolean dark = ink == Color.WHITE;
-        int blue = dark ? 0xff4682f3 : Ui.BLUE;
+        int blue = dark ? Dark.BLUE : Ui.BLUE;
         Row row = new Row(c, ink, step);
         row.setTag(ROW);
         row.setOrientation(LinearLayout.VERTICAL);
@@ -164,7 +164,7 @@ public final class FeedRow extends ContentProvider implements Application.Activi
     private static void strip(LinearLayout row, boolean dark, View words, View... buttons) {
         Context c = row.getContext();
         View line = new View(c);
-        line.setBackgroundColor(dark ? 0x29f7f8fa : Ui.HAIRLINE);
+        line.setBackgroundColor(dark ? Dark.LINE : Ui.HAIRLINE);
         row.addView(line, new LinearLayout.LayoutParams(-1, Ui.dp(c, 1)));
         LinearLayout in = new LinearLayout(c);
         in.setGravity(Gravity.CENTER_VERTICAL);

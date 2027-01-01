@@ -47,6 +47,8 @@ Exercises in the app are web pages. `patch.py` makes the app's web view call `Ka
 
 The app's exercise screen goes to no page but its exercise, so `SiteActivity.java` is a second screen: Khan Academy's website, signed in with the app's cookies, with `site.js` added. It also shows the extension's own pages, at `www.khanacademy.org/ka-stylus/`, an address that the app answers itself so that they share the exercises' storage. `pages.js` fits them to the app. `FeedRow.java` adds the row to the home page's own view, which it knows by the name Khan Academy gives it. `Updates.java` looks for a new release when the home page opens, and installs it over the app. `SyncPrompt.java` asks there, once, to add a computer. The page that scans its code is `sync.html`, the only one that may use the camera.
 
-Khan Academy's dark mode (**Settings**, **Dark mode**) is navy. `Dark.java` makes it near black, and Android's navigation bar with it. `patch.py` sends it every background the app sets. It tells dark mode from light by the colors the app asks for. Exercises and the website stay white: Khan Academy has no dark version of them.
+Khan Academy's dark mode (**Settings**, **Dark mode**) is navy. `Dark.java` makes it near black, and Android's navigation bar with it. `patch.py` sends it every background the app sets. It tells dark mode from light by the colors the app asks for.
+
+For its web pages, such as exercises, Khan Academy has a filter that swaps black and white, which comes once a page has loaded. `Dark.java` uses the same filter on every web page in the app, the problem feed and the question history included, but on the web view itself, so that a page is dark from its first moment. Videos, their thumbnails and photos keep their colors. `KaPatch.java` leaves `darkMode=1` out of the address, or both would apply.
 
 `test/browser/app.test.js` runs these bundles in a browser, with a stand-in for the Java part.

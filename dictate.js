@@ -76,7 +76,6 @@
   function place() {
     host.toggleAttribute("phone", phone.matches);
     if (phone.matches) host.style.setProperty("--keypad", `${keypadHeight()}px`);
-    host.style.filter = getComputedStyle(document.body).filter; // dark mode, in Khan Academy's app: the button isn't in the body
     const slot = phone.matches ? null : KaUI.footerSlot();
     if (host.isConnected && (slot ? slot.parentElement === host.parentElement : !phone.matches && !host.hasAttribute("floating") && host.getClientRects().length)) return;
     host.toggleAttribute("floating", !slot);

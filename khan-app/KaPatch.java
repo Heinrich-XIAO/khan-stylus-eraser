@@ -31,6 +31,8 @@ public final class KaPatch {
         if (isKhan(url)) {
             view.addJavascriptInterface(new Bridge(view), "KaNative");
             url = url.replace("&nativeDoodlepad=1", "");
+            Dark.page(view, url.contains("&darkMode=1"));
+            url = url.replace("&darkMode=1", ""); // Khan Academy's filter, which would undo ours
         }
         if (headers == null) view.loadUrl(url); else view.loadUrl(url, headers);
     }
@@ -39,7 +41,9 @@ public final class KaPatch {
     /** After webViewClient.onPageFinished(). The script does nothing the second time on a page. */
     public static void finished(WebView view, String url) { finished(view, url, "ka/screen.js"); }
     static void finished(WebView view, String url, String asset) {
-        if (isKhan(url)) run(view, asset);
+        if (!isKhan(url)) return;
+        Dark.pictures(view);
+        run(view, asset);
     }
 
     static boolean isKhan(String url) {
