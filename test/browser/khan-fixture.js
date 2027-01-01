@@ -143,6 +143,8 @@ if (typeof window !== "undefined") (() => {
       $("#go").onclick = question;
     } else question();
   }
+  // As on the real page, Check stays where it is when the next question shows: the extension's strip is outside what's
+  // drawn again (#main-content in harness.js), and its buttons come in at the left of a row that ends at the right.
   function question() {
     const { index, dots } = set;
     group.replaceChildren();
@@ -152,9 +154,9 @@ if (typeof window !== "undefined") (() => {
       <div class="bibliotron-exercise" style="position:relative;height:420px" id="ex">
         <div class="perseus-renderer"><div class="deprecated-perseus-container" id="text">${CFG.wording || `Question ${index + 1} of ${set.slug}. Work it out.`}</div>${CFG.question || `<input type="text" id="answer">`}</div></div>
       <div>${shownDots().map((s, i) => `<span data-testid="exercise-progress-${i}-${s}${i === current() ? "-current" : ""}">o</span>`).join("")}</div>
-      <button data-testid="toggle-drawing-area" aria-pressed="false">${T.draw}</button>
+      <div style="display:flex;justify-content:flex-end;align-items:center;height:66px"><button data-testid="toggle-drawing-area" aria-pressed="false">${T.draw}</button>
       <button id="hint">Get a hint</button><button data-testid="exercise-skip-button">${T.skip}</button>
-      <span id="main"></span><span id="related"></span></div></div></div>${CFG.iframe}`;
+      <span id="main"></span></div><span id="related"></span></div></div></div>${CFG.iframe}`;
     related();
     // As in Khan Academy: empty steps until the answer is checked.
     if (CFG.solution) $(".perseus-renderer").__reactFiber$fixture = { return: null, get memoizedProps() {

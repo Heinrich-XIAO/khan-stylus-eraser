@@ -178,7 +178,7 @@ run("the scientific and four-function calculators are in the history, with their
 const addFinancial = (h) => h.page.evaluate(() => {
   const el = document.body.appendChild(document.createElement("div"));
   el.id = "financial";
-  el.style.cssText = "position:fixed;right:0;bottom:0;width:300px;display:none";
+  el.style.cssText = "position:fixed;right:0;top:80px;width:300px;display:none";
   const field = (id, label) => `<label for="${id}">${label}</label><input id="${id}" type="number">`;
   el.innerHTML = `<form id="monthlyPayment">${field(":r1:loanAmount-field", "Loan Amount")}${field(":r1:interestRate-field", "Interest Rate")}${field(":r1:loanTerm-field", "Loan Term")}
       <button type="button" role="combobox">Years</button><output><h3>Monthly Payment</h3><span>$</span></output></form>
