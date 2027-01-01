@@ -50,7 +50,7 @@ text = text.replace(f'"{OLD}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"', f'"{NEW
 text = text.replace(f'package="{OLD}"', f'package="{NEW}"', 1)
 text = re.sub(r' android:(requiredSplitTypes|splitTypes)="[^"]*"', "", text)
 text = re.sub(r'\n\s*<meta-data android:name="com\.android\.(vending\.splits(\.required)?|stamp\.[a-z]+|vending\.derived\.apk\.id)"[^>]*/>', "", text)
-text = re.sub(r"(<manifest[^>]*>)", r'\1\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>', text, count=1)
+text = re.sub(r"(<manifest[^>]*>)", r'\1\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>', text, count=1)
 text = text.replace("</application>", f'''    <provider android:name="app.kapatch.FeedRow" android:authorities="{NEW}.feedrow" android:exported="false"/>
         <activity android:name="app.kapatch.SiteActivity" android:exported="false" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:windowSoftInputMode="adjustResize" android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>
     </application>''', 1)

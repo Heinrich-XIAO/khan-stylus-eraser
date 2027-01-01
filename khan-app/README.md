@@ -13,9 +13,18 @@ You need the Android SDK (build tools and a platform), JDK 17, and in one folder
 
 The first build makes a key in `~/.config/khan-app/key.jks`. Keep it: Android only updates an installed app with one signed by the same key.
 
+## Release it
+
+    TOOLS=~/tools khan-app/release.sh khan-academy-8-5-2.xapk notes.md
+
+This builds the last commit and releases it in a private GitHub repository (`REPOSITORY`), and the app on your phone then offers it as an update. The script stops if the repository isn't private.
+
+The app reads that repository with a [fine-grained token](https://github.com/settings/personal-access-tokens/new) in `~/.config/khan-app/read-key`. The token goes into the app, so give it that one repository only, with **Contents: Read-only**. If you replace it, or it expires, install the next release by hand.
+
 ## Use it
 
 - It installs beside the official app, as `org.khanacademy.android.finger`. The Play Store doesn't update it.
+- **Updates:** when there's a new release, the home page shows **Update available**. Press **Update**. The first time, Android asks you to let the app install apps; go back afterwards, and the update carries on. The app closes when it's done, so open it again. An app built with `build.sh` alone doesn't look for updates.
 - Sign in with **Sign in with another device**: enter the code it shows at khanacademy.org/activate, which can be in the same phone's browser.
 - Voice needs MathTex's server to accept the app's origin, `https://khan-app.mathtex.vercel.app` (`lib/guard.server.ts` there).
 - **Problem feed:** press **Start** on the home page. The first time, open a course there and press **Start the problem feed**; after that, Start goes straight to the next problem.
@@ -36,7 +45,7 @@ Exercises in the app are web pages. `patch.py` makes the app's web view call `Ka
 
 `bundle.py` makes those scripts from `manifest.json`: the background script and every page script, each in a scope of its own. A new feature of the extension is in the app after the next build. `shim.js` stands in for Chrome's API, and keeps its storage with the page. What a page can't do, such as calling MathTex's server or Google Sheets, `KaPatch.java` does for it.
 
-The app's exercise screen goes to no page but its exercise, so `SiteActivity.java` is a second screen: Khan Academy's website, signed in with the app's cookies, with `site.js` added. It also shows the extension's own pages, at `www.khanacademy.org/ka-stylus/`, an address that the app answers itself so that they share the exercises' storage. `pages.js` fits them to the app. `FeedRow.java` adds the row to the home page's own view, which it knows by the name Khan Academy gives it. `SyncPrompt.java` asks there, once, to add a computer. The page that scans its code is `sync.html`, the only one that may use the camera.
+The app's exercise screen goes to no page but its exercise, so `SiteActivity.java` is a second screen: Khan Academy's website, signed in with the app's cookies, with `site.js` added. It also shows the extension's own pages, at `www.khanacademy.org/ka-stylus/`, an address that the app answers itself so that they share the exercises' storage. `pages.js` fits them to the app. `FeedRow.java` adds the row to the home page's own view, which it knows by the name Khan Academy gives it. `Updates.java` looks for a new release when the home page opens, and installs it over the app. `SyncPrompt.java` asks there, once, to add a computer. The page that scans its code is `sync.html`, the only one that may use the camera.
 
 Khan Academy's dark mode (**Settings**, **Dark mode**) is navy. `Dark.java` makes it near black, and Android's navigation bar with it. `patch.py` sends it every background the app sets. It tells dark mode from light by the colors the app asks for. Exercises and the website stay white: Khan Academy has no dark version of them.
 
