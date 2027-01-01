@@ -231,6 +231,13 @@ test("today's percentage goes from the mastery the day started at to today's tar
   assert.equal(today(80, 76), 100, "already past it yesterday");
   assert.equal(today(82, 80), 0, "past it yesterday, under it now");
   assert.equal(today(80, 80), 0);
+
+  // Stale exercise title cached on the course still matches via course.id
+  const stale = { id: "/science/ap-chemistry-beta", path: "/science/ap-chemistry-beta", title: "Calculating equilibrium concentrations (practice)", on: true, seenAt: 1, day: day(70), skills };
+  const p = F.day({ courses: { [stale.id]: stale }, skills: {}, session: session(), log: [],
+    plan: { courses: { Chemistry: { [require("../sheet.js").dayOf(NOW)]: { now: null, target: 78 } } } } }, NOW);
+  assert.equal(p.parts[0].target, 78);
+  assert.equal(p.today, 75);
 });
 
 test("each right answer moves today's percentage, and the end of the set settles it", () => {

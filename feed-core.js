@@ -335,7 +335,7 @@ const KaFeedCore = (() => {
   function progress({ courses, skills, session, log, plan }, id, now = Date.now()) {
     const course = courses[id];
     if (!course?.skills.length) return null;
-    const pct = mastery(course, skills), { target = null, name } = Sheet.today(plan, course.title, now) ?? {};
+    const pct = mastery(course, skills), { target = null, name } = Sheet.today(plan, course.title, now) ?? Sheet.today(plan, course.id, now) ?? {};
     if (target === null) return { pct, target };
     const met = pct >= target;
     // The fewest skills that show as the target, rounded as pct is.

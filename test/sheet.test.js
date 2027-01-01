@@ -17,6 +17,15 @@ test("today's cells, by the course's title", () => {
   assert.equal(S.today(null, "AP®︎ Statistics", at(12, 26)), null);
 });
 
+test("course title matching handles trademarks, slashes, abbreviations, and case-insensitive target headers", () => {
+  const csv = ",AP Chemistry,AP Calculus BC,AP Chemistry target,AP Calculus BC Target\r\nInitial,40%,50%,40%,50%\r\n\"Dec 28, 2026\",47%,50%,55%,60%";
+  const plan = { courses: S.parse(csv) };
+  assert.deepEqual(S.today(plan, "AP®︎ Chemistry", at(12, 28)), { name: "AP Chemistry", now: 47, target: 55 });
+  assert.deepEqual(S.today(plan, "AP®︎/College Chemistry", at(12, 28)), { name: "AP Chemistry", now: 47, target: 55 });
+  assert.equal(S.today(plan, "AP®︎ Biology", at(12, 28)), null);
+  assert.equal(S.today(plan, "AP®︎/College Calculus AB", at(12, 28)), null);
+});
+
 test("links", () => {
   assert.equal(S.csvUrl("https://docs.google.com/spreadsheets/d/a-b_1/edit?gid=7#gid=7"), "https://docs.google.com/spreadsheets/d/a-b_1/export?format=csv&gid=7");
   assert.equal(S.csvUrl("https://docs.google.com/spreadsheets/u/1/d/x/edit"), "https://docs.google.com/spreadsheets/u/1/d/x/export?format=csv&gid=0");

@@ -25,7 +25,7 @@ const KaSheet = (() => {
 
   const dayOf = (now) => { const d = new Date(now); return `${d.getMonth() + 1}-${d.getDate()}`; };
   function dayIn(label) {
-    const m = label.match(/^([a-z]{3})[a-z]*\.? (\d{1,2})$/i), month = MONTHS.indexOf(m?.[1].toLowerCase());
+    const m = label.match(/^([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,?\s+\d{4})?$/i), month = MONTHS.indexOf(m?.[1].toLowerCase());
     return month < 0 ? null : `${month + 1}-${+m[2]}`;
   }
   const percent = (text = "") => { const m = text.match(/^(\d+(?:\.\d+)?)\s*%$/); return m ? +m[1] : null; };
@@ -34,7 +34,7 @@ const KaSheet = (() => {
     const [head, ...rows] = cells(csv);
     const courses = {};
     head.forEach((name, at) => {
-      const targetAt = name && head.indexOf(`${name} Target`);
+      const targetAt = name ? head.findIndex((h) => h.toLowerCase() === `${name.toLowerCase()} target`) : -1;
       if (!name || targetAt < 0) return;
       // Once a course has got to its last target, the days after it are blank.
       let target = null;
@@ -48,9 +48,18 @@ const KaSheet = (() => {
     return courses;
   }
 
-  // Today's cells for a course, found by its title: "AP Calculus AB" is Calculus.
+  const norm = (s) => s.toLowerCase().replace(/[®™\ufe0e\ufe0f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  function matches(title, name) {
+    const t = norm(title), n = norm(name);
+    if (!n) return false;
+    if (t.includes(n)) return true;
+    const words = t.split(" ");
+    return n.split(" ").every((w) => words.some((tw) => tw.startsWith(w)));
+  }
+
+  // Today's cells for a course, found by its title: "AP®︎/College Chemistry" is AP Chemistry or Chemistry.
   function today(plan, title, now) {
-    const name = Object.keys(plan?.courses ?? {}).filter((n) => title.toLowerCase().includes(n.toLowerCase())).sort((a, b) => b.length - a.length)[0];
+    const name = Object.keys(plan?.courses ?? {}).filter((n) => matches(title, n)).sort((a, b) => b.length - a.length)[0];
     const cell = name && plan.courses[name][dayOf(now)];
     return cell && cell.target !== null ? { name, ...cell } : null;
   }

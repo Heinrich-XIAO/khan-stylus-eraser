@@ -59,7 +59,7 @@ function sessionsBox(log) {
 function targetsBox(courses, plan, scriptUrl) {
   const box = el("div", { className: "box" }), now = Date.now();
   for (const c of Object.values(courses).filter((c) => c.on && c.skills.length)) {
-    const cell = KaSheet.today(plan, c.title, now), value = KaFeedCore.mastery(c, {}), day = KaSheet.dayOf(now);
+    const cell = KaSheet.today(plan, c.title, now) ?? KaSheet.today(plan, c.id, now), value = KaFeedCore.mastery(c, {}), day = KaSheet.dayOf(now);
     if (!cell) continue;
     const seen = KaSheet.dayOf(c.seenAt) === day && now - c.seenAt < 864e5;
     const button = el("button", { type: "button", textContent: `Write ${value}%`, hidden: !scriptUrl || !seen || cell.now === value });

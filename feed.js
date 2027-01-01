@@ -409,7 +409,7 @@
     const { scriptUrl } = await chrome.storage.local.get("scriptUrl");
     await syncSheet();
     const { plan = null } = await chrome.storage.local.get("plan");
-    const course = state.courses[id], cell = KaSheet.today(plan, course.title, Date.now()), value = Core.mastery(course, {});
+    const course = state.courses[id], cell = KaSheet.today(plan, course.title, Date.now()) ?? KaSheet.today(plan, course.id, Date.now()), value = Core.mastery(course, {});
     if (!scriptUrl || !cell || cell.now === value || state.session || sheet || kaLifetime.aborted || location.pathname !== id) return;
     showSheet("write", { name: cell.name, day: KaSheet.dayOf(Date.now()), was: cell.now, value });
   }
