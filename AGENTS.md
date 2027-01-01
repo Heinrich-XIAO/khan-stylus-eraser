@@ -11,3 +11,15 @@ Some screens only appear when logged in (for example the "Let's go" start screen
 ## Anything the user sees
 
 It has to look as if Khan Academy built it. Before you add, move, restyle or reword UI, read `.claude/skills/khan-native-ui/SKILL.md` and follow it, the review included.
+
+## Always release the Android app
+
+The user wants every finished change on their phone without asking for it. Once a change that reaches the app is tested, committed and pushed, release it. `khan-app/bundle.py` puts the extension's background and page scripts into the app, so most changes to the extension count too. Changes to only tests, docs or the extension's own pages don't.
+
+    TOOLS=~/.config/khan-app/tools khan-app/release.sh ~/Downloads/khan-academy-8-5-2.xapk notes.md
+
+- It builds the last commit, so commit and push first. Run the whole test suite before: the phone offers the release as an update right away.
+- `notes.md` is a scratch file, not committed: what changed, in words for the user.
+- Then install it over the previous release in the emulator with **Update**, and check that the app opens and what you changed works.
+- Never publish the built APK, `key.jks` or `update-key`, and keep the `khan-finger-app` repository private. The script does the rest.
+- Tell the user the version, such as `8.5.2-c7001a5`, and that **Update** on the app's home page installs it.
