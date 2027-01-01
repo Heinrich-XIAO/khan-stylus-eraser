@@ -48,3 +48,19 @@ run("a unit test doesn't start the feed", { ...KNOWN, at: `${KHAN}${COURSE}/u1/t
   await sleep(1200);
   assert.ok(!(await h.storage("session")));
 });
+
+run("a quiz opened from an exercise starts the feed even when .perseus-renderer is reused in place", { ...KNOWN, at: KHAN + EX("a") }, async (h) => {
+  await h.page.waitForSelector("#answer");
+  await sleep(300);
+  // Simulate client-side navigation to a quiz where React reuses the same
+  // .perseus-renderer element and updates its text in place.
+  await h.page.evaluate((p) => {
+    history.pushState(null, "", p);
+    const r = document.querySelector(".perseus-renderer");
+    document.querySelector("#text").textContent = "Quiz question 1";
+    document.querySelector('[data-testid="content-library-content-title"]').textContent = "Quiz 1";
+    r.dataset.reused = "1";
+  }, QUIZ);
+  await onQuiz(h);
+  assert.equal((await h.storage("session")).current.slug, "u1-quiz-1");
+});

@@ -42,7 +42,7 @@
   // stays on when another question is coming.
   const leaving = (coming) => document.dispatchEvent(new CustomEvent("ka-stylus-eraser:leave", { detail: { coming } }));
   async function route(path, { coming = false, arrived, given = () => false, ms = 15000 }) {
-    const old = question();
+    const old = question() || document.querySelector('[data-testid="m8z-skill-item"]');
     leaving(coming);
     history.pushState(null, "", path);
     dispatchEvent(new PopStateEvent("popstate", { state: null }));
@@ -92,7 +92,7 @@
     const dropped = () => state.session?.current?.slug !== card.slug || (routed && slugHere() !== card.slug);
     const ready = () => {
       if (slugHere() !== card.slug) return false;
-      find("button, a", (el) => /^let['’]s go!?$/i.test(label(el)))?.click();
+      letsGoButton()?.click();
       const set = question() && checkButton() && readSet();
       return !!set; // all answered, too: the last one missed and not yet corrected
     };
@@ -201,8 +201,31 @@
   const SUMMARY_MS = 700;
   let onLast = false; // the set's last question is, or was just, on the page
   let goneAt = 0;     // since when no question shows
+  function healSlugTitle() {
+    if (!onCard() || !question()) return;
+    const cur = state.session.current;
+    let changedSession = false, changedCourses = false;
+    if (!Core.isQuiz(cur) && cur.title === cur.slug) {
+      const heading = label(document.querySelector('[data-testid="content-library-content-title"]'))
+        || document.title.split("|")[0].replace(/\s*\(practice\)\s*$/i, "").trim();
+      if (heading && heading !== cur.slug && !/^khan academy$/i.test(heading)) {
+        cur.title = heading;
+        changedSession = true;
+        const skill = state.courses[cur.course]?.skills.find((s) => s.slug === cur.slug);
+        if (skill && skill.title === cur.slug) { skill.title = heading; changedCourses = true; }
+      }
+    }
+    const course = state.courses[cur.course];
+    if (course && (course.title === course.id || /\(practice\)\s*$/i.test(course.title))) {
+      const linkTitle = [...document.querySelectorAll(`a[href="${cur.course}"]`)].map(label).find((t) => t && !/^course:/i.test(t));
+      if (linkTitle && linkTitle !== course.title) { course.title = linkTitle; changedCourses = true; }
+    }
+    if (changedSession || changedCourses) save(...(changedSession ? ["session"] : []), ...(changedCourses ? ["courses"] : []));
+  }
+
   function watchSet() {
     if (kaLifetime.aborted || !onCard() || sheet) { goneAt = 0; return; }
+    healSlugTitle();
     const cur = state.session.current, shown = readSet();
     // Over, and off its last question: on the summary, or reloaded into a new set.
     if (cur.over && (shown ? shown.answered < shown.total : !question())) return finish(cur, Core.kept(cur));
@@ -366,13 +389,15 @@
       const a = item.querySelector('a[href*="/e/"]');
       const path = a && new URL(a.href).pathname, at = path && Core.parseSkillPath(path);
       if (!at || at.course !== id || skills.has(at.slug)) continue;
-      const [, title, word] = (a.querySelector("span")?.textContent.trim() || at.slug).match(/^(.*?)(?::\s*(mastered|proficient|familiar|unfamiliar|attempted|not started).*)?$/is);
+      const raw = label(a.querySelector(":scope > span")) || [...a.querySelectorAll("span")].map(label).filter(Boolean).at(-1) || label(a) || at.slug;
+      const [, parsed, word] = raw.match(/^(.*?)(?::\s*(mastered|proficient|familiar|unfamiliar|attempted|not started).*)?$/is);
+      const title = parsed.trim() || at.slug;
       const said = Core.LEVELS.indexOf(word?.toLowerCase());
       const level = said >= 0 ? said : [...item.querySelectorAll("div")].map((el) => legend.get(icon(el))).find((l) => l !== undefined) ?? 0;
       skills.set(at.slug, { slug: at.slug, path, title, unit: at.unit, level });
     }
     if (!skills.size) return null;
-    const title = document.title.split("|")[0].trim() || id;
+    const title = label(document.querySelector("main h1, h1")) || document.title.split("|")[0].trim() || id;
     return { id, path: id, title, skills: [...skills.values()] };
   }
 
@@ -428,17 +453,30 @@
 
   // A quiz starts the feed by itself, at that quiz, once its first question
   // shows. Once per visit: not again if the feed is stopped on it.
-  const seenOn = new WeakMap(); // question element -> the page it first showed on
-  let quizAt = "";
+  let quizAt = "", lastPath = location.pathname, lastShown = null, lastText = "", staleQuiz = null;
   function watchQuiz() {
     if (app) return; // a quiz opened from a lesson isn't the feed's there
-    const path = location.pathname, shown = question();
-    if (shown && !seenOn.has(shown)) seenOn.set(shown, path);
-    if (!/\/quiz\//.test(path)) { quizAt = ""; return; }
-    // Just after a link is followed, the page still shows the old question.
-    if (moving || busy || quizAt === path || !shown || seenOn.get(shown) !== path) return;
+    const path = location.pathname, shown = question(), text = shown?.textContent ?? "";
+    if (path !== lastPath) {
+      // Just after a link is followed, the page may still show the previous
+      // page's question briefly, or React may reuse the same .perseus-renderer
+      // element in place for the new quiz's question.
+      staleQuiz = /\/quiz\//.test(path) && lastShown && shown === lastShown && text === lastText
+        ? { el: lastShown, text: lastText }
+        : null;
+      lastPath = path;
+    }
+    lastShown = shown;
+    lastText = text;
+    if (!/\/quiz\//.test(path)) { quizAt = ""; staleQuiz = null; return; }
+    if (staleQuiz) {
+      if (shown && shown === staleQuiz.el && text === staleQuiz.text) return;
+      staleQuiz = null;
+    }
+    if (moving || busy || quizAt === path || !shown) return;
     const set = readSet();
     if (!set || set.answered === set.total) return;
+    closeStale();
     quizAt = path;
     if (!onCard()) startQuiz(path);
   }
@@ -462,27 +500,76 @@
     if (Array.isArray(results)) Core.importHistory(state.skills, results.filter((r) => !(cur?.over && r.slug === cur.slug)));
   }
 
-  // On from a quiz of a course the feed doesn't know yet: get its skills first.
-  async function nextAfterQuiz(id) {
+  // On from a quiz or exercise of a course the feed doesn't know yet: get its skills first.
+  async function nextAfterUnknown(id) {
     closeSheet();
     busy = true; render();
+    const summary = nextButton();
+    if (/summary/i.test(label(summary))) { leaving(true); summary.click(); await sleep(150); }
     await addCourse(id);
     busy = false;
     save("courses");
     if (state.session) next(); else render();
   }
 
+  function exerciseTitle(at) {
+    return state.courses[at.course]?.skills.find((s) => s.slug === at.slug)?.title
+      || label(document.querySelector('[data-testid="content-library-content-title"], main h1, h1'))
+      || document.title.split("|")[0].replace(/\s*\(practice\)\s*$/i, "").trim()
+      || at.slug;
+  }
+
+  function startExercise(at) {
+    if (state.session) Core.endSession(state, Date.now());
+    const go = letsGoButton();
+    const title = exerciseTitle(at);
+    const prev = state.skills[at.slug];
+    const reason = prev?.sets.length && !Core.isDone({ slug: at.slug, level: 0 }, state.skills) ? "unfinished" : "new";
+    state.session = Core.newSession(Date.now());
+    state.session.current = { slug: at.slug, path: location.pathname, title, course: at.course, reason, set: null, fromMs: 0 };
+    if (state.courses[at.course] && !state.courses[at.course].on) state.courses[at.course].on = true;
+    mistakes = []; wrong = "";
+    save("courses", "skills", "session", "log");
+    log("exercise", state.session.current);
+    syncSheet();
+    importPractice().then(() => save("skills"));
+    if (go) {
+      go.click();
+      until(() => {
+        const heading = label(document.querySelector('[data-testid="content-library-content-title"]'));
+        if (heading && state.session?.current?.slug === at.slug && state.session.current.title !== heading) {
+          state.session.current.title = heading;
+          save("session");
+          render();
+        }
+        return checkButton();
+      }, 15000);
+    }
+    watchSet();
+    render();
+  }
+
   async function start() {
     closeStale();
+    // On a course page, that course; else the one practised last.
+    const here = readCourse()?.id;
     if (state.session) {
+      // Continued on the page of a course the feed doesn't take from yet: it
+      // takes from it too, from now on.
+      if (here && !state.courses[here]?.on) {
+        busy = true; render();
+        await addCourse(here);
+        busy = false;
+        if (state.courses[here]) { state.courses[here].on = true; save("courses"); }
+      }
       const cur = state.session.current;
       if (cur?.over) record(cur, Core.kept(cur));
       return state.session.current ? open(state.session.current) : next();
     }
+    const at = Core.parseSkillPath(location.pathname);
+    if (at && (question() || letsGoButton())) return startExercise(at);
     busy = true; render();
     await importPractice();
-    // On a course page, that course; else the one practised last.
-    const here = readCourse()?.id;
     const known = Object.values(state.courses).some((c) => c.on);
     const last = Object.values(state.skills).sort((a, b) => b.sets.at(-1).at - a.sets.at(-1).at)[0]?.course;
     if (here) { await addCourse(here); state.courses[here].on = true; }
@@ -644,7 +731,7 @@
     track.hidden = key.hidden = !shown.length;
   }
 
-  // The launch button has a host of its own, which goes where the page has
+  // The launch buttons have a host of their own, which goes where the page has
   // room for a button: see placeLaunch.
   const launchHost = document.createElement("div");
   launchHost.setAttribute("data-ka-feed-launch", "");
@@ -664,7 +751,7 @@
     :host([place="strip"]) .back { ${STRIP} }
     :host([place="strip"]) .launches { ${STRIP_ROW} }
     :host([place="strip"]) h2 { display: block; }
-  </style><div class="back"><div class="launches"><h2>Problem feed</h2><button class="launch" type="button"></button></div></div>`;
+  </style><div class="back"><div class="launches"><h2>Problem feed</h2><button class="launch-here secondary" type="button" hidden>Start new feed on this exercise</button><button class="launch" type="button"></button></div></div>`;
   const $launch = (sel) => launchRoot.querySelector(sel);
   const $ = (sel) => root.querySelector(sel);
   const TAGS = { unfinished: "Unfinished", return: "Back to this", new: "New", review: "Review", wildcard: "Something different", easier: "Easier first", quiz: "Quiz" };
@@ -691,10 +778,9 @@
     const path = location.pathname;
     if (/^\/(login|signup|settings|donate)\b|\/(quiz|test)\//.test(path)) return null;
     if (/\/e\//.test(path)) {
-      if (!state.session) return null;
       // Not before the exercise is there: a page still loading has no place for it.
       if (letsGoButton() || question()) exerciseAt = path;
-      return letsGoButton() ? "footer" : exerciseAt === path ? "strip" : null;
+      return letsGoButton() ? "footer" : exerciseAt === path ? (state.session ? "strip" : streakEnd() ? "streak" : "strip") : null;
     }
     if (/\/[va]\//.test(path)) return state.session && find("h1, h2") ? "strip" : null;
     if (question()) return null;
@@ -795,14 +881,16 @@
     }
     const place = launchPlace();
     const showLaunch = !sheet && !moving && !bar && !!place;
+    const both = showLaunch && !!session && !!Core.parseSkillPath(location.pathname) && !!(question() || letsGoButton());
     if (!showLaunch) { launchHost.remove(); return markStrip(); }
+    $launch(".launch-here").hidden = !both;
     for (const b of launchRoot.querySelectorAll("button")) {
       b.disabled = busy;
       b.classList.toggle("small", place === "strip" || place === "streak");
     }
     // Let's go, and Check, stay the page's one filled button.
     $launch(".launch").className = `launch ${place === "strip" || place === "streak" ? "small " : ""}${place === "streak" || place === "corner" ? "primary" : "secondary"}`;
-    const words = busy ? "Finding your next problem…" : session ? "Continue the feed" : "Start the problem feed";
+    const words = busy ? "Finding your next problem…" : both ? "Continue previous feed" : session ? "Continue the feed" : "Start the problem feed";
     // The arrow is on Khan Academy's own button in the streak strip.
     if ($launch(".launch").dataset.shows !== `${place} ${words}`) {
       $launch(".launch").textContent = words;
@@ -826,14 +914,15 @@
     const stop = ["Stop here", () => showSheet("end")];
     if (kind === "good") {
       const upNext = Core.pickToday(state), quiz = Core.isQuiz(card);
+      const unknown = !state.courses[card.course];
       say.push(el("h2", { textContent: quiz ? `${set.right} of ${set.total} on the quiz.` : `${set.right} of ${set.total}. ${Core.accuracy(set) >= Core.GOOD ? "You can do this one." : "Close: it comes back next time."}` }));
-      if (upNext) say.push(tagged(upNext));
-      const unknown = quiz && !state.courses[card.course];
-      if (unknown) actions.push(["Next", () => nextAfterQuiz(card.course)]);
+      if (upNext && !unknown) say.push(tagged(upNext));
+      if (unknown) actions.push(["Next", () => nextAfterUnknown(card.course)]);
       else actions.push(upNext ? ["Next", () => next(upNext)] : ["Finish", () => showSheet("end")]);
       if (unknown || upNext) actions.push(stop);
     } else if (kind === "bad") {
-      const over = Core.doneToday(state);
+      const unknown = !state.courses[card.course];
+      const over = !unknown && Core.doneToday(state);
       const [first] = session.queue, easier = first?.reason === "easier" ? first : null;
       const again = session.queue.find((c) => c.reason === "return");
       const slips = mistakes.length * 2 >= set.total - set.right && mistakes.length > 0;
@@ -844,7 +933,7 @@
       const media = lessonMedia(card.path)[0] ?? card.media;
       if (easier) actions.push([over ? "Finish on an easier skill" : "Try an easier skill", () => next()]);
       if (again && !over) actions[slips ? "unshift" : "push"]([easier ? "Just slips: try again" : "Try again", () => { Core.retryNow(session); next(); }]);
-      if (!actions.length && !over) actions.push(["Next", () => next()]);
+      if (!actions.length && !over) actions.push(["Next", () => unknown ? nextAfterUnknown(card.course) : next()]);
       if (media) actions.push([media.kind === "article" ? "Read article" : "Watch video", () => {
         session.queue = session.queue.filter((c) => c.slug !== card.slug);
         session.current = { ...card, reason: "return", set: null, over: false, watched: true, fromMs: session.activeMs };
@@ -942,6 +1031,11 @@
   }
 
   $launch(".launch").addEventListener("click", start);
+  $launch(".launch-here").addEventListener("click", () => {
+    closeStale();
+    const at = Core.parseSkillPath(location.pathname);
+    if (at && (question() || letsGoButton())) startExercise(at);
+  });
   $bar(".back").addEventListener("click", () => { if (state.session?.current) open(state.session.current); });
   const answerOffer = () => { state.session.current.watched = true; save("session"); };
   $bar(".know").addEventListener("click", () => { answerOffer(); render(); });
@@ -984,7 +1078,7 @@
       liftPopover();
     };
     // Loaded on the card (from feed.html, or a reload partway): start it.
-    if (onCard()) until(() => { find("button, a", (el) => /^let['’]s go!?$/i.test(label(el)))?.click(); return checkButton(); }, 15000);
+    if (onCard()) until(() => { letsGoButton()?.click(); return checkButton(); }, 15000);
     watch();
     kaObserve(() => { if (!queued) { queued = true; setTimeout(watch, 150); } });
     if (location.hash === "#ka-feed") { history.replaceState(history.state, "", location.pathname + location.search); start(); }

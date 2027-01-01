@@ -19,6 +19,61 @@ run("Stop, then Done, while the next exercise loads: the feed doesn't pull you b
   assert.equal(path(h), COURSE);
 });
 
+run("Continue the feed on a course it doesn't know yet adds that course", {
+  storage: {
+    courses: { "/math/other": { id: "/math/other", path: "/math/other", title: "Other", on: true, seenAt: 1, skills: [] } },
+    session: { id: 1, startedAt: Date.now(), lastAt: Date.now(), activeMs: 0, past: false, current: null, cards: [], queue: [], fails: {}, skipped: [], by: "test" },
+  },
+}, async (h) => {
+  assert.equal(await h.feed(".launch").innerText(), "Continue the feed");
+  await h.feed(".launch").click();
+  await until(() => path(h) === EX("a"), 5000, "a skill of the course");
+  const courses = await h.storage("courses");
+  assert.equal(courses[COURSE]?.on, true, "the course is in the feed");
+  assert.equal(courses[COURSE].skills.length, 4);
+  assert.equal(courses["/math/other"].on, true, "the other course stays");
+});
+
+run("Start the problem feed on an exercise page starts at that exercise and adds an unknown course", {
+  at: KHAN + EX("b"),
+  cfg: { letsGo: true },
+}, async (h) => {
+  assert.equal(await h.feed(".launch").innerText(), "Start the problem feed");
+  await h.feed(".launch").click();
+  await h.page.waitForSelector("#answer");
+  await until(async () => (await h.feed(".bar").isVisible()) && (await h.feed(".bar .title").innerText()) === "Skill b", 5000, "the bar on Skill b");
+  assert.equal(path(h), EX("b"), "stays on the exercise");
+  await h.doSet(0);
+  await sheet(h, /4 of 4/);
+  await h.feed("[data-primary]").click();
+  await until(() => path(h) === EX("c"), 8000, "the next skill after b");
+  const courses = await h.storage("courses");
+  assert.equal(courses[COURSE]?.on, true, "the course was added");
+  assert.equal(courses[COURSE].skills.length, 4);
+});
+
+run("on an exercise page with a session open, offers starting a new feed here or continuing the previous one", {
+  at: KHAN + EX("b"),
+  storage: {
+    courses: course(["a", "b", "c", "d"].map((s) => skill(s))),
+    session: {
+      id: 1, startedAt: Date.now() - 60e3, lastAt: Date.now(), activeMs: 30e3, past: false,
+      current: { slug: "a", path: EX("a"), title: "Skill a", course: COURSE, reason: "new", set: { right: 1, answered: 1, total: 4 }, before: 0, fromMs: 0 },
+      cards: [], queue: [], fails: {}, skipped: [], by: "test",
+    },
+  },
+}, async (h) => {
+  await h.page.waitForSelector("#answer");
+  assert.equal(await h.feed(".launch-here").innerText(), "Start new feed on this exercise");
+  assert.equal(await h.feed(".launch").innerText(), "Continue previous feed");
+  await h.feed(".launch-here").click();
+  await until(async () => (await h.feed(".bar").isVisible()) && (await h.feed(".bar .title").innerText()) === "Skill b", 5000, "new feed on Skill b");
+  assert.equal(path(h), EX("b"), "stays on b");
+  const log = await h.storage("log");
+  assert.equal(log.length, 1, "previous session was logged");
+  assert.equal(log[0].left.slug, "a", "previous partial set was kept");
+});
+
 run("the last Check pressed twice quickly still ends the set", {}, async (h) => {
   await start(h);
   for (let i = 0; i < 3; i++) { await h.answer("7"); await sleep(250); await h.page.click('button:text-is("Next question")'); }
@@ -279,6 +334,22 @@ run("opening an exercise without answering doesn't hide the practice before it",
   await sleep(400);
   await start(h);
   assert.equal(path(h), EX("b"), "a was answered 4 of 4 two days ago");
+});
+
+run("a skill link with an empty leading span still reads its title, and a cached slug title heals on the exercise page", {
+  at: KHAN + EX("a"),
+  storage: {
+    courses: course([{ slug: "a", unit: "u1", level: 0, levelAt: 0, title: "a", path: EX("a") }]),
+    session: {
+      id: 1, startedAt: Date.now(), lastAt: Date.now(), activeMs: 0, past: false,
+      current: { slug: "a", path: EX("a"), title: "a", course: COURSE, reason: "wildcard", set: null, fromMs: 0 },
+      cards: [], queue: [], fails: {}, skipped: [], by: "test",
+    },
+  },
+}, async (h) => {
+  await h.page.waitForSelector("#answer");
+  await until(async () => (await h.feed(".bar .title").innerText()) === "Skill a", 5000, "the cached slug title to heal");
+  assert.equal((await h.storage("courses"))[COURSE].skills[0].title, "Skill a");
 });
 
 // Khan Academy's page: a column as high as the window, with the streak strip on
