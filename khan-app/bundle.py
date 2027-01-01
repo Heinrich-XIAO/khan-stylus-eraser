@@ -16,21 +16,22 @@ background = scope(read(*(repo / f for f in imported)) + "\n" + worker, "chrome,
 shim = (here / "shim.js").read_text()
 
 
-def scripts(world, without=()):
+def scripts(world):
     groups = sorted((c for c in manifest["content_scripts"] if c.get("world", "ISOLATED") == world), key=lambda c: STARTS.index(c.get("run_at", "document_idle")))
-    return [repo / f for c in groups for f in c["js"] if f not in LEFT_OUT | set(without)]
+    return [repo / f for c in groups for f in c["js"] if f not in LEFT_OUT]
 
 
-def page(first="", without=()):
-    isolated = scope("const kaPomodoroPage = null;\n" + read(*scripts("ISOLATED", without)), "chrome", "pageChrome")
-    return f"if (!window.kaPhone) {{ window.kaPhone = true;\n{shim}\n{first}{background}{isolated}{scope(read(*scripts('MAIN', without)))}}}"
+def page(first=""):
+    isolated = scope("const kaPomodoroPage = null, kaApp = { open: (path) => KaNative.exercise(KA_TOKEN, path) };\n" + read(*scripts("ISOLATED")), "chrome", "pageChrome")
+    return f"if (!window.kaPhone) {{ window.kaPhone = true;\n{shim}\n{first}{background}{isolated}{scope(read(*scripts('MAIN')))}}}"
 
 
 out.mkdir(parents=True, exist_ok=True)
-# The app's exercise screen goes to no page but its exercise, so the feed can't run on it.
-(out / "screen.js").write_text(page(without=["feed.js"]))
+(out / "screen.js").write_text(page())
 (out / "site.js").write_text(page((here / "site.js").read_text()))
-(out / "pages.js").write_text(f"{shim}\n{(here / 'pages.js').read_text()}\n{background}")
+(out / "pages.js").write_text(f"{shim}\n{read(here / 'pages.js', here / 'courses.js')}\n{background}")
+(out / "ext").mkdir(exist_ok=True)
+shutil.copy(here / "courses.html", out / "ext")
 for f in repo.glob("*.html"):
     for name in [f.name, *re.findall(r'<script src="([^"]+)"', f.read_text())]:
         (out / "ext" / name).parent.mkdir(parents=True, exist_ok=True)

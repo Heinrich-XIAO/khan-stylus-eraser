@@ -6,6 +6,7 @@
 (() => {
   if (window !== window.top || location.hostname !== "www.khanacademy.org" || !chrome.storage?.local) return;
   const Core = KaFeedCore;
+  const app = typeof kaApp === "undefined" ? null : kaApp; // in the Android app (khan-app/), where each page is a screen of its own
   const log = (...a) => localStorage.getItem("kaStylusEraserDebug") === "1" && console.log("[ka-feed]", ...a);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const visible = (el) => el.getClientRects().length > 0;
@@ -76,10 +77,15 @@
     html.dataset.kaFeedOpened = JSON.stringify([...opened]);
   }
 
+  const APP_MS = 8000;
   let moving = false; // between two exercises: the page still shows the old one
   async function open(card) {
     moving = true;
     render();
+    if (app) {
+      if (slugHere() === card.slug) location.reload(); else app.open(card.path);
+      return setTimeout(() => { moving = false; render(); }, APP_MS); // still here: the app couldn't
+    }
     // Stopped, gone on in another tab, or left by a link, while this one was
     // still loading.
     let routed = false;
@@ -163,6 +169,13 @@
 
   async function openMedia(item) {
     closeSheet();
+    if (app) {
+      // The app opens its own links over the exercise, so that Back returns to it: then with a new set, if this one is over.
+      const link = [...document.querySelectorAll("a[href]")].find((a) => new URL(a.href, location.origin).pathname === item.path);
+      if (link) link.click(); else app.open(item.path);
+      if (!question()) location.reload();
+      return;
+    }
     moving = true;
     render();
     const there = await route(item.path, { coming: false, arrived: () => location.pathname === item.path && !!find("h1, [data-testid='content-library-content-title']") });
@@ -174,7 +187,7 @@
 
   // Clicking a Related content video/article stays in the same tab as part of the feed.
   addEventListener("click", (e) => {
-    if (!onCard() || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (app || !onCard() || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const a = e.target instanceof Element && e.target.closest('#content-library-content-panel a[href*="/v/"], #content-library-content-panel a[href*="/a/"]');
     if (!a) return;
     let path;
@@ -373,8 +386,8 @@
     const seen = readCourse(), key = JSON.stringify(seen);
     if (!seen || key === readFrom) return;
     readFrom = html.dataset.kaFeedCourse = key;
-    // Practice outside the feed tells whether what's new is from today.
-    await importPractice();
+    // Practice outside the feed tells whether what's new is from today. On the first look all is new.
+    if (state.courses[id].seenAt) await importPractice();
     if (kaLifetime.aborted || key !== readFrom) return;
     state.courses[id] = Core.mergeCourse(state.courses[id], seen, Date.now(), state);
     save("courses", "skills");
@@ -418,6 +431,7 @@
   const seenOn = new WeakMap(); // question element -> the page it first showed on
   let quizAt = "";
   function watchQuiz() {
+    if (app) return; // a quiz opened from a lesson isn't the feed's there
     const path = location.pathname, shown = question();
     if (shown && !seenOn.has(shown)) seenOn.set(shown, path);
     if (!/\/quiz\//.test(path)) { quizAt = ""; return; }
@@ -501,6 +515,7 @@
     closeSheet();
     // The course page: a clear stop, and it brings the new levels.
     render();
+    if (app) return app.open("");
     if (!course) return;
     if (location.pathname !== course) await route(course, { arrived: readCourse });
     const levels = () => { const seen = readCourse(); return seen?.id === course && seen.skills.some((s) => s.level) && seen; };
@@ -596,8 +611,12 @@
       .title { grid-area: 1 / 1; font-size: 16px; line-height: 20px; }
       .title:has(+ .goal .left:empty) { grid-row: 1 / 3; }
       .goal { grid-area: 2 / 1; min-width: 0; margin: 0; }
+      .title[hidden] + .goal { grid-row: 1 / 3; }
       .goal .left { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       button { grid-row: 1 / 3; }
+      .lesson .row { padding: 16px; }
+      .lesson p { white-space: normal; }
+      .lesson .do { margin-left: -7px; } /* the words of its first button line up with those above */
     }
   </style><div class="bar"><div class="in"><span class="tag"></span><h2 class="title"></h2><div class="goal"><span class="left"></span><div class="track"><span class="time"></span></div><div class="track split" aria-hidden="true"></div><div class="key"></div></div><button class="swap small tertiary" type="button">Swap</button><button class="back small secondary" type="button" hidden>Back to problem</button><button class="stop small secondary" type="button">Stop</button></div></div>
   <section class="lesson" aria-label="Lesson" hidden><div class="row"><div class="ask"><h2>Do you know how to solve this?</h2><p></p></div><div class="do"><button class="know tertiary" type="button">I know this</button><button class="learn secondary" type="button"></button></div></div></section>`;
@@ -668,6 +687,7 @@
   // session. Never in a quiz, which starts the feed by itself, in a test, or on
   // an account form.
   function launchPlace() {
+    if (app) return null; // it starts from the home page
     const path = location.pathname;
     if (/^\/(login|signup|settings|donate)\b|\/(quiz|test)\//.test(path)) return null;
     if (/\/e\//.test(path)) {
@@ -757,6 +777,7 @@
       $bar(".title").textContent = media
         ? (label(document.querySelector('[data-testid="content-library-content-title"]')) || label(document.querySelector("h1")) || cur.title)
         : cur.title;
+      $bar(".title").hidden = !!app; // the app has it in its own bar
       const left = $bar(".left");
       if (moving) left.textContent = "Loading…";
       else if (at) left.replaceChildren("Course mastery: ", el("b", { textContent: `${at.pct}%` }));

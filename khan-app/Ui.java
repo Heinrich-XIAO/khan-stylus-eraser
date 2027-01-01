@@ -8,6 +8,7 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.TextView;
@@ -71,12 +72,31 @@ final class Ui {
         return view;
     }
 
+    /** The app's own while an exercise loads, 96dp. */
+    static final class Wheel extends View {
+        private static final int TURN_MS = 1000;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Wheel(Context c) {
+            super(c);
+            paint.setColor(Dark.isOn() ? Color.WHITE : HAIRLINE);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(c, 8));
+            paint.setStrokeCap(Paint.Cap.ROUND);
+        }
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float in = paint.getStrokeWidth() / 2, turned = SystemClock.uptimeMillis() % TURN_MS * 360f / TURN_MS;
+            canvas.drawArc(in, in, getWidth() - in, getHeight() - in, turned, 280, false, paint);
+            if (isShown()) postInvalidateOnAnimation();
+        }
+    }
+
     /** The app's arrow in the bar of a lesson. */
     static final class Back extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         Back(Context c) {
             super(c);
-            paint.setColor(-1);
+            paint.setColor(Dark.isOn() ? Dark.BLUE : Color.WHITE);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(dp(c, 2));
         }

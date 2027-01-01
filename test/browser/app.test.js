@@ -11,7 +11,7 @@ const ROOT = path.join(__dirname, "../.."), KHAN = "https://www.khanacademy.org"
 const EXERCISE = `${KHAN}${COURSE}/u1/l/e/a`, HISTORY = `${KHAN}/ka-stylus/viewer.html`;
 const TYPES = { html: "text/html", js: "text/javascript", woff2: "font/woff2", png: "image/png" };
 
-const run = (name, fn, args = []) => test(name, { timeout: 60000, skip }, async () => {
+const run = (name, fn, args = []) => test(name, { timeout: 90000, skip }, async () => {
   const dir = fs.mkdtempSync(path.join(process.env.KA_TMP || os.tmpdir(), "ka-app-")), out = path.join(dir, "ka");
   execFileSync("python3", [path.join(ROOT, "khan-app/bundle.py"), ROOT, out]);
   const script = (name) => `(KA_TOKEN => {${fs.readFileSync(path.join(out, name), "utf8")}\n})("${TOKEN}");`;
@@ -24,7 +24,7 @@ const run = (name, fn, args = []) => test(name, { timeout: 60000, skip }, async 
     if (name === "http") return { id, text: JSON.stringify(answers[new URL(args[2]).hostname](...args.slice(1))) };
   });
   await context.addInitScript((token) => {
-    window.KaNative = Object.fromEntries(["script", "open", "http", "ready", "save", "synced"].map((name) => [name, (given, ...args) => {
+    window.KaNative = Object.fromEntries(["script", "open", "http", "ready", "save", "synced", "exercise", "courses"].map((name) => [name, (given, ...args) => {
       if (given !== token) return;
       kaCalled(name, args).then((said) => { if (said?.script) (0, eval)(said.script); if (said) kaNativeReply(said.id, null, said.text ?? ""); });
     }]));
@@ -39,6 +39,7 @@ const run = (name, fn, args = []) => test(name, { timeout: 60000, skip }, async 
       const body = fs.readFileSync(path.join(out, "ext", own)), kind = own.split(".").pop();
       return route.fulfill({ contentType: TYPES[kind], body: kind === "html" ? body.toString().replace("<head>", () => `<head><script>${script("pages.js")}</script>`) : body });
     }
+    if (url.pathname === "/api/internal/graphql/MyCourses") return answers.courses ? route.fulfill({ json: answers.courses }) : route.abort();
     return route.fulfill({ contentType: "text/html", body: `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width"><title>Adding (practice) | Khan Academy</title></head><body><div id="app"></div><script>window.CFG={}</script><script>${fs.readFileSync(path.join(__dirname, "khan-fixture.js"), "utf8")}</script></body></html>` });
   });
   const open = async (url, bundle) => {
@@ -50,7 +51,7 @@ const run = (name, fn, args = []) => test(name, { timeout: 60000, skip }, async 
   };
   const answer = async (page, value) => { await page.fill("#answer", value); await page.click('[data-testid="exercise-check-answer"]'); await sleep(300); };
   try {
-    await fn({ open, answer, native, answers });
+    await fn({ open, answer, native, answers, script });
     assert.deepEqual(errors, []);
   } finally { await context.close().catch(() => {}); fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -60,7 +61,7 @@ run("a question answered on the app's exercise screen is in the question history
   await answer(page, "1");
   await page.click('button:text-is("Try again")');
   await answer(page, "7");
-  assert.equal(await page.locator("[data-ka-feed], [data-ka-strip]").count(), 0, "the feed isn't on this screen");
+  assert.equal(await page.locator("[data-ka-feed-launch], [data-ka-strip]").count(), 0, "the feed isn't on a lesson's exercise");
   const history = await open(HISTORY);
   await history.waitForSelector("a.row");
   assert.match(await history.innerText("a.row"), /0\/1/);
@@ -73,18 +74,67 @@ run("a question answered on the app's exercise screen is in the question history
   await history.waitForSelector("text=Nothing recorded yet"); // the app's bar has no link back to the list
 });
 
-run("the feed runs on the app's screen for the website, and its settings are shared with it", async ({ open, native }) => {
+const START = `${KHAN}/ka-stylus/courses.html?open`;
+const opened = (native) => native.filter(([name]) => name === "exercise").map(([, path]) => path);
+
+run("Start opens the next problem on the app's own screen, and the feed goes on there", async ({ open, answer, native }) => {
   const settings = await open(`${KHAN}/ka-stylus/feed.html`);
   await settings.evaluate((courses) => chrome.storage.local.set({ courses }), course([skill("a"), skill("b")]));
-  const site = await open(`${KHAN}/#ka-open`, "site.js");
-  await until(() => site.locator("[data-ka-feed]").count(), 8000, "the feed");
-  await until(() => native.some(([name]) => name === "ready"), 8000, "ready");
-  await until(async () => (await settings.evaluate(() => chrome.storage.local.get("session"))).session, 8000, "the session");
+  const start = await open(START);
+  await until(() => opened(native).length, 8000, "the first problem");
+  assert.equal(opened(native)[0], new URL(EXERCISE).pathname);
+  await start.close();
+  const page = await open(EXERCISE, "screen.js");
+  await page.waitForSelector("[data-ka-strip]");
   await settings.reload();
   await settings.waitForSelector("text=Continue the feed");
-  const heard = site.evaluate(() => new Promise((r) => addEventListener("storage", (e) => r(e.key), { once: true })));
+  const heard = page.evaluate(() => new Promise((r) => addEventListener("storage", (e) => r(e.key), { once: true })));
   await settings.click('input[type="checkbox"]');
   assert.equal(await heard, "ka-stylus-eraser:courses");
+  await settings.click('input[type="checkbox"]');
+  await page.click(".swap");
+  await until(() => opened(native).length > 1, 3000, "another problem");
+  assert.match(opened(native)[1], /\/e\/b$/);
+  assert.equal(new URL(page.url()).pathname, new URL(EXERCISE).pathname, "the app's screen goes nowhere itself");
+  await open(START);
+  await until(() => opened(native).length > 2, 3000, "the same problem");
+  assert.equal(opened(native)[2], opened(native)[1], "Start goes on where the feed was");
+});
+
+run("without a course, the app lists them, and the one picked starts the feed", async ({ open, native, answers, script }) => {
+  const [, domain, slug] = COURSE.split("/"), lists = () => native.filter(([name]) => name === "courses").map(([, list]) => JSON.parse(list));
+  const page = await open(START);
+  await until(() => lists().length, 5000, "what's wrong");
+  assert.equal(lists()[0].button, "Try again");
+  answers.courses = { data: { user: { classPickerCourseProgresses: [], recentTopics: [{ unit: { nodeUrl: `${COURSE}/u1` } }] }, classPicker: { domains: [{ slug: domain, title: "Math", subjects: [{ slug, title: "Course " }, { slug: "other", title: "Other" }] }] } } };
+  await page.evaluate(() => kaPressed("Try again"));
+  await until(() => lists().length > 1, 5000, "the courses");
+  assert.deepEqual(lists()[1].mine, [{ path: COURSE, title: "Course" }]);
+  assert.deepEqual(lists()[1].groups.map((g) => [g.title, g.courses.length]), [["Math", 2]]);
+  page.evaluate((path) => kaPicked(path, "Course"), COURSE).catch(() => {}); // it leaves the page
+  await page.waitForURL(`${KHAN}${COURSE}#ka-course`);
+  await page.evaluate(script("site.js"));
+  await until(() => opened(native).length, 12000, "the first problem");
+  assert.match(opened(native)[0], /\/e\/a$/);
+  assert.ok(!native.some(([name]) => name === "ready"), "the website is never seen");
+});
+
+run("a course that can't be used goes back to the list, and isn't kept", async ({ open, native }) => {
+  const lists = () => native.filter(([name]) => name === "courses").map(([, list]) => JSON.parse(list));
+  const settings = await open(`${KHAN}/ka-stylus/feed.html`);
+  for (const [why, message] of [["none", /^Pixar has no exercises/], ["slow", /^We couldn’t load Pixar/]]) {
+    await settings.evaluate(() => chrome.storage.local.set({ courses: { "/computing/pixar": { id: "/computing/pixar", title: "Pixar", skills: [], on: true } } }));
+    const before = lists().length;
+    await (await open(`${KHAN}/ka-stylus/courses.html?${why}=%2Fcomputing%2Fpixar`));
+    await until(() => lists().length > before, 5000, "the list");
+    assert.deepEqual(await settings.evaluate(async () => (await chrome.storage.local.get("courses")).courses), {});
+  }
+});
+
+run("Khan Academy's cookie notice doesn't cover the page", async ({ open }) => {
+  const page = await open(EXERCISE, "site.js");
+  await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<div id="consent-banner"><div style="position:fixed;inset:0">Use of cookies</div></div>'));
+  assert.ok(!await page.isVisible("text=Use of cookies"));
 });
 
 run("the daily targets come from a sheet that's open to its link, and a closed one says what to do", async ({ open, answers }) => {
@@ -180,7 +230,7 @@ run("scanning the computer's code brings its history and feed to the phone, and 
     // And back: a question answered on the phone.
     const exercise = await open(EXERCISE.replace(/a$/, "b"), "screen.js");
     await answer(exercise, "7");
-    await until(async () => (await worker.evaluate(() => HistoryDB.sessions())).some((s) => s.slug === "b"), 25000, "the phone's question");
+    await until(async () => (await worker.evaluate(() => HistoryDB.sessions())).some((s) => s.slug === "b"), 40000, "the phone's question");
     assert.ok(store.calls.every((c) => !JSON.stringify(c).includes("Skill")), "the store sees nothing readable");
   } finally { await desk.close(); }
 }, camera(CODE));

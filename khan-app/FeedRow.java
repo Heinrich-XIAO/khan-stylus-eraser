@@ -22,7 +22,8 @@ import android.widget.TextView;
 
 /** The row at the bottom of the app's home page: the problem feed and the question history. A provider only because Android starts those with the app. */
 public final class FeedRow extends ContentProvider implements Application.ActivityLifecycleCallbacks {
-    private static final String MAIN = "org.khanacademy.android.ui.library.MainActivity", HOME = "home-screen", ROW = "ka-feed-row";
+    static final String MAIN = "org.khanacademy.android.ui.library.MainActivity";
+    private static final String HOME = "home-screen", ROW = "ka-feed-row";
     private static final int HEIGHT_DP = 57, LOOK_MS = 100, INK = 0xff21242c;
 
     @Override

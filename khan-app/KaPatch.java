@@ -92,6 +92,10 @@ public final class KaPatch {
             if (ours(token) && isKhan(url)) view.post(() -> view.getContext().startActivity(SiteActivity.at(view.getContext(), url)));
         }
 
+        /** The feed's next problem. */
+        @JavascriptInterface
+        public void exercise(String token, String path) { if (ours(token)) view.post(() -> SiteActivity.exercise(view.getContext(), path)); }
+
         /** Whether a computer is connected. */
         @JavascriptInterface
         public void synced(String token, boolean yes) { if (ours(token)) SyncPrompt.synced(view.getContext(), yes); }
