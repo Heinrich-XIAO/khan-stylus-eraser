@@ -97,6 +97,7 @@
     });
 
     clone.querySelectorAll("script, noscript, [data-ka-space]").forEach((el) => el.remove());
+    clone.querySelectorAll(".mq-blink, .dcg-mq-blink").forEach((caret) => caret.classList.remove("mq-blink", "dcg-mq-blink")); // the caret, always as in its lit moment
     return clone;
   }
 
@@ -167,6 +168,7 @@
     stored = last;
     recalled = slug;
     ensureProblem();
+    watchKeypad();
     // What was drawn before this copy started, or while the extension reloaded.
     drawTimer ||= setTimeout(flushDrawingChange, 0);
   }
@@ -189,7 +191,8 @@
     // A page load brings the question back with an empty scratchpad, a hot
     // reload with what was drawn since the last one: the rest is kept from before.
     if (problem) {
-      lastPageHtml = problem.html || "";
+      lastPageHtml = ""; // the stored one can be older than the last recorded
+      schedulePage();
       lastScroll = null;
       broughtBack(prev.drawings?.find((d) => d.problemId === problem.id)?.shapes ?? "");
     }
@@ -304,6 +307,7 @@
   // create extra frames.
   let lastPageHtml = "";
   let pageTimer = 0;
+  let answered = null; // the id of the question last answered in: it's stored then, as the app's Back leaves no time for it
   function recordPage(shot, p = problem) {
     if (!p || !shot?.html || shot.html === lastPageHtml) return;
     lastPageHtml = shot.html;
@@ -312,7 +316,8 @@
   function flushPage() {
     clearTimeout(pageTimer);
     pageTimer = 0;
-    if (isCurrent()) recordPage(snapshot());
+    if (!isCurrent()) return;
+    if (answered === problem.id && !problem.html) save("answer"); else recordPage(snapshot());
   }
   function schedulePage(ms = 120) {
     clearTimeout(pageTimer);
@@ -400,16 +405,18 @@
   //   pointer {points}      where the mouse or the hovering pen went: [x, y, dt, pressed], relative to the
   //                         exercise root, with null for x and y once it left the page. Not while drawing
   //   move {which, points}  the same for a window that was dragged, or that stayed while the page scrolled
-  //   slide {points}        in the app, how far the calculator's page had come in beside the question: [0 to 1, 0, dt]
+  //   slide {points}        in the app, how far the calculator's page had come in beside the question: [0 to 1, 0, dt];
+  //                         with which: "keypad", how far a phone's keypad had risen
   //   window {which, load, size, at, view, html, graphs}   how a calculator's window, or the Z-table's
-  //                         ("z-table"), looked, when that changed; at: [x, y], as in move;
+  //                         ("z-table") or a phone's "keypad", looked, when that changed; at: [x, y], as in move;
   //                         its size and the page's, [width, height], and its DOM: all of it, or a list of what's
   //                         new and of the parts, [start, end], that are as in the last whole one of the same
   //                         load; graphs: its canvases' pictures, in order, when they changed.
-  //                         open: false, and nothing else, once the Z-table is closed
+  //                         open: false, and nothing else, once the Z-table or the keypad is closed
   //   check, result {status}, hint, skip, next, start-over, click {target}
   function track(type, data = {}, p = problem) {
     if (!p) return;
+    if (type === "answer") answered = p.id;
     const event = { t: Date.now(), type, ...data };
     log("event", type, data);
     storeEvent(p.id, { problemId: p.id, sessionId: p.sessionId, event });
@@ -444,6 +451,44 @@
   let slide = 0;
   document.addEventListener("ka-stylus-eraser:slide", (e) => { slide = e.detail; if (isCurrent()) slid.add(slide, 0); }, { signal: kaLifetime });
   kaLifetime.addEventListener("abort", () => slid.stop());
+  // A phone's keypad, which rises from behind the footer: its box stays, and what's in it moves.
+  const rising = path("slide", { which: "keypad" }, true), RISE_MS = 300;
+  let keypad = null, rise = null; // rise.start: it may be about to move
+  function watchKeypad() {
+    let box = [...document.querySelectorAll('[data-testid="NUM_0"]')].find((el) => el.getClientRects().length) ?? null;
+    while (box && getComputedStyle(box).position !== "absolute") box = box.parentElement;
+    if (box === keypad || (box && !ensureProblem())) return; // not yet: recall() looks again
+    rise?.stop();
+    rise = null;
+    if (keypad) {
+      windows.get("keypad")?.flush();
+      windows.get("keypad")?.stop();
+      windows.delete("keypad");
+      rising.flush();
+      if (isCurrent()) track("window", { which: "keypad", open: false });
+    }
+    keypad = box;
+    if (!box?.firstElementChild) return;
+    follow("keypad", box);
+    windows.get("keypad").copy(); // at once: it's about to rise
+    rise = followRise(box, box.firstElementChild);
+  }
+  function followRise(box, keys) {
+    let frame = 0, until = 0;
+    const step = () => {
+      const down = keys.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientTop;
+      if (isCurrent()) rising.add(Math.max(0, Math.min(1, 1 - down / (keys.offsetHeight || 1))), 0);
+      frame = Date.now() < until || keys.getAnimations().length ? requestAnimationFrame(step) : 0;
+    };
+    const start = () => { until = Date.now() + RISE_MS; frame ||= requestAnimationFrame(step); };
+    const seen = new MutationObserver(start);
+    seen.observe(keys, { attributes: true });
+    step();
+    start();
+    return { stop() { cancelAnimationFrame(frame); seen.disconnect(); } };
+  }
+  kaObserve(watchKeypad);
+  kaLifetime.addEventListener("abort", () => { rise?.stop(); rising.stop(); });
   // Told of each question but the page's first, bluebook.js starts its calculators anew.
   let calculatorsOf = null; // the question's id
   function questionChanged() {
@@ -458,6 +503,7 @@
     for (const w of windows.values()) w.flush();
     pointer.flush();
     slid.flush();
+    rising.flush();
   };
 
   // Where something went, relative to the exercise, in events of a few seconds each.
@@ -466,7 +512,7 @@
     const r = captureRoot()?.root.getBoundingClientRect();
     return r && [Math.round((x - r.left) * 10) / 10, Math.round((y - r.top) * 10) / 10];
   };
-  // rests: what it says is each frame's, so without news it stood still, if only for a moment.
+  // rests: what it says is each frame's, and all are kept; without news it stood still, if only for a moment.
   function path(type, fields, rests) {
     let of = null, t = 0, points = [], waiting = 0;
     function flush() {
@@ -483,7 +529,7 @@
       const dt = Date.now() - t;
       if (rests && last && dt - last[2] > STEP_MS) points.push([last[0], last[1], dt - FRAME_MS, ...more]);
       // Within a step, only where it got to.
-      if (same && x !== null && last[0] !== null && points.length > 1 && dt - last[2] < STEP_MS) { last[0] = x; last[1] = y; } else points.push([x, y, dt, ...more]);
+      if (!rests && same && x !== null && last[0] !== null && points.length > 1 && dt - last[2] < STEP_MS) { last[0] = x; last[1] = y; } else points.push([x, y, dt, ...more]);
       waiting ||= setTimeout(flush, PATH_MS);
     }
     return { add, flush, stop() { clearTimeout(waiting); } };
@@ -562,11 +608,11 @@
         const style = getComputedStyle(canvas);
         for (const key of ["display", "position", "inset", "width", "height", "max-width", "max-height", "min-width", "min-height", "margin", "border", "padding", "box-sizing", "vertical-align", "object-fit"]) canvases[i].style.setProperty(key, style.getPropertyValue(key));
       });
-      clone.querySelectorAll(".dcg-mq-blink").forEach((caret) => caret.classList.remove("dcg-mq-blink"));
       // Where it is goes apart (move). A shadow root keeps its own position: fixed, so it has the room for a shadow
       // that replay.js leaves around the others.
       Object.assign(clone.style, { boxSizing: "border-box", position: "relative", inset: shadow ? "16px auto auto 16px" : "auto", margin: "0", transform: "none", width: `${width}px`, height: `${height}px` });
       if (shadow) addShadow(clone, body.childNodes);
+      if (which === "keypad" && clone.firstElementChild) { clone.firstElementChild.style.transform = "none"; clone.firstElementChild.dataset.kaRise = ""; }
       const html = wrapped(clone, root), redrawn = JSON.stringify(drawn) !== JSON.stringify(graphs);
       if (redraw) graphsAt = Date.now();
       const before = z;
@@ -689,6 +735,8 @@
   const describe = (el) =>
     el.getAttribute("data-testid") || el.getAttribute("aria-label") || el.textContent.trim().replace(/\s+/g, " ").slice(0, 80) || el.tagName.toLowerCase();
   const KEYPAD = ':has(> [data-testid="NUM_0"])'; // the keys of a phone's
+  // The focus can be elsewhere while it has the caret, as at the first key after a page load.
+  const keypadField = () => document.activeElement?.closest(".keypad-input") ?? q(".keypad-input:has(.mq-cursor)") ?? q(".keypad-input:has(.mq-hasCursor)") ?? q(".keypad-input");
   const inDrawing = (el) => !!el.closest('[data-testid="drawing-area"]');
   // The question and its answer fields, without the scratchpad.
   const inQuestion = (el) => !inDrawing(el) && !!captureRoot()?.root.contains(el);
@@ -750,10 +798,9 @@
       if (!btn.matches('input[type="color"]')) track("tool", { name: toolName(btn) });
     } else if (inDrawing(e.target)) {
       // A stroke: the pointer handlers record it.
-    } else if (e.target.closest(KEYPAD) && document.activeElement?.closest(".keypad-input") && ensureProblem()) {
-      const field = document.activeElement.closest(".keypad-input");
+    } else if (e.target.closest(KEYPAD) && q(".keypad-input") && ensureProblem()) {
       setTimeout(() => { // the key's press shows after the click
-        track("answer", { how: "input", target: "answer", value: field.textContent.replace(/[\u200b\s]+/g, "") });
+        track("answer", { how: "input", target: "answer", value: keypadField().textContent.replace(/[\u200b\s]+/g, "") });
         schedulePage(80);
       });
     } else if (btn && /hint|help/i.test(describe(btn))) {

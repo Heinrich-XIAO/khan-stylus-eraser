@@ -162,7 +162,8 @@ function analyze(events, drawing) {
     reloads: ev.filter((e) => e.type === "reload").map((e) => e.t),
     moves: ev.filter((e) => e.type === "move" || (e.type === "window" && e.at)),
     pointer: pathOf(ev.filter((e) => e.type === "pointer")),
-    slides: pathOf(ev.filter((e) => e.type === "slide")),
+    slides: pathOf(ev.filter((e) => e.type === "slide" && !e.which)),
+    rises: pathOf(ev.filter((e) => e.type === "slide" && e.which === "keypad")),
     windows: wholeWindows(ev.filter((e) => e.type === "window")),
     pages: ev.filter((e) => e.type === "page"),
     scrolls: ev.filter((e) => e.type === "scroll"),
@@ -346,13 +347,14 @@ function tableView(columns) {
 }
 
 // A calculator's window exactly as it was, in a page of its own with the
-// styles it had on Khan Academy's. over: it lies on the question, not in the page's column. page: it's the app's,
-// as wide as the screen.
-function windowView(p, styles, name, over, page) {
-  const AROUND = page ? 0 : 16; // its shadow; the same as in replay.css
+// styles it had on Khan Academy's. over: it lies on the question, not in the page's column. flat: it has no
+// shadow, and is as wide as the screen, as the app's calculator and the keypad are.
+function windowView(p, styles, name, over, flat) {
+  const AROUND = flat ? 0 : 16; // its shadow; the same as in replay.css
   const iframe = el("iframe", { title: name }), crop = el("div", { className: "frame-crop" }, iframe), wrap = el("div", { className: over ? "window-over" : "frame-wrap", hidden: true }, crop);
   iframe.setAttribute("sandbox", "allow-same-origin");
-  let now = null, load, drawn = null;
+  let now = null, load, drawn = null, risen = 1;
+  const rise = () => iframe.contentDocument?.querySelector("[data-ka-rise]")?.style.setProperty("transform", risen < 1 ? `translateY(${(1 - risen) * 100}%)` : "none");
   const fit = () => {
     if (!now) return;
     const [width, height] = now.size.map((n) => Math.ceil(n) + 2 * AROUND);
@@ -378,11 +380,14 @@ function windowView(p, styles, name, over, page) {
     });
     body.replaceChildren(t.content);
     for (const part of [body, ...openShadows(body)]) for (const x of part.querySelectorAll("[data-ka-scroll]")) [x.scrollLeft, x.scrollTop] = x.dataset.kaScroll.split(" ");
+    rise();
   };
   iframe.addEventListener("load", () => { drawn = null; if (now) draw(); });
   addEventListener("resize", fit);
-  const show = (look, at) => {
+  const show = (look, at, up = 1) => {
     wrap.hidden = !look;
+    risen = up;
+    rise();
     if (look && at) wrap.style.transform = `translate(${at.x - AROUND}px, ${at.y - AROUND}px)`;
     if (!look || look === now) return;
     now = look;
@@ -498,21 +503,25 @@ const strokesText = (a) => `${a.strokes.length} stroke${a.strokes.length === 1 ?
 // `calculators` are those of older recordings, which don't say where they were.
 function questionView(p, styles, drawing, events) {
   const a = events?.length ? analyze(events, drawing) : null;
+  // It's stored at the first answer, and then only its timeline goes on.
+  const end = a?.pages.at(-1);
+  if (end?.t > p.updatedAt) p = { ...p, html: end.html, load: end.load ?? p.load };
   const over = [], calculators = [], last = [];
-  for (const [which, name] of a ? [[undefined, "Calculator"], ["financial", "Financial Calculators"], ["z-table", "Z-table"]] : []) {
+  for (const [which, name] of a ? [[undefined, "Calculator"], ["financial", "Financial Calculators"], ["z-table", "Z-table"], ["keypad", "Keypad"]] : []) {
     const of = (events) => events.filter((e) => e.which === which), windows = of(a.windows), placed = windows.some((w) => w.at);
-    const states = which === "z-table" ? [...windows.map(({ t, open }) => ({ t, open: open !== false })), ...a.reloads.map((t) => ({ t, open: false }))].sort((x, y) => x.t - y.t) : of(a.calculator);
-    const page = isPage(windows), path = pathOf(of(a.moves));
+    const own = which === "z-table" || which === "keypad"; // not a calculator
+    const states = own ? [...windows.map(({ t, open }) => ({ t, open: open !== false })), ...a.reloads.map((t) => ({ t, open: false }))].sort((x, y) => x.t - y.t) : of(a.calculator);
+    const page = isPage(windows), flat = page || which === "keypad", path = pathOf(of(a.moves));
     if (page) for (const at of path) at.x = pageLeft(at.x, windows.find((w) => w.size).size[0]);
-    if (placed) over.push({ states, windows, path, page, view: windowView(p, styles, name, true, page) });
-    const calculator = which !== "z-table" && calculatorView(states, name, windows, p, styles, placed);
+    if (placed) over.push({ states, windows, path, page, flat, rises: which === "keypad" && a.rises, view: windowView(p, styles, name, true, flat) });
+    const calculator = !own && calculatorView(states, name, windows, p, styles, placed);
     if (calculator) (placed ? last : calculators).push(calculator);
   }
   const arrow = el("div", { className: "replay-pointer", hidden: true, innerHTML: ARROW });
   // As much as the windows ever took up, so that the replay stands still.
   let room = null;
-  for (const { windows, path, page } of over) {
-    const around = page ? 0 : 16;
+  for (const { windows, path, flat } of over) {
+    const around = flat ? 0 : 16;
     const wide = Math.max(...windows.map((w) => w.size?.[0] ?? 0)), high = Math.max(...windows.map((w) => w.size?.[1] ?? 0));
     for (const { x, y } of path) room = { left: Math.min(room?.left ?? 0, x - around), top: Math.min(room?.top ?? 0, y - around), right: Math.max(room?.right ?? 0, x + wide + around), bottom: Math.max(room?.bottom ?? 0, y + high + around) };
   }
@@ -572,10 +581,10 @@ function questionView(p, styles, drawing, events) {
   const seek = (t) => {
     for (const c of [...calculators, ...last]) c.show(t);
     let out = 0; // how far the question is pushed out
-    for (const { states, windows, path, page, view } of over) {
+    for (const { states, windows, path, page, rises, view } of over) {
       const { inside = 0, look } = t === null ? {} : page ? pageAt(states, windows, a.slides, t) : { look: lookAt(states, windows, t) };
       const at = pathAt(path, t) ?? path[0], width = page && look ? look.size[0] : 0;
-      view.show(look ?? null, width ? { x: at.x + (1 - inside) * width, y: at.y } : at);
+      view.show(look ?? null, width ? { x: at.x + (1 - inside) * width, y: at.y } : at, rises ? pathAt(rises, t)?.x ?? 0 : 1);
       out ||= inside * width;
       view.wrap.style.zIndex = 3 + (look?.z ?? 0);
     }

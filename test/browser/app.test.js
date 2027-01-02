@@ -424,6 +424,79 @@ run("a question worked on only in the calculator is in the history before it's l
   await history.waitForSelector(".window-over", { state: "attached" });
 });
 
+run("a typed answer is in the history without a Check, as it was last, before Back takes its page away", async ({ open, press }) => {
+  const store = await open(HISTORY), page = await open(EXERCISE, "screen.js");
+  await recorded(store, "page");
+  await page.fill("#answer", "1");
+  await recorded(store, "page", 'value=\\"1\\"');
+  await page.fill("#answer", "12");
+  await recorded(store, "page", 'value=\\"12\\"');
+
+  const history = await open(HISTORY);
+  await press(history, "0/1");
+  await press(history, "Question 1");
+  const field = history.frameLocator(".frame-stage > iframe").locator("#answer");
+  await field.waitFor();
+  assert.equal(await field.inputValue(), "12", "at the end");
+});
+
+run("what's typed on the phone's keypad is an answer from its first key, and the keypad is replayed as it rose and closed", async ({ open, press }) => {
+  const store = await open(HISTORY), page = await open(EXERCISE, "screen.js");
+  await recorded(store, "page");
+  // As on the real page (read 2027-01-01): the keypad is there only while it's open, and rises in a box above the footer.
+  await page.evaluate(() => {
+    document.body.style.margin = 0;
+    document.querySelector(".perseus-renderer").insertAdjacentHTML("beforeend", `<div class="keypad-input" tabindex="0" style="width:64px;height:44px"><span class="mq-root-block mq-hasCursor"></span></div>`);
+    const text = document.querySelector(".mq-root-block"), typed = (key) => { text.querySelector(".mq-cursor")?.remove(); text.insertAdjacentHTML("beforeend", `<span>${key}</span><span class="mq-cursor mq-blink"></span>`); };
+    window.openKeypad = () => {
+      document.body.insertAdjacentHTML("beforeend", `<div id="pad" style="position:fixed;left:0;right:0;bottom:66px;height:200px"><div style="position:absolute;inset:0;overflow:hidden"><div class="keys" style="height:200px;background:#ddd;transform:translateY(100%);transition:transform .4s linear"><div><button data-testid="NUM_0">0</button><button data-testid="NUM_1">1</button></div></div></div></div>`);
+      for (const key of document.querySelectorAll("#pad button")) key.onclick = () => typed(key.textContent);
+      setTimeout(() => { document.querySelector(".keys").style.transform = "translateY(0)"; }, 300);
+    };
+  });
+  const rose = await page.evaluate(() => new Promise((done) => {
+    openKeypad();
+    const seen = [], keys = document.querySelector(".keys"), t0 = Date.now();
+    const look = () => { seen.push([Date.now(), keys.getBoundingClientRect().top - keys.parentElement.getBoundingClientRect().top]); if (Date.now() - t0 < 1200) requestAnimationFrame(look); else done(seen); };
+    look();
+  }));
+  await page.click('[data-testid="NUM_1"]');
+  await recorded(store, "answer", '"value":"1"');
+  await page.click('[data-testid="NUM_0"]');
+  await recorded(store, "page", "<span>0</span>");
+  const open0 = await page.evaluate(() => [Date.now(), document.querySelector("#pad").getBoundingClientRect().top - document.querySelector('[data-testid="drawing-area"]').parentElement.getBoundingClientRect().top]);
+  await sleep(50);
+  await page.evaluate(() => document.querySelector("#pad").remove());
+  await recorded(store, "window", '"open":false');
+  const closed = await page.evaluate(() => Date.now());
+
+  const history = await open(HISTORY);
+  await press(history, "0/1");
+  await press(history, "Question 1");
+  const over = history.locator(".window-over");
+  await over.waitFor({ state: "attached" });
+  const field = history.frameLocator(".frame-stage > iframe").locator(".keypad-input");
+  assert.equal(await field.innerText(), "10", "at the end");
+  assert.equal(await field.locator(".mq-blink").count(), 0, "its caret is lit");
+  assert.ok(await over.isHidden(), "the keypad isn't in the way at the end");
+  const seek = (t) => history.evaluate((t) => { kaSeek(t); }, t);
+  await seek(open0[0]);
+  await until(() => over.isVisible(), 5000, "the keypad");
+  const keys = history.frameLocator(".window-over iframe").locator("[data-ka-rise]");
+  await keys.waitFor();
+  const at = await over.evaluate((e) => { const r = e.getBoundingClientRect(), q = document.querySelector(".frame-stage").getBoundingClientRect(); return [r.left - q.left, r.top - q.top, r.width, r.height]; });
+  assert.ok(Math.abs(at[1] - open0[1]) < 1 && at[0] === 0 && at[2] === 360 && at[3] === 200, `${at}, not at ${open0[1]}`);
+  // Down, halfway and up; between two frames it may have gone on a little.
+  for (const [t, down] of [seen(200), seen(100), seen(0)]) {
+    await seek(t);
+    const is = await keys.evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).m42), near = rose.filter(([at]) => Math.abs(at - t) <= 60).map(([, down]) => down);
+    assert.ok(is >= Math.min(...near) - 1 && is <= Math.max(...near) + 1, `${is} down, not ${down}`);
+  }
+  function seen(down) { return rose.reduce((best, x) => Math.abs(x[1] - down) <= Math.abs(best[1] - down) ? x : best); }
+  await seek(closed);
+  assert.ok(await over.isHidden(), "closed");
+});
+
 run("the replay has the calculator and the way to it as they were on the screen, and the next question an empty one", async ({ open, answer, shown, press, screens }) => {
   const store = await open(HISTORY), page = await open(AP, "screen.js");
   await addCalculator(page);
