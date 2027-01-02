@@ -133,11 +133,13 @@
         const now = find();
         if (now !== el || (el && !calculator)) {
           calculator?.stop();
+          // The other kind in bluebook.js's window goes on from this one.
+          const goesOn = !!now && !!el?.parentElement && now.parentElement === el.parentElement;
+          if (shown && !goesOn) closed();
           el = now;
           sent = "";
           calculator = el && connect(el, changed);
-          // Another in its place, as bluebook.js's scientific one for the graphing one, goes on from it.
-          if (shown && isOpen()) settle(); else if (shown) closed();
+          if (shown) settle();
         }
         if ((calculator || shown) && isOpen() !== shown) settle();
       },

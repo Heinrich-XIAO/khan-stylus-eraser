@@ -136,7 +136,8 @@ run("the question history has it, and its window, through a change of kind", { a
   const at = (t) => v.locator(".tl-slider").first().evaluate((s, t) => { s.value = t; s.dispatchEvent(new Event("input")); }, t);
   const window = v.frameLocator(".calc iframe").locator("[data-ka-calculator]");
   for (const [latex, kind] of [["y=x^{2}", "Graphing"], ["2+2", "Scientific"]]) {
-    await at(events.find((e) => e.formulas?.[0]?.latex === latex).t + 800);
+    const last = events.findLastIndex((e) => e.formulas?.[0]?.latex === latex);
+    await at(events.slice(last + 1).find((e) => e.type === "calculator").t - 1);
     await until(async () => await window.locator("[data-ka-desmos]:not([hidden]) p").textContent() === latex);
     assert.equal(await window.locator('[aria-pressed="true"]').textContent(), kind);
     assert.equal(await window.locator(".ka-bluebook-bar").evaluate((bar) => getComputedStyle(bar).backgroundColor), "rgb(30, 30, 30)", "it looks as it did");

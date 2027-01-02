@@ -37,9 +37,9 @@
   const style = document.createElement("style");
   style.textContent = `
     [data-ka-replaced] { opacity: 0 !important; pointer-events: none !important; }
-    .ka-bluebook { position: fixed; z-index: 1070; display: flex; flex-direction: column; box-sizing: border-box; background: #fff; border: 1px solid #c4c4c4; box-shadow: 0 4px 8px rgba(33, 36, 44, .16); font-family: Lato, sans-serif; }
+    .ka-bluebook { position: fixed; z-index: 1070; display: flex; flex-direction: column; box-sizing: border-box; background: #fff; box-shadow: 0 4px 8px rgba(33, 36, 44, .16); font-family: Lato, sans-serif; }
     .ka-bluebook[hidden], .ka-bluebook [hidden] { display: none; }
-    .ka-bluebook-bar { position: relative; flex: none; display: flex; align-items: center; height: ${BAR_PX}px; margin: -1px -1px 0; padding: 0 12px; background: #1e1e1e; color: #fff; cursor: grab; touch-action: none; user-select: none; }
+    .ka-bluebook-bar { position: relative; flex: none; display: flex; align-items: center; height: ${BAR_PX}px; padding: 0 12px; background: #1e1e1e; color: #fff; cursor: grab; touch-action: none; user-select: none; }
     .ka-bluebook-bar:active { cursor: grabbing; }
     .ka-bluebook-bar svg { display: block; flex: none; fill: currentColor; }
     .ka-bluebook-bar button { display: flex; align-items: center; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: 700 12px/20px Lato, sans-serif; cursor: pointer; }
@@ -50,25 +50,24 @@
     .ka-bluebook-kinds button:first-child { border-radius: 7px 0 0 7px; }
     .ka-bluebook-kinds button:last-child { border-radius: 0 7px 7px 0; }
     .ka-bluebook-bar .ka-bluebook-kinds button[aria-pressed="true"] { background: #fff; color: #1e1e1e; text-decoration: underline; }
-    .ka-bluebook-grip { position: absolute; left: 50%; transform: translateX(-50%); }
+    .ka-bluebook-grip { position: absolute; left: 50%; transform: translateX(calc(-50% + 4px)); }
     .ka-bluebook-bar .ka-bluebook-close { justify-content: center; width: 32px; height: 32px; margin: 0 2px 0 auto; }
     .ka-bluebook-desmos { flex: 1 1 auto; min-height: 0; }
-    .ka-bluebook-resize { position: absolute; right: -12px; bottom: -12px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 24px; height: 24px; background: #fff; border: 1px solid #8c8c8c; border-radius: 50%; color: #1e1e1e; cursor: nwse-resize; touch-action: none; }
+    .ka-bluebook-resize { position: absolute; right: -12px; bottom: -12px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 24px; height: 24px; background: #fff; border: 1px solid #b0b0b0; border-radius: 50%; color: #000; cursor: nwse-resize; touch-action: none; }
     .ka-bluebook-resize svg { display: block; fill: currentColor; }
     @media (max-width: ${PHONE_PX - 1}px) {
-      .ka-bluebook { z-index: 1080 !important; border: 0; }
-      .ka-bluebook-bar { margin: 0; cursor: default; }
+      .ka-bluebook { z-index: 1080 !important; }
+      .ka-bluebook-bar { cursor: default; }
       .ka-bluebook :is(.ka-bluebook-grip, .ka-bluebook-resize) { display: none; }
     }`;
   document.head.append(style);
 
-  // From Phosphor (MIT), as Khan Academy's, but for Graphing's curve.
-  const icon = (size, path) => `<svg width="${size}" height="${size}" viewBox="0 0 256 256" aria-hidden="true"><path d="${path}"/></svg>`;
+  // Drawn after Bluebook's. The cross is from Phosphor (MIT).
   const ICONS = {
-    graphing: `<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 1V17M1 9H17M1 13C4 13 4 4 7.5 4S11 13 13.5 13S16 9 17 6" style="fill:none;stroke:currentColor;stroke-width:1.3"/></svg>`,
-    scientific: icon(18, "M80 120h96a8 8 0 0 0 8-8V64a8 8 0 0 0-8-8H80a8 8 0 0 0-8 8v48a8 8 0 0 0 8 8Zm8-48h80v32H88Zm112-48H56a16 16 0 0 0-16 16v176a16 16 0 0 0 16 16h144a16 16 0 0 0 16-16V40a16 16 0 0 0-16-16Zm0 192H56V40h144ZM100 148a12 12 0 1 1-12-12 12 12 0 0 1 12 12Zm40 0a12 12 0 1 1-12-12 12 12 0 0 1 12 12Zm40 0a12 12 0 1 1-12-12 12 12 0 0 1 12 12Zm-80 40a12 12 0 1 1-12-12 12 12 0 0 1 12 12Zm40 0a12 12 0 1 1-12-12 12 12 0 0 1 12 12Zm40 0a12 12 0 1 1-12-12 12 12 0 0 1 12 12Z"),
-    grip: `<svg class="ka-bluebook-grip" width="22" height="16" viewBox="0 0 22 16" aria-hidden="true">${[3, 11, 19].map((x) => [4, 12].map((y) => `<circle cx="${x}" cy="${y}" r="1.7"/>`).join("")).join("")}</svg>`,
-    close: icon(20, "M205.66 194.34a8 8 0 0 1-11.32 11.32L128 139.31l-66.34 66.35a8 8 0 0 1-11.32-11.32L116.69 128 50.34 61.66a8 8 0 0 1 11.32-11.32L128 116.69l66.34-66.35a8 8 0 0 1 11.32 11.32L139.31 128Z"),
+    graphing: `<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 1V17M.5 13C4 13 4 6 7.5 6S10.5 12.5 13.5 12.5 16.5 9 17.5 5.5" style="fill:none;stroke:currentColor;stroke-width:1.1"/></svg>`,
+    scientific: `<svg width="14" height="18" viewBox="0 0 14 18" aria-hidden="true"><path d="M.6 1.6H13.4V16.4H.6ZM3 4H11V7H3Z" style="fill:none;stroke:currentColor;stroke-width:1.2"/>${[3.2, 5.7, 8.2, 10.7].map((x) => [9.5, 11.8, 14.1].map((y) => `<circle cx="${x}" cy="${y}" r=".8"/>`).join("")).join("")}</svg>`,
+    grip: `<svg class="ka-bluebook-grip" width="22" height="16" viewBox="0 0 22 16" aria-hidden="true">${[3, 11, 19].map((x) => [3.2, 12.8].map((y) => `<circle cx="${x}" cy="${y}" r="1.7"/>`).join("")).join("")}</svg>`,
+    close: `<svg width="21" height="21" viewBox="0 0 256 256" aria-hidden="true"><path d="M205.66 194.34a8 8 0 0 1-11.32 11.32L128 139.31l-66.34 66.35a8 8 0 0 1-11.32-11.32L116.69 128 50.34 61.66a8 8 0 0 1 11.32-11.32L128 116.69l66.34-66.35a8 8 0 0 1 11.32 11.32L139.31 128Z"/></svg>`,
     resize: `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 1H6L4.4 2.6 11.4 9.6 13 8V13H8L9.6 11.4 2.6 4.4 1 6Z"/></svg>`,
   };
 
@@ -129,12 +128,14 @@
     // Desmos needs its place on the screen to start in, so a kind is made when it
     // first shows. On a slow connection the window is there before Desmos is.
     function show(kind) {
-      if (shown() && shown().dataset.kaDesmos !== kind) document.dispatchEvent(new CustomEvent(FLUSH)); // desmos.js: what was just typed is the other's
+      const switched = !!shown() && shown().dataset.kaDesmos !== kind, tell = () => { if (switched) document.dispatchEvent(new CustomEvent(FLUSH)); };
+      tell(); // desmos.js: what was just typed is the other's
       for (const pane of panes) pane.hidden = pane.dataset.kaDesmos !== kind;
       for (const b of el.querySelectorAll("[data-kind]")) b.setAttribute("aria-pressed", b.dataset.kind === kind);
       const pane = shown(), { make, options } = KINDS[kind];
       if (!window.Desmos) return;
       pane.kaCalculator ??= Desmos[make](pane, { ...options, accentColor: ACCENT }); // desmos.js reads it there
+      tell();
       // Not when Desmos comes late, and an answer is being typed by then.
       if (!document.activeElement?.matches("input, textarea") || el.contains(document.activeElement)) pane.kaCalculator.focusFirstExpression?.();
     }
