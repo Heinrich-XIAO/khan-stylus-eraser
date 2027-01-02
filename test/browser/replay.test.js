@@ -247,3 +247,20 @@ run("an old recording that has the drawing removed by such a stroke replays with
   assert.equal(await pathsAt(v, gone.last - 1), 3, "with the third");
   assert.equal(await pathsAt(v, gone.last + 0.5), 2, "a real erase still shows");
 });
+
+run("a question whose styles come late isn't left as tall as it was without them", {}, async (h) => {
+  await h.page.fill("#answer", "7");
+  await sleep(900);
+  await h.context.route("**/late.css", async (route) => { await sleep(1000); await route.fulfill({ contentType: "text/css", body: "#tall { height: 300px !important }" }); });
+  const v = await h.context.newPage();
+  await v.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/viewer.html`);
+  const height = await v.evaluate(async () => {
+    const problem = { index: 0, width: 600, viewportWidth: 600, load: "a", html: '<div id="tall" style="height:9000px"></div>', attempts: [] };
+    const view = questionView(problem, { loads: { a: [{ href: "https://www.khanacademy.org/late.css" }] } }, null, null);
+    document.body.append(view.wrap);
+    const at = Date.now();
+    while (Date.now() - at < 2500) { view.seek(null); await new Promise((r) => setTimeout(r, 50)); }
+    return view.wrap.querySelector("iframe").offsetHeight;
+  });
+  assert.equal(height, 400); // at least
+});

@@ -69,14 +69,15 @@ function frame(problem, styles, drawing, onLoad, replayable) {
   const viewport = el("div", { className: "replay-viewport" });
   const stage = el("div", { className: "frame-stage" }, iframe, viewport), crop = el("div", { className: "frame-crop" }, stage);
   const wrap = el("div", { className: "frame-wrap" }, crop);
-  let lastHeight = 400;
+  let lastHeight = 400, loaded = false;
   let room = null; // { left, top, right, bottom }: how far the windows over the question went, in its coordinates
   // Height to the content; scale down to the card if the exercise is wider.
   const fit = () => {
     const doc = iframe.contentDocument;
     if (!doc?.body) return;
     makeRoom(doc);
-    const height = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight);
+    // Without its styles it can be far taller, and the page never gets lower than its frame.
+    const height = loaded ? Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight) : lastHeight;
     lastHeight = height;
     iframe.style.height = `${height}px`;
     const left = Math.min(0, room?.left ?? 0), top = Math.min(0, room?.top ?? 0);
@@ -94,7 +95,7 @@ function frame(problem, styles, drawing, onLoad, replayable) {
     viewport.style.top = `${scroll.y}px`;
     viewport.style.height = `${scroll.h}px`;
   };
-  iframe.addEventListener("load", () => { fit(); setTimeout(fit, 500); setTimeout(fit, 2000); onLoad?.(iframe.contentDocument); });
+  iframe.addEventListener("load", () => { loaded = true; fit(); setTimeout(fit, 500); setTimeout(fit, 2000); onLoad?.(iframe.contentDocument); });
   addEventListener("resize", fit);
   return { wrap, stage, fit, setViewport, setRoom(to) { room = to; } };
 }
