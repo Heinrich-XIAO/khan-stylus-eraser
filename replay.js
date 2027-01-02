@@ -380,6 +380,8 @@ function windowView(p, styles, name, over, flat) {
     });
     body.replaceChildren(t.content);
     for (const part of [body, ...openShadows(body)]) for (const x of part.querySelectorAll("[data-ka-scroll]")) [x.scrollLeft, x.scrollTop] = x.dataset.kaScroll.split(" ");
+    // Behind the keypad is the question, not the footer that its box is in.
+    for (let e = body.querySelector("[data-ka-rise]")?.parentElement.parentElement; e && e !== body; e = e.parentElement) e.style.background = "none";
     rise();
   };
   iframe.addEventListener("load", () => { drawn = null; if (now) draw(); });

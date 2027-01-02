@@ -448,8 +448,9 @@ run("what's typed on the phone's keypad is an answer from its first key, and the
     document.body.style.margin = 0;
     document.querySelector(".perseus-renderer").insertAdjacentHTML("beforeend", `<div class="keypad-input" tabindex="0" style="width:64px;height:44px"><span class="mq-root-block mq-hasCursor"></span></div>`);
     const text = document.querySelector(".mq-root-block"), typed = (key) => { text.querySelector(".mq-cursor")?.remove(); text.insertAdjacentHTML("beforeend", `<span>${key}</span><span class="mq-cursor mq-blink"></span>`); };
+    document.head.insertAdjacentHTML("beforeend", "<style>.footer { background: #fff; }</style>");
     window.openKeypad = () => {
-      document.body.insertAdjacentHTML("beforeend", `<div id="pad" style="position:fixed;left:0;right:0;bottom:66px;height:200px"><div style="position:absolute;inset:0;overflow:hidden"><div class="keys" style="height:200px;background:#ddd;transform:translateY(100%);transition:transform .4s linear"><div><button data-testid="NUM_0">0</button><button data-testid="NUM_1">1</button></div></div></div></div>`);
+      document.body.insertAdjacentHTML("beforeend", `<div id="pad" class="footer" style="position:fixed;left:0;right:0;bottom:66px;height:200px"><div style="position:absolute;inset:0;overflow:hidden"><div class="keys" style="height:200px;background:#ddd;transform:translateY(100%);transition:transform .4s linear"><div><button data-testid="NUM_0">0</button><button data-testid="NUM_1">1</button></div></div></div></div>`);
       for (const key of document.querySelectorAll("#pad button")) key.onclick = () => typed(key.textContent);
       setTimeout(() => { document.querySelector(".keys").style.transform = "translateY(0)"; }, 300);
     };
@@ -492,6 +493,7 @@ run("what's typed on the phone's keypad is an answer from its first key, and the
     const is = await keys.evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).m42), near = rose.filter(([at]) => Math.abs(at - t) <= 60).map(([, down]) => down);
     assert.ok(is >= Math.min(...near) - 1 && is <= Math.max(...near) + 1, `${is} down, not ${down}`);
   }
+  assert.equal(await keys.evaluate((e) => getComputedStyle(e.closest(".footer")).backgroundColor), "rgba(0, 0, 0, 0)", "the question shows behind it");
   function seen(down) { return rose.reduce((best, x) => Math.abs(x[1] - down) <= Math.abs(best[1] - down) ? x : best); }
   await seek(closed);
   assert.ok(await over.isHidden(), "closed");
