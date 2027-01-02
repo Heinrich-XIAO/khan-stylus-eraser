@@ -88,6 +88,7 @@
   // events: a question can have Desmos and the financial ones open at once.
   function follow(find, connect, which) {
     let el = null, calculator = null;
+    let made = null; // bluebook.js's calculator in el: it puts a new one there for the next question
     let shown = false, sent = ""; // what recorder.js was told last
     let changedAt = 0, frame = 0, settling = 0;
     const isOpen = () => !!calculator?.isOpen();
@@ -131,12 +132,13 @@
       // next question's may be of another kind.
       tick() {
         const now = find();
-        if (now !== el || (el && !calculator)) {
+        if (now !== el || (el && !calculator) || (now && now.kaCalculator !== made)) {
           calculator?.stop();
           // The other kind in bluebook.js's window goes on from this one.
           const goesOn = !!now && !!el?.parentElement && now.parentElement === el.parentElement;
           if (shown && !goesOn) closed();
           el = now;
+          made = el?.kaCalculator;
           sent = "";
           calculator = el && connect(el, changed);
           if (shown) settle();

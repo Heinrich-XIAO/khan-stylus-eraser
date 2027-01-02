@@ -144,6 +144,37 @@ run("the question history has it, and its window, through a change of kind", { a
   }
 });
 
+run("it's empty again for the next question, open or closed, and keeps its work for another try", { at: KHAN + PHYSICS }, async (h) => {
+  await h.page.setViewportSize({ width: 1400, height: 1500 }); // so that it isn't over Check
+  await addCalculator(h);
+  await press(h);
+  const type = (latex) => h.page.evaluate((latex) => document.querySelector("[data-ka-desmos]:not([hidden])").kaCalculator.type(latex), latex);
+  const has = () => h.page.evaluate(() => [...document.querySelectorAll("[data-ka-desmos]")].map((p) => p.querySelector("p")?.textContent ?? null));
+  await sleep(1000);
+  await type("y=x");
+  await ours(h).getByText("Scientific").click();
+  await type("2+2");
+  await sleep(900);
+  await h.answer("1");
+  await h.page.click('button:text-is("Try again")');
+  await sleep(300);
+  assert.deepEqual(await has(), ["y=x", "2+2"]);
+  await h.answer("7");
+  await h.page.click('[data-testid="exercise-next-question"]');
+  await until(async () => !(await has())[1]);
+  assert.deepEqual([await has(), (await offered(h)).ours], [[null, ""], "scientific"], "it stays open, on the kind it was");
+  await type("3+3");
+  await sleep(900);
+  await ours(h).getByLabel("Close calculator").click();
+  await h.answer("7");
+  await h.page.click('[data-testid="exercise-next-question"]');
+  await until(async () => !(await has())[1]);
+  await press(h);
+  assert.deepEqual(await has(), [null, ""]);
+  const formulas = await (await h.worker()).evaluate(async () => (await HistoryDB.timelines((await HistoryDB.sessions())[0].id)).sort((a, b) => a.events[0].t - b.events[0].t).map(({ events }) => [...new Set(events.filter((e) => e.type === "calculator" && e.open).map((e) => e.formulas.map((f) => f.latex).join()))].filter(Boolean)));
+  assert.deepEqual(formulas.slice(0, 2), [["y=x", "2+2"], ["3+3"]], "the history has each question's own");
+});
+
 run("beside the Z-table, the one on top is on top in the replay too", {}, async (h) => {
   await addCalculator(h);
   await press(h);

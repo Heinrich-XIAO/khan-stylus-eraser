@@ -400,21 +400,47 @@ run("the calculator goes when the question isn't for one, and a course with two 
   assert.equal((await lefts(page)).calculator, null, "not an AP course");
 });
 
-run("the calculator that was swiped to is in the question's replay", async ({ open, answer, shown, press, screens }) => {
+run("the replay has the calculator and the way to it as they were on the screen, and the next question an empty one", async ({ open, answer, shown, press, screens }) => {
   const page = await open(AP, "screen.js");
   await addCalculator(page);
-  await swipe(page, 300, 60);
+  const moments = [], now = async (what) => moments.push([what, await page.evaluate(() => [Date.now(), document.querySelector("[data-ka-calculator]").getBoundingClientRect().left])]);
+  await now("before");
+  const end = await swipe(page, 320, 80, { hold: true });
+  await sleep(700); // desmos.js finds it, and recorder.js has copied it
+  await now("on its way");
+  await end();
   await comes(page, CALCULATOR);
-  await sleep(1500); // desmos.js finds it, and recorder.js has copied it
+  await page.evaluate(() => { document.querySelector("[data-ka-desmos]").kaCalculator.old = true; });
+  await sleep(500);
+  await now("there");
   await swipe(page, 60, 300);
   await comes(page, QUESTION);
   await sleep(700);
   await answer(page, "7");
+  await page.click('[data-testid="exercise-next-question"]');
+  await until(() => page.evaluate(() => { const c = document.querySelector("[data-ka-desmos]").kaCalculator; return c && !c.old; }), 5000, "a new calculator");
+
   const history = await open(HISTORY);
   await press(history, "1/1");
   await press(history, "Question 1");
   await until(() => screens.at(-1).question, 5000, "the question");
-  const copied = () => Promise.all(history.frames().map((f) => f.evaluate(() => { const el = document.querySelector("[data-ka-calculator]"); return el && [el.offsetWidth, el.offsetHeight]; }).catch(() => null)));
-  await until(async () => (await copied()).find(Boolean), 8000, "its copy");
-  assert.deepEqual((await copied()).find(Boolean), [360, 672]);
+  await history.waitForSelector(".window-over", { state: "attached" });
+  const replay = (t) => history.evaluate((t) => { kaSeek(t); }, t);
+  for (const [what, [t, left]] of moments) {
+    await replay(t);
+    await sleep(300);
+    const is = await history.evaluate(() => {
+      const over = document.querySelector(".window-over"), box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.width]; };
+      return { shown: !over.hidden, calculator: box(over.querySelector(".frame-crop")), question: box(document.querySelector(".frame-stage > iframe"))[0], scale: getComputedStyle(document.querySelector(".frame-crop")).transform };
+    });
+    assert.equal(is.scale, "matrix(1, 0, 0, 1, 0, 0)", `${what}: as large as it was`);
+    assert.equal(is.shown, what !== "before", what);
+    if (!is.shown) { assert.equal(is.question, 0); continue; }
+    assert.ok(Math.abs(is.calculator[0] - left) < 1 && is.calculator[1] === 360, `${what}: ${JSON.stringify(is)}, not ${left}`);
+    assert.ok(Math.abs(is.question - (left - 360)) < 1, `${what}: the question beside it, ${JSON.stringify(is)}`);
+  }
+  await replay(null);
+  const last = history.locator(".calc .frame-crop");
+  await last.waitFor();
+  assert.deepEqual(await last.evaluate((e) => { const r = e.getBoundingClientRect(); return [r.left, r.width, r.height]; }), [0, 360, 672], "at the end it's below the question, in full");
 });

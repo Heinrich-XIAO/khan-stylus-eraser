@@ -41,7 +41,7 @@ The first release makes the key for the encrypted ones, in `~/.config/khan-app/u
 - **Daily targets:** Google doesn't let anyone sign in inside an app, so the app only reads a sheet that anyone with the link can view. To write to it, set up saving with access for **Anyone**, and note that anyone who has that link can then write to the sheet.
 - **The problem feed** starts from the home page only. It uses the app's own exercise screen, but doesn't show on exercises you open from a lesson. Those do count in it.
 - **Not in the app:** tablet keys, which need the helper on a computer, and the notice about other tabs.
-- **The calculator:** Khan Academy leaves it out on phones, so only AP courses have one: [their exam's](../README.md). When a question says "You might need: Calculator", swipe left along the bottom of the screen, where Skip and Check are, to go to it, and right to come back. The two dots show where you are. Other courses have none.
+- **The calculator:** Khan Academy leaves it out on phones, so only AP courses have one: [their exam's](../README.md). When a question says "You might need: Calculator", swipe left along the bottom of the screen, where Skip and Check are, to go to it, and right to come back. The two dots show where you are. It starts empty for each question. Other courses have none.
 
 ## How it works
 

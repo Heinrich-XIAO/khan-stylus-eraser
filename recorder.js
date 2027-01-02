@@ -253,11 +253,15 @@
       log("new problem", problem.id);
       track("shown");
       if (document.hidden || !document.hasFocus()) track("hidden");
-      for (const calculator of calculators.values()) if (calculator.open) track("calculator", calculator);
+      const open = [...calculators];
+      questionChanged();
+      for (const [which, calculator] of open) if (calculator.open && calculators.get(which) === calculator) track("calculator", calculator); // a new one has told of itself
+      if (slide) slid.add(slide, 0);
       for (const w of windows.values()) w.copy();
       recordPage(snapshot());
       recordScroll();
     }
+    questionChanged(); // one from before, gone on with
     return { progress };
   }
 
@@ -396,6 +400,7 @@
   //   pointer {points}      where the mouse or the hovering pen went: [x, y, dt, pressed], relative to the
   //                         exercise root, with null for x and y once it left the page. Not while drawing
   //   move {which, points}  the same for a window that was dragged, or that stayed while the page scrolled
+  //   slide {points}        in the app, how far the calculator's page had come in beside the question: [0 to 1, 0, dt]
   //   window {which, load, size, at, view, html, graphs}   how a calculator's window, or the Z-table's
   //                         ("z-table"), looked, when that changed; at: [x, y], as in move;
   //                         its size and the page's, [width, height], and its DOM: all of it, or a list of what's
@@ -410,7 +415,7 @@
     storeEvent(p.id, { problemId: p.id, sessionId: p.sessionId, event });
   }
 
-  // A calculator stays open, with what's in it, from one question to the next.
+  // A calculator stays open from one question to the next, and Khan Academy's keeps what's in it.
   const calculators = new Map(); // which -> its last event's fields, with the last image
   document.addEventListener("ka-stylus-eraser:calculator", (e) => {
     const { t, ...shows } = JSON.parse(e.detail), { which } = shows;
@@ -431,19 +436,35 @@
     windows.delete(which);
     if (isCurrent()) track("window", { which, open });
   }, { signal: kaLifetime });
+  // In the app, the calculator is a page beside the question (bluebook.js). How far it has come in, from 0 to 1.
+  const slid = path("slide", {}, true);
+  let slide = 0;
+  document.addEventListener("ka-stylus-eraser:slide", (e) => { slide = e.detail; if (isCurrent()) slid.add(slide, 0); }, { signal: kaLifetime });
+  kaLifetime.addEventListener("abort", () => slid.stop());
+  // Told of each question but the page's first, bluebook.js starts its calculators anew.
+  let calculatorsOf = null; // the question's id
+  function questionChanged() {
+    if (!problem || calculatorsOf === problem.id) return;
+    const first = !calculatorsOf;
+    calculatorsOf = problem.id;
+    if (!first) document.dispatchEvent(new CustomEvent("ka-stylus-eraser:question"));
+  }
+
   const flushCalculator = () => {
     document.dispatchEvent(new CustomEvent("ka-stylus-eraser:calculator-flush"));
     for (const w of windows.values()) w.flush();
     pointer.flush();
+    slid.flush();
   };
 
   // Where something went, relative to the exercise, in events of a few seconds each.
-  const PATH_MS = 3000, STEP_MS = 40;
+  const PATH_MS = 3000, STEP_MS = 40, FRAME_MS = 16;
   const inRoot = (x, y) => {
     const r = captureRoot()?.root.getBoundingClientRect();
     return r && [Math.round((x - r.left) * 10) / 10, Math.round((y - r.top) * 10) / 10];
   };
-  function path(type, fields) {
+  // rests: what it says is each frame's, so without news it stood still, if only for a moment.
+  function path(type, fields, rests) {
     let of = null, t = 0, points = [], waiting = 0;
     function flush() {
       clearTimeout(waiting);
@@ -457,6 +478,7 @@
       if (same && last[0] === x && last[1] === y) return;
       if (!last) t = Date.now();
       const dt = Date.now() - t;
+      if (rests && last && dt - last[2] > STEP_MS) points.push([last[0], last[1], dt - FRAME_MS, ...more]);
       // Within a step, only where it got to.
       if (same && x !== null && last[0] !== null && points.length > 1 && dt - last[2] < STEP_MS) { last[0] = x; last[1] = y; } else points.push([x, y, dt, ...more]);
       waiting ||= setTimeout(flush, PATH_MS);

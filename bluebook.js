@@ -7,6 +7,7 @@
 (() => {
   if (window !== window.top) return;
   const RELOADED = "ka-stylus-eraser:reloaded", FLUSH = "ka-stylus-eraser:calculator-flush";
+  const QUESTION = "ka-stylus-eraser:question", SLIDE = "ka-stylus-eraser:slide"; // from and to recorder.js
   const app = typeof kaApp === "undefined" ? null : kaApp; // in the Android app (khan-app/bundle.py)
 
   // The settings of desmos.com/testing/collegeboard (looked up 2027-01-01).
@@ -123,12 +124,23 @@
       if (focus && (!document.activeElement?.matches("input, textarea") || el.contains(document.activeElement))) pane.kaCalculator.focusFirstExpression?.();
     }
     el.addEventListener("click", (e) => { const kind = e.target.closest("[data-kind]")?.dataset.kind; if (kind) show(kind); });
-    return { el, kinds, shown, show, destroy() { for (const pane of panes) pane.kaCalculator?.destroy(); el.remove(); } };
+    // As new, for the next question. ready: the one that shows can be made right away.
+    function reset(ready) {
+      if (!panes.some((p) => p.kaCalculator)) return;
+      for (const pane of panes) {
+        pane.kaCalculator?.destroy();
+        delete pane.kaCalculator;
+        pane.replaceChildren();
+      }
+      if (ready) show(shown().dataset.kaDesmos, false);
+      document.dispatchEvent(new CustomEvent(FLUSH)); // desmos.js: there's another to follow
+    }
+    return { el, kinds, shown, show, reset, destroy() { for (const pane of panes) pane.kaCalculator?.destroy(); el.remove(); } };
   }
 
   // Bluebook's window for them.
   function calculatorWindow(kinds, close) {
-    const { el, shown, show, destroy } = calculators(kinds, `<div class="ka-bluebook-bar">${kinds.length > 1 ? kindSwitch(kinds) : `<span class="ka-bluebook-name">Calculator</span>`}${ICONS.grip}<button type="button" class="ka-bluebook-close" aria-label="Close calculator">${ICONS.close}</button></div>
+    const { el, shown, show, reset, destroy } = calculators(kinds, `<div class="ka-bluebook-bar">${kinds.length > 1 ? kindSwitch(kinds) : `<span class="ka-bluebook-name">Calculator</span>`}${ICONS.grip}<button type="button" class="ka-bluebook-close" aria-label="Close calculator">${ICONS.close}</button></div>
       ${placesFor(kinds)}
       <div class="ka-bluebook-resize">${ICONS.resize}</div>`);
     el.hidden = true;
@@ -174,6 +186,7 @@
         show(shown()?.dataset.kaDesmos ?? kinds[0]);
       },
       hide() { el.hidden = true; },
+      reset() { reset(!el.hidden); },
       remove() {
         removeEventListener("resize", refit);
         removeEventListener("pointerdown", pressed, true);
@@ -188,7 +201,7 @@
   const LINE_PX = 2; // along the top of the footer, outside it
   const footer = () => document.getElementById("content-library-content-footer-portal");
   function calculatorPage(kinds) {
-    const { el, shown, show, destroy } = calculators(kinds, `${kinds.length > 1 ? `<div class="ka-bluebook-bar">${kindSwitch(kinds)}</div>` : ""}${placesFor(kinds)}`);
+    const { el, shown, show, reset, destroy } = calculators(kinds, `${kinds.length > 1 ? `<div class="ka-bluebook-bar">${kindSwitch(kinds)}</div>` : ""}${placesFor(kinds)}`);
     el.classList.add("ka-bluebook-page");
     // What moves is around it, or recorder.js would take each step for a change of the calculator's look.
     const slide = document.createElement("div");
@@ -212,6 +225,9 @@
       }
       return found;
     };
+    let told = 0;
+    const tell = (to) => { if (to !== told) document.dispatchEvent(new CustomEvent(SLIDE, { detail: told = to })); };
+    const now = () => 1 - (parseFloat(getComputedStyle(slide).translate) || 0) / innerWidth; // on its way
     const places = (to) => [[slide, (1 - to) * innerWidth], ...moved.map((m) => [m, -to * innerWidth])];
     function draw(to) {
       at = to;
@@ -219,7 +235,7 @@
     }
     function begin() {
       if (slides.length) { // caught on its way
-        at = 1 - (parseFloat(getComputedStyle(slide).translate) || 0) / innerWidth;
+        at = now();
         for (const a of slides.splice(0)) a.cancel();
       } else if (!moved.length) moved = around();
       el.removeAttribute("data-away");
@@ -230,6 +246,7 @@
       for (const a of slides.splice(0)) a.cancel();
       draw(to);
       for (const m of moved.splice(0)) m.style.translate = "";
+      tell(to);
       el.toggleAttribute("data-away", !to);
       el.toggleAttribute("data-here", !!to); // recorder.js: it has come to its place
       [...dots.children].forEach((dot, i) => dot.setAttribute("aria-selected", i === to));
@@ -241,6 +258,8 @@
       draw(to);
       slides = from.map(([what, x]) => what.animate([{ translate: `${x}px` }, { translate: what.style.translate }], { duration: ms, easing: "cubic-bezier(.2, .8, .2, 1)" }));
       slides[0].onfinish = () => rest(to);
+      const first = slides[0], step = () => { if (slides[0] === first) { tell(now()); requestAnimationFrame(step); } };
+      requestAnimationFrame(step);
     }
 
     const over = new AbortController(), opts = { capture: true, signal: over.signal };
@@ -263,6 +282,7 @@
       // The last stretch, for its speed; a phone that's busy tells of few places.
       finger.path = [...finger.path.filter((p, i, all) => i === all.length - 1 || e.timeStamp - p.t < RECENT_MS), { t: e.timeStamp, x: e.clientX }];
       draw(clamp(finger.from - (e.clientX - finger.x) / innerWidth, 0, 1));
+      tell(at);
     }, opts);
     for (const type of ["pointerup", "pointercancel"]) addEventListener(type, (e) => {
       if (e.pointerId !== finger?.id) return;
@@ -313,6 +333,7 @@
         refit();
         if (!shown()) show(kinds[0], false); // once it has its size
       },
+      reset() { reset(!!shown()); },
       remove() { this.offer(false); over.abort(); destroy(); slide.remove(); dots.remove(); },
     };
   }
@@ -368,8 +389,13 @@
   if (app) syncPage();
   sync();
 
+  // What was worked out for one question isn't there for the next.
+  const reset = () => { ours?.reset(); page?.reset(); };
+  document.addEventListener(QUESTION, reset);
+
   // A hot reload starts a new copy (content.js).
   document.addEventListener(RELOADED, () => {
+    document.removeEventListener(QUESTION, reset);
     seen.disconnect();
     replace(null);
     ours?.remove();
