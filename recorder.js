@@ -420,7 +420,10 @@
   document.addEventListener("ka-stylus-eraser:calculator", (e) => {
     const { t, ...shows } = JSON.parse(e.detail), { which } = shows;
     calculators.set(which, shows);
-    if (ensureProblem()) track("calculator", { t: Math.max(t, problem.startedAt), ...shows });
+    if (ensureProblem()) {
+      if (!problem.html && shows.formulas?.length) save("calculator"); // worked on: the app's Back leaves no time for it
+      track("calculator", { t: Math.max(t, problem.startedAt), ...shows });
+    }
     if (!shows.open) { windows.get(which)?.stop(); windows.delete(which); return; }
     if (!(e.target instanceof Element)) return;
     follow(which, e.target.closest('[role="dialog"]') ?? e.target);

@@ -290,7 +290,8 @@ async function addCalculator(page) {
   await page.evaluate(() => {
     const make = (kind) => (el) => {
       el.innerHTML = `<div class="fake" style="height:100%"><input><canvas width="20" height="20"></canvas></div>`;
-      return { kind, getExpressions: () => [], getState: () => ({ graph: {}, expressions: { list: [] } }), expressionAnalysis: {}, observeEvent() {}, unobserveEvent() {}, destroy: () => { el.innerHTML = ""; } };
+      const input = el.querySelector("input"), list = () => (input.value ? [{ id: "1", latex: input.value }] : []);
+      return { kind, getExpressions: list, getState: () => ({ graph: {}, expressions: { list: list() } }), expressionAnalysis: {}, observeEvent: (_, changed) => input.addEventListener("input", changed), unobserveEvent() {}, destroy: () => { el.innerHTML = ""; } };
     };
     window.Desmos = { GraphingCalculator: make("graphing"), ScientificCalculator: make("scientific"), FourFunctionCalculator: make("four-function") };
     window.pressed = 0;
@@ -400,13 +401,36 @@ run("the calculator goes when the question isn't for one, and a course with two 
   assert.equal((await lefts(page)).calculator, null, "not an AP course");
 });
 
-run("the replay has the calculator and the way to it as they were on the screen, and the next question an empty one", async ({ open, answer, shown, press, screens }) => {
+// Until a recording has such an event, however slow the computer; store: one of the app's pages.
+const recorded = (store, type, has = "") => until(() => store.evaluate(([type, has]) => new Promise((resolve) => {
+  indexedDB.open("ka-history").onsuccess = ({ target: { result: db } }) => {
+    db.transaction("timelines").objectStore("timelines").getAll().onsuccess = ({ target }) => { db.close(); resolve(target.result.some((t) => t.events.some((e) => e.type === type && JSON.stringify(e).includes(has)))); };
+  };
+}), [type, has]), 15000, `a ${type} event`);
+
+run("a question worked on only in the calculator is in the history before it's left: Back takes its page away at once", async ({ open, press }) => {
+  const store = await open(HISTORY);
   const page = await open(AP, "screen.js");
+  await addCalculator(page);
+  await swipe(page, 300, 60);
+  await comes(page, CALCULATOR);
+  await recorded(store, "window");
+  await page.fill("[data-ka-calculator] input", "1+2");
+  await recorded(store, "calculator", "1+2");
+
+  const history = await open(HISTORY);
+  await press(history, "0/1");
+  await press(history, "Question 1");
+  await history.waitForSelector(".window-over", { state: "attached" });
+});
+
+run("the replay has the calculator and the way to it as they were on the screen, and the next question an empty one", async ({ open, answer, shown, press, screens }) => {
+  const store = await open(HISTORY), page = await open(AP, "screen.js");
   await addCalculator(page);
   const moments = [], now = async (what) => moments.push([what, await page.evaluate(() => [Date.now(), document.querySelector("[data-ka-calculator]").getBoundingClientRect().left])]);
   await now("before");
   const end = await swipe(page, 320, 80, { hold: true });
-  await sleep(700); // desmos.js finds it, and recorder.js has copied it
+  await recorded(store, "window");
   await now("on its way");
   await end();
   await comes(page, CALCULATOR);
