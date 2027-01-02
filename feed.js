@@ -200,6 +200,7 @@
 
   const SUMMARY_MS = 700;
   let onLast = false; // the set's last question is, or was just, on the page
+  let restarting = null; // Start over was "pressed", then the questions "gone" until the new set's first
   let goneAt = 0;     // since when no question shows
   function healSlugTitle() {
     if (!onCard() || !question()) return;
@@ -232,6 +233,8 @@
     if (!shown) {
       // From the last question to the summary without its button, as by Skip:
       // the set is over. Between two questions the dots go only for a moment.
+      // Not the set's end, and the new one is the feed's too: it starts by itself.
+      if (restarting) { restarting = "gone"; letsGoButton()?.click(); return; }
       if (!onLast || !cur.set || question()) return;
       goneAt ||= Date.now();
       if (Date.now() - goneAt < SUMMARY_MS) { setTimeout(watchSet, SUMMARY_MS); return; }
@@ -242,6 +245,7 @@
     }
     goneAt = 0;
     onLast = !!document.querySelector(`[data-testid^="exercise-progress-${shown.total - 1}-"][data-testid$="-current"]`);
+    if (restarting === "gone") restarting = null;
     // After a set with one miss comes a bonus question, a set of its own on the
     // page. Right, it still makes the skill proficient.
     if (shown.total === 1 && cur.set?.total > 1 && !cur.main) cur.main = cur.set;
@@ -257,9 +261,13 @@
 
   // Next, Show summary or Skip, pressed before the feed has seen the question it leaves.
   const LEAVES = '[data-testid*="next-question"], [data-testid*="show-summary"], [data-testid="exercise-skip-button"]';
+  const RESTARTS = '[data-testid="modal-start-over-button"], [data-ka-restart]'; // Khan Academy's, and restart.js's
   addEventListener("click", (e) => {
-    const leaves = e.target instanceof Element && e.target.closest(LEAVES);
+    if (!(e.target instanceof Element)) return;
+    if (e.target.closest(RESTARTS)) restarting = "pressed";
+    const leaves = e.target.closest(LEAVES);
     if (!leaves) return;
+    restarting = null;
     watchSet();
     // The bonus question is still to come, however long it loads.
     if (/bonus/i.test(label(leaves))) onLast = false;

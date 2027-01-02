@@ -116,3 +116,25 @@ run("the history shows the drawing beside the same words after the window got wi
   await pad(h); await sleep(400);
   assert.equal((await inHistory(h)).x, live.x);
 });
+
+const START_OVER = "[data-ka-restart] button"; // restart.js's, in "Don't give up yet!"
+run("'Start over' in \"Don't give up yet!\" starts the set over, as a new practice", { cfg: { startOver: true } }, async (h) => {
+  const next = async () => { await h.answer("7"); await h.page.waitForSelector('[data-testid="exercise-next-question"]'); await sleep(300); await h.page.click('[data-testid="exercise-next-question"]'); await sleep(400); };
+  await next(); await next();
+  await h.page.click('[data-testid="start-over-button"]'); await h.page.click("#keep"); // and it's there the second time too
+  await h.page.click('[data-testid="start-over-button"]');
+  const [a, b] = await h.page.evaluate((s) => [document.querySelector("[data-ka-restart]").shadowRoot.querySelector("button"), document.querySelector("#keep")].map((el) => el.getBoundingClientRect().toJSON()), START_OVER);
+  assert.equal(b.left - a.right, 16); assert.equal(a.top + a.height / 2, b.top + b.height / 2);
+  await h.page.click(START_OVER); await sleep(900);
+  assert.equal(await h.page.locator("#modal").count(), 0);
+  assert.equal(await h.page.locator('[data-testid="exercise-progress-0-incomplete-current"]').count(), 1);
+  await next();
+  const sessions = await (await h.worker()).evaluate(async () => Promise.all((await HistoryDB.sessions()).map(async (s) => (await HistoryDB.problems(s.id)).flatMap((p) => p.attempts).length)));
+  assert.deepEqual(sessions.sort(), [1, 2], "two practices");
+});
+
+run("\"Don't give up yet!\" has no 'Start over' when Khan Academy can't be asked for it", { cfg: { startOver: "changed" } }, async (h) => {
+  await h.page.click('[data-testid="start-over-button"]'); await sleep(300);
+  assert.equal(await h.page.locator(START_OVER).count(), 0);
+  await h.page.click("#keep");
+});

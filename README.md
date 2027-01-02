@@ -18,6 +18,8 @@ For more room, press **Add space** at the bottom of the open scratchpad. Each pr
 
 If the page moves while you draw, because something above the question comes or goes, the line keeps its shape and its place beside the question.
 
+Khan Academy's **Start over** button (the round arrow) says "Don't give up yet!" while the set can still make you proficient, and only lets you keep going. The extension adds **Start over** there, as in the dialog you get after two mistakes: the set starts again with new questions, and is a new practice in the question history.
+
 Once you move on to the next question in a set, the back arrow in the exercise's footer (**Previous question**) shows the one before it: the question, your answer, your drawing and its step-by-step solution, even if you never opened it. Its arrows go to the earlier ones. **Esc** or **Close** returns to where you were.
 
 In AP courses, **Show Calculator** opens the calculator of that course's exam instead of Khan Academy's: Desmos with College Board's settings, in a window like the one in Bluebook, the exam's app. You can drag it by its bar and resize it by its corner; on a phone it fills the screen. It's empty again for the next question. A question that has no calculator on Khan Academy still has none, as in the exams' parts without one. In the [Android app](khan-app/README.md), you swipe along the bottom of the screen to get to it.

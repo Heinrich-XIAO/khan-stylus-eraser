@@ -8,7 +8,7 @@
   if (window !== window.top) return;
   const ASK = "ka-stylus-eraser:pad", ANSWER = "ka-stylus-eraser:pad-answer", RELOADED = "ka-stylus-eraser:reloaded";
   const SOLUTION = "ka-stylus-eraser:solution", SOLUTION_ANSWER = "ka-stylus-eraser:solution-answer", MAX_UP_SOLUTION = 35;
-  const WRITE = "ka-stylus-eraser:write";
+  const WRITE = "ka-stylus-eraser:write", RESTART = "ka-stylus-eraser:restart", MAX_UP_RESTART = 60;
   const TOOLS = ["pen", "text", "eraser"], MAX_UP = 15;
 
   const isControls = (v) => TOOLS.includes(v?.activeTool) && typeof v.setTool === "function" && typeof v.undo === "function";
@@ -103,6 +103,22 @@
     } catch { /* Khan Academy has changed: dictate.js says it wasn't written */ }
   }
 
+  // restart.js's button in "Don't give up yet!": the dialog is given what
+  // starts the set over, and doesn't use it. preventDefault says it's there,
+  // and with "go", that it's done.
+  function onRestart(e) {
+    try {
+      const el = document.querySelector('[data-testid="block-restart-modal"]');
+      let fiber = current(el[Object.keys(el).find((k) => k.startsWith("__reactFiber$"))]);
+      for (let up = 0; fiber && up < MAX_UP_RESTART; up++, fiber = fiber.return) {
+        const { onStartOver } = fiber.memoizedProps ?? {};
+        if (typeof onStartOver !== "function") continue;
+        if (e.detail === "go") onStartOver();
+        return e.preventDefault();
+      }
+    } catch { /* Khan Academy has changed: no button */ }
+  }
+
   // Khan Academy keeps a line's points by their place on the scratchpad. When
   // the page moves in the middle of one, because something above the exercise
   // comes or goes, the next point would be that far off, and a long stroke
@@ -129,7 +145,8 @@
 
   for (const type of LINE) window.addEventListener(type, onLine, true);
   document.addEventListener(WRITE, onWrite);
+  document.addEventListener(RESTART, onRestart);
   document.addEventListener(ASK, onAsk);
   document.addEventListener(SOLUTION, onSolution);
-  document.addEventListener(RELOADED, () => { document.removeEventListener(WRITE, onWrite); document.removeEventListener(ASK, onAsk); document.removeEventListener(SOLUTION, onSolution); for (const type of LINE) window.removeEventListener(type, onLine, true); }, { once: true });
+  document.addEventListener(RELOADED, () => { document.removeEventListener(WRITE, onWrite); document.removeEventListener(RESTART, onRestart); document.removeEventListener(ASK, onAsk); document.removeEventListener(SOLUTION, onSolution); for (const type of LINE) window.removeEventListener(type, onLine, true); }, { once: true });
 })();

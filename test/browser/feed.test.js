@@ -157,6 +157,24 @@ run("skipping the last question still ends the set", {}, async (h) => {
   assert.ok((await h.log()).includes("summary"));
 });
 
+run("starting over from the last question isn't the set's end, however long the new one loads, and the new one starts by itself", { cfg: { startOver: true, startOverMs: 2500, letsGo: true } }, async (h) => {
+  await start(h);
+  for (let i = 0; i < 3; i++) { await h.answer("7"); await h.page.waitForSelector('[data-testid="exercise-next-question"]'); await sleep(220); await h.page.click('button:text-is("Next question")'); }
+  await h.page.waitForSelector('[data-testid="exercise-progress-3-incomplete-current"]'); await sleep(300);
+  await h.page.click('[data-testid="start-over-button"]');
+  await h.page.click("[data-ka-restart] button");
+  await h.page.waitForSelector('[data-testid="exercise-progress-0-incomplete-current"]'); await sleep(900);
+  assert.equal(await h.feed(".sheet").isVisible(), false, "no sheet");
+  const { current, cards } = await h.storage("session");
+  assert.deepEqual([current.slug, current.set.answered, cards.length], ["a", 0, 0]);
+  await h.answer("7"); await h.page.waitForSelector('[data-testid="exercise-next-question"]'); await sleep(220); await h.page.click('button:text-is("Next question")'); await sleep(300);
+  await h.page.click('[data-testid="start-over-button"]'); // and from the second
+  await h.page.click("[data-ka-restart] button");
+  await h.page.waitForSelector('[data-testid="exercise-progress-0-incomplete-current"]');
+  await h.doSet(0);
+  await sheet(h, /4 of 4/);
+});
+
 run("keys do nothing while the feed goes to the next set", { cfg: { routeMs: 1200 } }, async (h) => {
   await start(h);
   await h.doSet(0);

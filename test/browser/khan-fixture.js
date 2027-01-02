@@ -9,7 +9,7 @@ if (typeof window !== "undefined") (() => {
     names: {}, panel: 0, tall: 0, text: false, againLoads: false, skipGapMs: 0,
     // The elements as nested on the real page: title, then the padded box and the scratchpad side by side in one positioned element. Khan
     // Academy scrolls past the title when the exercise opens, and moves the drawing along when the question moves sideways.
-    real: 0, startOver: false,
+    real: 0, startOver: false, startOverMs: 300,
     // The course page shows its skills this long before their levels; the bonus question takes this long to load.
     levelsMs: 0, bonusMs: 0,
     // As in Khan Academy's code (read 2026-12-24). loadDots: a missed question that comes back after a load is shown
@@ -175,7 +175,14 @@ if (typeof window !== "undefined") (() => {
     if (CFG.startOver) {
       $("#main").insertAdjacentHTML("beforebegin", `<button data-testid="start-over-button" aria-label="Start over">o</button>`);
       $("[data-testid=start-over-button]").onclick = () => {
-        document.body.insertAdjacentHTML("beforeend", `<div id="modal" style="position:fixed;inset:0;background:rgba(33,36,44,.5);z-index:99"><div role="dialog" style="position:absolute;inset:200px 300px;background:#fff"><h2>Don't give up yet!</h2><p>You can still reach “Proficient” by completing this exercise.</p><button id="keep">Keep going</button></div></div>`);
+        document.body.insertAdjacentHTML("beforeend", `<div id="modal" data-testid="block-restart-modal" style="position:fixed;inset:0;background:rgba(33,36,44,.5);z-index:99"><div role="dialog" style="position:absolute;inset:200px 300px;background:#fff"><button id="x" aria-label="Close modal">x</button><h2>Don't give up yet!</h2><p>You can still reach “Proficient” by completing this exercise.</p><div style="display:flex;justify-content:flex-end"><button id="keep">Keep going</button></div></div></div>`);
+        // startOver: "changed" is a Khan Academy whose dialog isn't given this any more.
+        const dialog = { memoizedProps: CFG.startOver === "changed" ? {} : { onStartOver: () => {
+          F.log.push("start over"); $("#modal").remove(); sessionStorage.removeItem(key(set.slug));
+          app.innerHTML = "<p>Loading</p>"; group.replaceChildren(); setTimeout(() => exercise(set.slug), CFG.startOverMs);
+        } }, return: { stateNode: {}, return: null } };
+        dialog.return.child = dialog; dialog.return.stateNode.current = dialog.return;
+        $("#modal").__reactFiber$fixture = dialog;
         $("#keep").onclick = () => $("#modal").remove();
       };
     }
