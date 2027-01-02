@@ -41,7 +41,7 @@ The first release makes the key for the encrypted ones, in `~/.config/khan-app/u
 - **Daily targets:** Google doesn't let anyone sign in inside an app, so the app only reads a sheet that anyone with the link can view. To write to it, set up saving with access for **Anyone**, and note that anyone who has that link can then write to the sheet.
 - **The problem feed** starts from the home page only. It uses the app's own exercise screen, but doesn't show on exercises you open from a lesson. Those do count in it.
 - **Not in the app:** tablet keys, which need the helper on a computer, and the notice about other tabs.
-- **Khan Academy's calculator** isn't there, because Khan Academy leaves it out on phones.
+- **The calculator:** Khan Academy leaves it out on phones, so only AP courses have one: [their exam's](../README.md). When a question says "You might need: Calculator", swipe left along the bottom of the screen, where Skip and Check are, to go to it, and right to come back. The two dots show where you are. Other courses have none.
 
 ## How it works
 
@@ -54,6 +54,8 @@ The problem feed's exercises are on the app's own screen too: `feed.js` is in th
 Everything you see is the app's own views, not a web page. `SiteActivity.java` has a web view that's never seen, for two pages at `www.khanacademy.org/ka-stylus/`, an address that the app answers itself so that they share the exercises' storage: `courses.html`, and `screens.html` for the question history, the feed's settings and syncing. Their scripts say what to show, as JSON: `screenJson` in `screens.js`. `Screen.java` draws it as rows, in the look of the app's Explore and Settings pages, and calls the page's function for what's pressed. To add a screen, add it to `SCREENS` in `screens.js`. The one thing the page draws itself is the picture of a recorded question, which is a web page, as in the app's exercises. `Question.java` puts that in its screen, with the timeline to replay it on. `Camera.java` is the camera that scans a computer's code.
 
 `FeedRow.java` adds the row to the home page's own view, which it knows by the name Khan Academy gives it. `Updates.java` looks for a new release when the home page opens, and installs it over the app. `Version.java` puts the release into the line with the version in the app's settings. `SyncPrompt.java` asks there, once, to add a computer.
+
+The calculator is Khan Academy's copy of Desmos, which `bluebook.js` loads from its address on Khan Academy's server (`DESMOS`). If that address stops working, the calculator isn't offered: look up the new one on the website, in a question with a calculator. `KaPatch.java` keeps Android's Back gesture off the footer meanwhile.
 
 Khan Academy's dark mode (**Settings**, **Dark mode**) is navy. `Dark.java` makes it near black, and Android's navigation bar with it. `patch.py` sends it every background the app sets. It tells dark mode from light by the colors the app asks for.
 

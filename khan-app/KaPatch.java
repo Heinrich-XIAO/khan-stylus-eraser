@@ -96,6 +96,13 @@ public final class KaPatch {
         @JavascriptInterface
         public void exercise(String token, String path) { if (ours(token)) view.post(() -> SiteActivity.exercise(view.getContext(), path)); }
 
+        /** A swipe from the screen's side within these CSS pixels of its bottom is the page's (bluebook.js), not Android's Back. */
+        @JavascriptInterface
+        public void keepEdges(String token, int px) {
+            if (!ours(token) || android.os.Build.VERSION.SDK_INT < 29) return;
+            view.post(() -> view.setSystemGestureExclusionRects(java.util.Collections.singletonList(new android.graphics.Rect(0, view.getHeight() - Math.round(px * view.getResources().getDisplayMetrics().density), view.getWidth(), view.getHeight()))));
+        }
+
         /** Whether a computer is connected. */
         @JavascriptInterface
         public void synced(String token, boolean yes) { if (ours(token)) SyncPrompt.synced(view.getContext(), yes); }

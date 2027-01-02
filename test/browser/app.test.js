@@ -26,7 +26,7 @@ const run = (name, fn) => test(name, { timeout: 90000, skip }, async () => {
     if (name === "http") return { id, text: JSON.stringify(answers[new URL(args[2]).hostname](...args.slice(1))) };
   });
   await context.addInitScript((token) => {
-    window.KaNative = Object.fromEntries(["script", "open", "http", "save", "synced", "exercise", "screen", "wait"].map((name) => [name, (given, ...args) => {
+    window.KaNative = Object.fromEntries(["script", "open", "http", "save", "synced", "exercise", "screen", "wait", "keepEdges"].map((name) => [name, (given, ...args) => {
       if (given !== token) return;
       kaCalled(name, args).then((said) => { if (said?.script) (0, eval)(said.script); if (said) kaNativeReply(said.id, null, said.text ?? ""); });
     }]));
@@ -281,4 +281,140 @@ run("a code that isn't one says so, and scanning again is offered", async ({ ope
   await shown(phone, "on your phone and your computer");
   await phone.evaluate(() => kaNoCamera(true));
   await shown(phone, "The camera is off for this app");
+});
+
+// What the app's web page has for a question with a calculator (looked up
+// 2027-01-01): the words above it, and the footer in its own element. Desmos isn't there.
+const AP = `${KHAN}/math/ap-statistics/u1/l/e/a`, PHYSICS = `${KHAN}/science/ap-physics-2/u1/l/e/a`;
+async function addCalculator(page) {
+  await page.evaluate(() => {
+    const make = (kind) => (el) => {
+      el.innerHTML = `<div class="fake" style="height:100%"><input><canvas width="20" height="20"></canvas></div>`;
+      return { kind, getExpressions: () => [], getState: () => ({ graph: {}, expressions: { list: [] } }), expressionAnalysis: {}, observeEvent() {}, unobserveEvent() {}, destroy: () => { el.innerHTML = ""; } };
+    };
+    window.Desmos = { GraphingCalculator: make("graphing"), ScientificCalculator: make("scientific"), FourFunctionCalculator: make("four-function") };
+    window.pressed = 0;
+    document.body.style.margin = 0;
+    document.body.insertAdjacentHTML("beforeend", `<div id="wrapper"><main id="question" style="height:300px"><p>You might need: <img src="https://cdn.kastatic.org/images/exercise-solution-tools/calculator-icon.svg"> Calculator</p></main>
+      <div id="content-library-content-footer-portal" style="position:fixed;left:0;right:0;bottom:0;height:66px;background:#fff;z-index:2"><button id="check" style="position:absolute;right:8px;top:13px;width:116px;height:40px" onclick="pressed++">Check</button><div style="position:absolute;left:0;right:0;bottom:100%;height:100px">Keypad</div></div></div>`);
+  });
+  await page.waitForSelector("[data-ka-swipe]");
+}
+// A finger along the footer, with real touches. hold: it stays down.
+async function swipe(page, from, to, { ms = 120, hold = false, y = 707, steps = 8 } = {}) {
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, x) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  await touch("touchStart", from);
+  for (let i = 1; i <= steps; i++) { await touch("touchMove", from + ((to - from) * i) / steps); await sleep(ms / steps); }
+  const end = async () => { await touch("touchEnd"); await cdp.detach(); };
+  if (hold) return end;
+  await end();
+}
+const lefts = (page) => page.evaluate(() => {
+  const el = document.querySelector("[data-ka-calculator]"), x = (e) => Math.round(e.getBoundingClientRect().left);
+  return { calculator: !el ? null : el.checkVisibility({ visibilityProperty: true }) ? x(el) : "away", question: x(document.querySelector("#question")) };
+});
+const QUESTION = { calculator: "away", question: 0 }, CALCULATOR = { calculator: 0, question: 0 }; // under it, the question is back in its place
+
+// Where both come to rest, a while after the finger has lifted.
+async function comes(page, where) {
+  await sleep(500);
+  await until(async () => JSON.stringify(await lefts(page)) === JSON.stringify(where), 5000).catch(() => {});
+  assert.deepEqual(await lefts(page), where);
+}
+
+run("in an AP course, a swipe along the bottom goes to the calculator, and the other way back", async ({ open, native }) => {
+  const page = await open(AP, "screen.js");
+  assert.deepEqual(await page.evaluate(() => document.querySelectorAll("[data-ka-calculator]").length), 0);
+  await addCalculator(page);
+  assert.deepEqual(await lefts(page), QUESTION);
+  assert.deepEqual(native.filter(([name]) => name === "keepEdges").at(-1), ["keepEdges", 66], "Android's Back leaves the footer alone");
+
+  // Both follow the finger, and the footer stays.
+  const end = await swipe(page, 300, 120, { hold: true });
+  const half = await lefts(page);
+  assert.ok(half.calculator > 150 && half.calculator < 240, JSON.stringify(half));
+  assert.equal(half.question, half.calculator - 360);
+  assert.equal(await page.evaluate(() => document.querySelector("#content-library-content-footer-portal").getBoundingClientRect().left), 0);
+  await end();
+  await comes(page, CALCULATOR);
+  assert.deepEqual(await page.evaluate(() => { const r = document.querySelector("[data-ka-calculator]").getBoundingClientRect(); return [r.top, r.width, r.height]; }), [0, 360, 672], "down to the footer's line");
+
+  // Not past the calculator, and the finger's start on Check doesn't press it.
+  await swipe(page, 300, 60);
+  await comes(page, CALCULATOR);
+  await page.fill("[data-ka-calculator] input", "1");
+  await swipe(page, 60, 300);
+  await comes(page, QUESTION);
+  assert.equal(await page.evaluate(() => pressed), 0);
+
+  // A slow short swipe goes back to where it was, and a flick is enough.
+  await swipe(page, 300, 220, { ms: 600 });
+  await comes(page, QUESTION);
+  await swipe(page, 300, 150, { ms: 60, steps: 3 });
+  await comes(page, CALCULATOR);
+  assert.equal(await page.inputValue("[data-ka-calculator] input"), "1", "it keeps what's in it");
+
+  // A busy phone tells of few places.
+  await swipe(page, 60, 260, { ms: 300, steps: 2 });
+  await comes(page, QUESTION);
+  await swipe(page, 300, 100, { ms: 300, steps: 2 });
+  await comes(page, CALCULATOR);
+
+  // Check is about the question.
+  await page.tap("#check");
+  await comes(page, QUESTION);
+  assert.equal(await page.evaluate(() => pressed), 1);
+
+  // One above the footer isn't, such as across its keypad.
+  for (const y of [500, 620]) await swipe(page, 300, 60, { y });
+  await comes(page, QUESTION);
+});
+
+run("caught on its way, the calculator goes on with the finger", async ({ open }) => {
+  const page = await open(AP, "screen.js");
+  await addCalculator(page);
+  await swipe(page, 300, 200, { ms: 40 });
+  await swipe(page, 60, 300, { ms: 40 });
+  await comes(page, QUESTION);
+});
+
+run("the calculator goes when the question isn't for one, and a course with two has both", async ({ open, native }) => {
+  const page = await open(PHYSICS, "screen.js");
+  await addCalculator(page);
+  await swipe(page, 300, 60);
+  await comes(page, CALCULATOR);
+  const kind = () => page.evaluate(() => document.querySelector("[data-ka-desmos]:not([hidden])").kaCalculator.kind);
+  assert.equal(await kind(), "graphing");
+  await page.tap('[data-kind="scientific"]');
+  assert.equal(await kind(), "scientific");
+
+  await page.evaluate(() => document.querySelector("#question img").remove());
+  await comes(page, QUESTION);
+  assert.deepEqual(native.filter(([name]) => name === "keepEdges").at(-1), ["keepEdges", 0]);
+  await swipe(page, 300, 60);
+  await comes(page, QUESTION);
+
+  await page.evaluate(() => { history.pushState(null, "", "/math/algebra/u1/l/e/a"); document.querySelector("#question p").insertAdjacentHTML("beforeend", '<img src="https://cdn.kastatic.org/images/exercise-solution-tools/calculator-icon.svg">'); });
+  await sleep(300);
+  assert.equal((await lefts(page)).calculator, null, "not an AP course");
+});
+
+run("the calculator that was swiped to is in the question's replay", async ({ open, answer, shown, press, screens }) => {
+  const page = await open(AP, "screen.js");
+  await addCalculator(page);
+  await swipe(page, 300, 60);
+  await comes(page, CALCULATOR);
+  await sleep(1500); // desmos.js finds it, and recorder.js has copied it
+  await swipe(page, 60, 300);
+  await comes(page, QUESTION);
+  await sleep(700);
+  await answer(page, "7");
+  const history = await open(HISTORY);
+  await press(history, "1/1");
+  await press(history, "Question 1");
+  await until(() => screens.at(-1).question, 5000, "the question");
+  const copied = () => Promise.all(history.frames().map((f) => f.evaluate(() => { const el = document.querySelector("[data-ka-calculator]"); return el && [el.offsetWidth, el.offsetHeight]; }).catch(() => null)));
+  await until(async () => (await copied()).find(Boolean), 8000, "its copy");
+  assert.deepEqual((await copied()).find(Boolean), [360, 672]);
 });

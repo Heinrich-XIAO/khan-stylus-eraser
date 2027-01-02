@@ -1,11 +1,13 @@
 // In an AP course, the calculator of its exam in place of Khan Academy's: the
 // Desmos one in College Board's Bluebook app, in a window like Bluebook's.
 // Khan Academy's button still opens and closes it, so a question that comes
-// without a calculator stays without. Runs in the page's own world, where Khan
-// Academy has loaded Desmos.
+// without a calculator stays without. In the Android app (khan-app/), where Khan
+// Academy has none, it's a page to the right of the question: a swipe along the
+// bottom goes there and back. Runs in the page's own world, as Desmos does.
 (() => {
   if (window !== window.top) return;
   const RELOADED = "ka-stylus-eraser:reloaded", FLUSH = "ka-stylus-eraser:calculator-flush";
+  const app = typeof kaApp === "undefined" ? null : kaApp; // in the Android app (khan-app/bundle.py)
 
   // The settings of desmos.com/testing/collegeboard (looked up 2027-01-01).
   const KINDS = {
@@ -59,7 +61,18 @@
       .ka-bluebook { z-index: 1080 !important; }
       .ka-bluebook-bar { cursor: default; }
       .ka-bluebook :is(.ka-bluebook-grip, .ka-bluebook-resize) { display: none; }
-    }`;
+    }
+    .ka-bluebook-slide { position: fixed; z-index: 1071; left: 0; top: 0; will-change: translate; }
+    .ka-bluebook.ka-bluebook-page { position: relative; box-shadow: none; }
+    .ka-bluebook-page[data-away] { visibility: hidden; }
+    /* Light, as the app's dark mode turns the page's colors around. */
+    .ka-bluebook-page .ka-bluebook-bar { height: 48px; padding: 0 16px; background: #fff; color: #21242c; }
+    .ka-bluebook-page .ka-bluebook-bar .ka-bluebook-kinds button { padding: 0 8px; }
+    .ka-bluebook-page .ka-bluebook-bar .ka-bluebook-kinds button[aria-pressed="true"] { background: #21242c; color: #fff; }
+    [data-ka-swipe] { touch-action: none; }
+    .ka-bluebook-dots { position: fixed; z-index: 1071; left: 50%; bottom: 3px; display: flex; gap: 6px; transform: translateX(-50%); pointer-events: none; }
+    .ka-bluebook-dots button { box-sizing: border-box; width: 6px; height: 6px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: #b8b9bb; }
+    .ka-bluebook-dots button[aria-selected="true"] { background: #21242c; }`;
   document.head.append(style);
 
   // Drawn after Bluebook's. The cross is from Phosphor (MIT).
@@ -85,18 +98,40 @@
     });
   }
 
-  // The window for an exam's kinds of calculator. Each keeps what's in it while
-  // the other shows, and while the window is closed.
-  function calculatorWindow(kinds, close) {
-    const el = document.createElement("div"), several = kinds.length > 1;
+  // An exam's kinds of calculator, in an element with a switch if there are two.
+  // Each keeps what's in it while the other shows, and while the element is hidden.
+  const kindSwitch = (kinds) => `<div class="ka-bluebook-kinds" role="group" aria-label="Calculator">${kinds.map((kind) => `<button type="button" data-kind="${kind}">${ICONS[kind]}${KINDS[kind].label}</button>`).join("")}</div>`;
+  const placesFor = (kinds) => kinds.map((kind) => `<div class="ka-bluebook-desmos" data-ka-desmos="${kind}" hidden></div>`).join("");
+  function calculators(kinds, html) {
+    const el = document.createElement("div");
     for (const [k, v] of Object.entries({ class: "ka-bluebook", "data-ka-calculator": "", role: "dialog", "aria-label": "Calculator" })) el.setAttribute(k, v);
-    el.hidden = true;
-    el.innerHTML = `<div class="ka-bluebook-bar">${several
-      ? `<div class="ka-bluebook-kinds" role="group" aria-label="Calculator">${kinds.map((kind) => `<button type="button" data-kind="${kind}">${ICONS[kind]}${KINDS[kind].label}</button>`).join("")}</div>`
-      : `<span class="ka-bluebook-name">Calculator</span>`}${ICONS.grip}<button type="button" class="ka-bluebook-close" aria-label="Close calculator">${ICONS.close}</button></div>
-      ${kinds.map((kind) => `<div class="ka-bluebook-desmos" data-ka-desmos="${kind}" hidden></div>`).join("")}
-      <div class="ka-bluebook-resize">${ICONS.resize}</div>`;
+    el.innerHTML = html;
     const panes = [...el.querySelectorAll("[data-ka-desmos]")], shown = () => panes.find((p) => !p.hidden);
+
+    // Desmos needs its place on the screen to start in, so a kind is made when it
+    // first shows. On a slow connection the window is there before Desmos is.
+    function show(kind, focus = true) {
+      const switched = !!shown() && shown().dataset.kaDesmos !== kind, tell = () => { if (switched) document.dispatchEvent(new CustomEvent(FLUSH)); };
+      tell(); // desmos.js: what was just typed is the other's
+      for (const pane of panes) pane.hidden = pane.dataset.kaDesmos !== kind;
+      for (const b of el.querySelectorAll("[data-kind]")) b.setAttribute("aria-pressed", b.dataset.kind === kind);
+      const pane = shown(), { make, options } = KINDS[kind];
+      if (!window.Desmos) return;
+      pane.kaCalculator ??= Desmos[make](pane, { ...options, accentColor: ACCENT }); // desmos.js reads it there
+      tell();
+      // Not when Desmos comes late, and an answer is being typed by then.
+      if (focus && (!document.activeElement?.matches("input, textarea") || el.contains(document.activeElement))) pane.kaCalculator.focusFirstExpression?.();
+    }
+    el.addEventListener("click", (e) => { const kind = e.target.closest("[data-kind]")?.dataset.kind; if (kind) show(kind); });
+    return { el, kinds, shown, show, destroy() { for (const pane of panes) pane.kaCalculator?.destroy(); el.remove(); } };
+  }
+
+  // Bluebook's window for them.
+  function calculatorWindow(kinds, close) {
+    const { el, shown, show, destroy } = calculators(kinds, `<div class="ka-bluebook-bar">${kinds.length > 1 ? kindSwitch(kinds) : `<span class="ka-bluebook-name">Calculator</span>`}${ICONS.grip}<button type="button" class="ka-bluebook-close" aria-label="Close calculator">${ICONS.close}</button></div>
+      ${placesFor(kinds)}
+      <div class="ka-bluebook-resize">${ICONS.resize}</div>`);
+    el.hidden = true;
 
     let box = null; // where it is, but on a phone: { x, y, width, height }
     function place(next) {
@@ -125,25 +160,7 @@
     drag(el.querySelector(".ka-bluebook-bar"), () => { const from = box; return (dx, dy) => place({ ...from, x: from.x + dx, y: from.y + dy }); });
     drag(el.querySelector(".ka-bluebook-resize"), () => { const from = box; return (dx, dy) => place({ ...from, width: from.width + dx, height: from.height + dy }); });
 
-    // Desmos needs its place on the screen to start in, so a kind is made when it
-    // first shows. On a slow connection the window is there before Desmos is.
-    function show(kind) {
-      const switched = !!shown() && shown().dataset.kaDesmos !== kind, tell = () => { if (switched) document.dispatchEvent(new CustomEvent(FLUSH)); };
-      tell(); // desmos.js: what was just typed is the other's
-      for (const pane of panes) pane.hidden = pane.dataset.kaDesmos !== kind;
-      for (const b of el.querySelectorAll("[data-kind]")) b.setAttribute("aria-pressed", b.dataset.kind === kind);
-      const pane = shown(), { make, options } = KINDS[kind];
-      if (!window.Desmos) return;
-      pane.kaCalculator ??= Desmos[make](pane, { ...options, accentColor: ACCENT }); // desmos.js reads it there
-      tell();
-      // Not when Desmos comes late, and an answer is being typed by then.
-      if (!document.activeElement?.matches("input, textarea") || el.contains(document.activeElement)) pane.kaCalculator.focusFirstExpression?.();
-    }
-    el.addEventListener("click", (e) => {
-      const kind = e.target.closest("[data-kind]")?.dataset.kind;
-      if (kind) show(kind);
-      else if (e.target.closest(".ka-bluebook-close")) close();
-    });
+    el.querySelector(".ka-bluebook-close").addEventListener("click", close);
 
     document.body.append(el);
     return {
@@ -160,10 +177,163 @@
       remove() {
         removeEventListener("resize", refit);
         removeEventListener("pointerdown", pressed, true);
-        for (const pane of panes) pane.kaCalculator?.destroy();
-        el.remove();
+        destroy();
       },
     };
+  }
+
+  // In the app: the calculator as a page to the right of the question, above
+  // the exercise's footer. A finger along the footer moves both.
+  const SLOP_PX = 10, SLIDE_MS = 300, FLICK = .3, RECENT_MS = 100; // FLICK: px/ms
+  const LINE_PX = 2; // along the top of the footer, outside it
+  const footer = () => document.getElementById("content-library-content-footer-portal");
+  function calculatorPage(kinds) {
+    const { el, shown, show, destroy } = calculators(kinds, `${kinds.length > 1 ? `<div class="ka-bluebook-bar">${kindSwitch(kinds)}</div>` : ""}${placesFor(kinds)}`);
+    el.classList.add("ka-bluebook-page");
+    // What moves is around it, or recorder.js would take each step for a change of the calculator's look.
+    const slide = document.createElement("div");
+    slide.className = "ka-bluebook-slide";
+    slide.append(el);
+    const dots = document.createElement("div"); // which of the two is there, and for a screen reader the way to the other
+    dots.className = "ka-bluebook-dots";
+    dots.setAttribute("role", "tablist");
+    dots.innerHTML = ["Question", "Calculator"].map((name) => `<button type="button" role="tab" aria-label="${name}"></button>`).join("");
+
+    let bar = null; // the footer that's offered on, or null
+    let at = 0;      // 0: the question, 1: the calculator, and between them on the way
+    let moved = [];  // what moves with the question
+    let slides = []; // the animations to where it comes to rest
+    let finger = null, slidAt = -Infinity;
+    const around = () => { // everything but the footer
+      const found = [];
+      for (let on = footer(); on && on !== document.body; on = on.parentElement) for (const other of on.parentElement.children) {
+        const { width, height } = other.getBoundingClientRect();
+        if (other !== on && other !== slide && other !== dots && width && height) found.push(other);
+      }
+      return found;
+    };
+    const places = (to) => [[slide, (1 - to) * innerWidth], ...moved.map((m) => [m, -to * innerWidth])];
+    function draw(to) {
+      at = to;
+      for (const [what, x] of places(to)) what.style.translate = `${x}px`;
+    }
+    function begin() {
+      if (slides.length) { // caught on its way
+        at = 1 - (parseFloat(getComputedStyle(slide).translate) || 0) / innerWidth;
+        for (const a of slides.splice(0)) a.cancel();
+      } else if (!moved.length) moved = around();
+      el.removeAttribute("data-away");
+      draw(at);
+    }
+    // At rest nothing is moved: what's fixed to the screen would be fixed to a moved part instead.
+    function rest(to) {
+      for (const a of slides.splice(0)) a.cancel();
+      draw(to);
+      for (const m of moved.splice(0)) m.style.translate = "";
+      el.toggleAttribute("data-away", !to);
+      el.toggleAttribute("data-here", !!to); // recorder.js: it has come to its place
+      [...dots.children].forEach((dot, i) => dot.setAttribute("aria-selected", i === to));
+      if (!to && el.contains(document.activeElement)) document.activeElement.blur();
+    }
+    function slideTo(to) {
+      begin();
+      const from = places(at), ms = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : SLIDE_MS;
+      draw(to);
+      slides = from.map(([what, x]) => what.animate([{ translate: `${x}px` }, { translate: what.style.translate }], { duration: ms, easing: "cubic-bezier(.2, .8, .2, 1)" }));
+      slides[0].onfinish = () => rest(to);
+    }
+
+    const over = new AbortController(), opts = { capture: true, signal: over.signal };
+    // The keypad and the scratchpad's tools are in the footer's element too, above it.
+    const onBar = (e) => !!bar?.contains(e.target) && e.clientY >= bar.getBoundingClientRect().top;
+    addEventListener("pointerdown", (e) => {
+      if (!e.isPrimary || e.button !== 0 || !onBar(e)) return;
+      finger = { id: e.pointerId, x: e.clientX, y: e.clientY, sliding: false, path: [{ t: e.timeStamp, x: e.clientX }] };
+    }, opts);
+    addEventListener("pointermove", (e) => {
+      if (e.pointerId !== finger?.id) return;
+      const dx = e.clientX - finger.x;
+      if (!finger.sliding) {
+        if (Math.hypot(dx, e.clientY - finger.y) < SLOP_PX) return;
+        if (Math.abs(dx) < Math.abs(e.clientY - finger.y)) { finger = null; return; }
+        begin();
+        Object.assign(finger, { sliding: true, x: finger.x + Math.sign(dx) * SLOP_PX, from: at });
+        bar.setPointerCapture(e.pointerId);
+      }
+      // The last stretch, for its speed; a phone that's busy tells of few places.
+      finger.path = [...finger.path.filter((p, i, all) => i === all.length - 1 || e.timeStamp - p.t < RECENT_MS), { t: e.timeStamp, x: e.clientX }];
+      draw(clamp(finger.from - (e.clientX - finger.x) / innerWidth, 0, 1));
+    }, opts);
+    for (const type of ["pointerup", "pointercancel"]) addEventListener(type, (e) => {
+      if (e.pointerId !== finger?.id) return;
+      const { sliding, path } = finger, [first, last] = [path[0], path.at(-1)];
+      finger = null;
+      if (!sliding) return;
+      slidAt = e.timeStamp;
+      const speed = e.timeStamp - last.t < RECENT_MS && last.t > first.t ? (first.x - last.x) / (last.t - first.t) : 0;
+      slideTo(Math.abs(speed) > FLICK ? +(speed > 0) : Math.round(at));
+    }, opts);
+    // A swipe that starts on Check doesn't press it. A press is about the question, so that comes back.
+    addEventListener("click", (e) => {
+      if (!bar?.contains(e.target)) return;
+      if (e.isTrusted && e.timeStamp - slidAt < RECENT_MS) { e.preventDefault(); e.stopImmediatePropagation(); }
+      else if (at) slideTo(0);
+    }, opts);
+    [...dots.children].forEach((dot, i) => dot.addEventListener("click", () => slideTo(i)));
+
+    // Its size is on the element itself: recorder.js's copy of it has one of its own.
+    function refit() {
+      if (!bar?.isConnected) return;
+      Object.assign(el.style, { width: `${innerWidth}px`, height: `${bar.getBoundingClientRect().top - LINE_PX}px` });
+      app.keepEdges(bar.offsetHeight);
+      if (!finger && !slides.length) rest(at);
+    }
+    const resized = new ResizeObserver(refit);
+    addEventListener("resize", refit, { signal: over.signal });
+
+    document.body.append(slide, dots);
+    rest(0);
+    return {
+      kinds,
+      // Whether the question is one for a calculator.
+      offer(on) {
+        const now = on ? footer() : null;
+        if (now === bar) return;
+        bar?.removeAttribute("data-ka-swipe");
+        resized.disconnect();
+        bar = now;
+        dots.style.display = bar ? "" : "none";
+        if (!bar) {
+          finger = null;
+          rest(0);
+          return app.keepEdges(0);
+        }
+        bar.setAttribute("data-ka-swipe", "");
+        resized.observe(bar);
+        refit();
+        if (!shown()) show(kinds[0], false); // once it has its size
+      },
+      remove() { this.offer(false); over.abort(); destroy(); slide.remove(); dots.remove(); },
+    };
+  }
+
+  // Khan Academy's copy of Desmos, which its pages don't load on a phone (looked up 2027-01-01).
+  const DESMOS = "https://cdn.kastatic.org/khanacademy/js/2e211b36b4c28da8-desmos-calculator.js";
+  // "You might need: Calculator", above the question. The words are in the student's language.
+  const NEEDED = 'img[src*="/exercise-solution-tools/calculator-icon"]';
+  let page = null, needed = false; // calculatorPage(), and whether the question is one for a calculator
+  function syncPage() {
+    const kinds = examKinds(), before = needed;
+    needed = !!(kinds && footer() && document.querySelector(NEEDED));
+    if (page && page.kinds !== kinds) { page.remove(); page = null; }
+    if (needed && window.Desmos) page ??= calculatorPage(kinds);
+    else if (needed && !before) { // without it, such as offline, nothing is offered; the next question tries again
+      const script = document.createElement("script");
+      script.src = DESMOS;
+      script.onload = syncPage;
+      document.head.append(script);
+    }
+    page?.offer(needed);
   }
 
   let ours = null; // calculatorWindow(), once a course's first calculator was opened
@@ -193,8 +363,9 @@
   // Before the page is drawn again, so that Khan Academy's is never seen. Much
   // on the page changes, such as the scratchpad's strokes: only what matters here is looked into.
   const changes = new MutationObserver(sync);
-  const seen = new MutationObserver(() => { if (findKhans() !== khans || (ours && ours.kinds !== examKinds()) || (window.Desmos && ours?.lacksDesmos())) sync(); });
+  const seen = new MutationObserver(() => { if (app) syncPage(); if (findKhans() !== khans || (ours && ours.kinds !== examKinds()) || (window.Desmos && ours?.lacksDesmos())) sync(); });
   seen.observe(document.body, { subtree: true, childList: true });
+  if (app) syncPage();
   sync();
 
   // A hot reload starts a new copy (content.js).
@@ -202,6 +373,7 @@
     seen.disconnect();
     replace(null);
     ours?.remove();
+    page?.remove();
     style.remove();
   }, { once: true });
 })();

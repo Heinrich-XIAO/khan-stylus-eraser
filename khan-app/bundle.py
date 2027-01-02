@@ -22,7 +22,8 @@ def scripts(world):
 
 def page(first=""):
     isolated = scope("const kaApp = { open: (path) => KaNative.exercise(KA_TOKEN, path) };\n" + read(*scripts("ISOLATED")), "chrome", "pageChrome")
-    return f"if (!window.kaPhone) {{ window.kaPhone = true;\n{shim}\n{first}{background}{isolated}{scope(read(*scripts('MAIN')))}}}"
+    main = scope("const kaApp = { keepEdges: (px) => KaNative.keepEdges(KA_TOKEN, px) };\n" + read(*scripts("MAIN")))
+    return f"if (!window.kaPhone) {{ window.kaPhone = true;\n{shim}\n{first}{background}{isolated}{main}}}"
 
 
 out.mkdir(parents=True, exist_ok=True)
