@@ -1,7 +1,7 @@
 // The Desmos calculator in the question history (desmos.js, recorder.js, viewer.js).
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { skip, launch, sleep, until } = require("./harness.js");
+const { skip, launch, sleep, until, differing } = require("./harness.js");
 const run = (name, opts, fn) => test(name, { timeout: 60000, skip }, async () => { const h = await launch({ at: "https://www.khanacademy.org/math/c/u1/l/e/a", ...opts }); try { await sleep(500); await fn(h); } finally { await h.close(); } });
 
 // The calculator as Khan Academy has it (looked up 2026-12-26): beside the
@@ -319,29 +319,24 @@ run("the calculator's window is replayed exactly as it looked", {}, async (h) =>
   v.on("pageerror", (e) => errors.push(e.message));
   await v.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/viewer.html`);
   await v.click("a.row");
-  const crop = v.locator(".calc .frame-crop").first();
-  await crop.waitFor();
+  const crop = v.locator(".window-over .frame-crop").first();
+  await v.locator(".calc .frame-crop").first().waitFor(); // at the end, below the question
+  assert.equal(await crop.isVisible(), false);
+  await v.setViewportSize({ width: 1500, height: 1800 });
   for (const { t, live, last } of moments) {
     await scrub(v, t);
     await sleep(500);
-    assert.equal(await v.locator(".calc iframe").first().contentFrame().locator(".list p").last().textContent(), last);
+    assert.equal(await v.locator(".window-over iframe").first().contentFrame().locator(".list p").last().textContent(), last);
     const { x, y, width, height } = await crop.boundingBox();
     const shown = await v.screenshot({ clip: { x: x + 24, y: y + 24, width: width - 48, height: height - 48 } });
-    const off = await v.evaluate(async (pngs) => {
-      const [a, b] = await Promise.all(pngs.map(async (png) => {
-        const i = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob()), c = new OffscreenCanvas(i.width, i.height).getContext("2d");
-        c.drawImage(i, 0, 0);
-        return c.getImageData(0, 0, i.width, i.height);
-      }));
-      return a.width !== b.width || a.height !== b.height ? `${[a.width, a.height, b.width, b.height]}` : a.data.filter((n, i) => Math.abs(n - b.data[i]) > 12).length;
-    }, [live, shown].map((png) => png.toString("base64")));
-    assert.equal(off, 0, last);
+    assert.equal(await differing(v, live, shown), 0, last);
   }
   assert.equal(await v.locator(".calc li").count(), 0); // no list beside it
   // On a phone it's smaller, rather than cut off.
+  await scrub(v, 1e15);
   await v.setViewportSize({ width: 240, height: 900 });
   await sleep(300);
-  const card = await v.locator(".problem").first().boundingBox(), small = await crop.boundingBox();
+  const card = await v.locator(".problem").first().boundingBox(), small = await v.locator(".calc .frame-crop").first().boundingBox();
   assert.ok(small.width < 270 && small.x + small.width <= card.x + card.width + 1, `${small.x + small.width} in ${card.x + card.width}`);
   assert.deepEqual(errors, []);
 });

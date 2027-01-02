@@ -32,6 +32,14 @@ function makeRoom(doc) {
   if (missing > 0) box.style.minHeight = `${box.getBoundingClientRect().height + missing}px`;
 }
 
+// Put the shadow roots back that recorder.js kept as templates.
+const openShadows = (body) => [...body.querySelectorAll("template[shadowrootmode]")].map((template) => {
+  const root = template.parentElement.attachShadow({ mode: "open" });
+  root.append(template.content);
+  template.remove();
+  return root;
+});
+
 // A page of Khan Academy's with only `body` on it, and its styles: those of a page load, css after them.
 function pageOf({ htmlAttrs, bodyAttrs }, styles, load, css, body) {
   const attr = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
@@ -59,10 +67,10 @@ function frame(problem, styles, drawing, onLoad, replayable) {
   // Focus mode's room above the question (content.js), which snapshots from before the panel's id was kept miss.
   iframe.srcdoc = pageOf(problem, styles, problem.load, "html.ka-stylus-focus .exercise-chrome-content-for-mobile-zoom{padding-top:62px!important}", withDrawing(problem.html, drawing, replayable));
   const viewport = el("div", { className: "replay-viewport" });
-  const crop = el("div", { className: "frame-crop" }, iframe, viewport);
-  crop.style.width = `${width}px`;
+  const stage = el("div", { className: "frame-stage" }, iframe, viewport), crop = el("div", { className: "frame-crop" }, stage);
   const wrap = el("div", { className: "frame-wrap" }, crop);
   let lastHeight = 400;
+  let room = null; // { left, top, right, bottom }: how far the windows over the question went, in its coordinates
   // Height to the content; scale down to the card if the exercise is wider.
   const fit = () => {
     const doc = iframe.contentDocument;
@@ -70,10 +78,12 @@ function frame(problem, styles, drawing, onLoad, replayable) {
     makeRoom(doc);
     const height = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight);
     lastHeight = height;
-    const scale = Math.min(1, wrap.clientWidth / width);
     iframe.style.height = `${height}px`;
-    crop.style.transform = `scale(${scale})`;
-    wrap.style.height = `${height * scale}px`;
+    const left = Math.min(0, room?.left ?? 0), top = Math.min(0, room?.top ?? 0);
+    const wide = Math.max(width, room?.right ?? 0) - left, high = Math.max(height, room?.bottom ?? 0) - top, scale = Math.min(1, wrap.clientWidth / wide);
+    stage.style.transform = `translate(${-left}px, ${-top}px)`;
+    Object.assign(crop.style, { width: `${wide}px`, height: `${high}px`, transform: `scale(${scale})` });
+    wrap.style.height = `${high * scale}px`;
   };
   const setViewport = (scroll) => {
     if (!scroll || (scroll.y <= 0 && lastHeight <= scroll.h + 10)) {
@@ -86,8 +96,11 @@ function frame(problem, styles, drawing, onLoad, replayable) {
   };
   iframe.addEventListener("load", () => { fit(); setTimeout(fit, 500); setTimeout(fit, 2000); onLoad?.(iframe.contentDocument); });
   addEventListener("resize", fit);
-  return { wrap, fit, setViewport };
+  return { wrap, stage, fit, setViewport, setRoom(to) { room = to; } };
 }
+
+// Events that say how things looked, not what was done.
+const QUIET = ["page", "window", "move", "pointer"];
 
 const LABELS = { correct: "Correct", incorrect: "Incorrect", unanswered: "Not checked", skipped: "Skipped" };
 
@@ -104,10 +117,10 @@ function analyze(events, drawing) {
     else if (e.type === "reload" && i && hidden.at(-1)?.[1] !== Infinity) hidden.push([ev[i - 1].t, e.t]);
     // A reload records "hidden" as the page unloads, and no "visible": anything
     // the user does shows the tab is back.
-    else if (!["shape", "result", "page", "window"].includes(e.type) && hidden.at(-1)?.[1] === Infinity) hidden.at(-1)[1] = e.t;
+    else if (!["shape", "result", ...QUIET].includes(e.type) && hidden.at(-1)?.[1] === Infinity) hidden.at(-1)[1] = e.t;
   }
   // When the user did something: not what the page does by itself, nor scrolling.
-  const did = ev.filter((e) => !["shape", "page", "window", "scroll", "hidden", "visible"].includes(e.type))
+  const did = ev.filter((e) => !["shape", "scroll", "hidden", "visible", ...QUIET].includes(e.type))
     .flatMap((e) => e.type === "stroke" ? [e.t, ...(e.points ?? []).map(([, , dt]) => e.t + dt), e.end ?? e.t] : [e.t])
     .sort((a, b) => a - b);
   const strokes = ev.filter((e) => e.type === "stroke");
@@ -141,7 +154,11 @@ function analyze(events, drawing) {
     strokes, drawingMs: strokes.reduce((ms, s) => ms + s.end - s.t, 0),
     erases: strokes.filter(erasing).length,
     shapes: keptShapes(ev.filter((e) => e.type === "shape" || e.type === "reload"), strokes, drawing),
-    calculator: ev.filter((e) => e.type === "calculator"),
+    // A reload closes what was open.
+    calculator: ev.flatMap((e) => e.type === "calculator" ? [e] : e.type === "reload" ? [undefined, "financial"].map((which) => ({ t: e.t, which, open: false })) : []),
+    reloads: ev.filter((e) => e.type === "reload").map((e) => e.t),
+    moves: ev.filter((e) => e.type === "move" || (e.type === "window" && e.at)),
+    pointer: pathOf(ev.filter((e) => e.type === "pointer")),
     windows: wholeWindows(ev.filter((e) => e.type === "window")),
     pages: ev.filter((e) => e.type === "page"),
     scrolls: ev.filter((e) => e.type === "scroll"),
@@ -153,6 +170,7 @@ function analyze(events, drawing) {
 function wholeWindows(events) {
   const whole = new Map(), graphs = new Map();
   return events.flatMap((e) => {
+    if (e.open === false) return [e];
     const key = `${e.which} ${e.load}`;
     if (typeof e.html === "string") whole.set(key, e.html);
     if (!whole.has(key)) return [];
@@ -160,6 +178,19 @@ function wholeWindows(events) {
     const base = whole.get(key);
     return [{ ...e, html: typeof e.html === "string" ? e.html : e.html.map((part) => typeof part === "string" ? part : base.slice(...part)).join(""), graphs: graphs.get(key) ?? [] }];
   });
+}
+
+// Where something was over time: [{ t, x, y, pressed }], and at time t. A
+// step longer than JUMP_MS is no movement: it stood still, and then went on.
+const JUMP_MS = 200;
+const pathOf = (events) => events.flatMap((e) => e.points ? e.points.map(([x, y, dt, pressed]) => ({ t: e.t + dt, x, y, pressed })) : [{ t: e.t, x: e.at[0], y: e.at[1] }]).sort((a, b) => a.t - b.t);
+function pathAt(path, t) {
+  let low = 0, high = path.length;
+  while (low < high) { const mid = (low + high) >> 1; if (path[mid].t <= t) low = mid + 1; else high = mid; }
+  const a = path[low - 1], b = path[low];
+  if (!a || !b || a.x === null || b.x === null || b.t - a.t > JUMP_MS) return a ?? null;
+  const f = (t - a.t) / (b.t - a.t);
+  return { ...a, x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
 }
 
 // Recordings from before 2026-12-30 have every shape removed by an eraser that
@@ -311,20 +342,20 @@ function tableView(columns) {
 }
 
 // A calculator's window exactly as it was, in a page of its own with the
-// styles it had on Khan Academy's.
-function windowView(p, styles, name) {
+// styles it had on Khan Academy's. over: it lies on the question, not in the page's column.
+function windowView(p, styles, name, over) {
   const AROUND = 16; // its shadow; the same as in replay.css
-  const iframe = el("iframe", { title: name }), crop = el("div", { className: "frame-crop" }, iframe), wrap = el("div", { className: "frame-wrap" }, crop);
+  const iframe = el("iframe", { title: name }), crop = el("div", { className: "frame-crop" }, iframe), wrap = el("div", { className: over ? "window-over" : "frame-wrap", hidden: true }, crop);
   iframe.setAttribute("sandbox", "allow-same-origin");
   let now = null, load, drawn = null;
   const fit = () => {
     if (!now) return;
     const [width, height] = now.size.map((n) => Math.ceil(n) + 2 * AROUND);
     // The window, without its shadow, is as wide as the text above it at most.
-    const scale = wrap.clientWidth ? Math.min(1, (wrap.clientWidth - 2 * AROUND) / (width - 2 * AROUND)) : 1;
+    const scale = !over && wrap.clientWidth ? Math.min(1, (wrap.clientWidth - 2 * AROUND) / (width - 2 * AROUND)) : 1;
     Object.assign(iframe.style, { width: `${Math.max(now.view[0], width)}px`, height: `${Math.max(now.view[1], height)}px` });
     Object.assign(crop.style, { width: `${width}px`, height: `${height}px`, transform: scale < 1 ? `translateX(${AROUND * (1 - scale)}px) scale(${scale})` : "" });
-    wrap.style.height = `${height * scale}px`;
+    if (!over) wrap.style.height = `${height * scale}px`;
   };
   const draw = () => {
     fit();
@@ -341,12 +372,13 @@ function windowView(p, styles, name) {
       canvas.replaceWith(img);
     });
     body.replaceChildren(t.content);
-    for (const x of body.querySelectorAll("[data-ka-scroll]")) [x.scrollLeft, x.scrollTop] = x.dataset.kaScroll.split(" ");
+    for (const part of [body, ...openShadows(body)]) for (const x of part.querySelectorAll("[data-ka-scroll]")) [x.scrollLeft, x.scrollTop] = x.dataset.kaScroll.split(" ");
   };
   iframe.addEventListener("load", () => { drawn = null; if (now) draw(); });
   addEventListener("resize", fit);
-  const show = (look) => {
+  const show = (look, at) => {
     wrap.hidden = !look;
+    if (look && at) wrap.style.transform = `translate(${at.x - AROUND}px, ${at.y - AROUND}px)`;
     if (!look || look === now) return;
     now = look;
     if (load === now.load) return draw();
@@ -354,15 +386,25 @@ function windowView(p, styles, name) {
     drawn = now; // not on the page of the load before
     fit();
     // Its animations are over, and no one is typing in it.
-    iframe.srcdoc = pageOf(p, styles, load, `body{padding:${AROUND}px!important}*,::before,::after{animation-duration:0s!important;animation-delay:0s!important;transition:none!important}`, "");
+    iframe.srcdoc = pageOf(p, styles, load, `html,body{background:transparent!important}body{padding:${AROUND}px!important}*,::before,::after{animation-duration:0s!important;animation-delay:0s!important;transition:none!important}`, "");
   };
   return { wrap, show };
 }
 
+// How a window looked at time t, or null if it wasn't open. states: when it opened and closed. The first look
+// is a moment after it opened.
+function lookAt(states, windows, t) {
+  const at = states.findLastIndex((e) => e.t <= t);
+  if (!states[at]?.open) return null;
+  const from = states.slice(0, at).findLast((e) => !e.open)?.t ?? -Infinity, to = states.slice(at).find((e) => !e.open)?.t ?? Infinity;
+  const looks = windows.filter((w) => w.html && w.t >= from && w.t <= to);
+  return looks.findLast((w) => w.t <= t) ?? looks[0] ?? null;
+}
+
 // What a calculator showed at time t, or, at the end (null), the last there
 // was in it: its window, or in a recording from before those were kept, its
-// graph, if it has one, and formulas.
-function calculatorView(states, name, windows, p, styles) {
+// graph, if it has one, and formulas. placed: it's over the question until the end (questionView).
+function calculatorView(states, name, windows, p, styles, placed) {
   if (!states.some((e) => e.open)) return null;
   const view = windowView(p, styles, name);
   const image = el("img", { alt: "The calculator's graph" }), list = el("ul");
@@ -370,11 +412,10 @@ function calculatorView(states, name, windows, p, styles) {
   let shown = null;
   const show = (t) => {
     const now = t === null ? states.findLast((e) => e.formulas?.length) ?? states.findLast((e) => e.open) : states.findLast((e) => e.t <= t);
-    box.hidden = !now?.open;
+    box.hidden = !now?.open || (placed && t !== null);
     if (box.hidden) return;
-    // Its looks from when it opened until it closed. The first is a moment after it opened.
-    const at = states.indexOf(now), from = states.slice(0, at).findLast((e) => !e.open)?.t ?? -Infinity, to = states.slice(at).find((e) => !e.open)?.t ?? Infinity;
-    const looks = windows.filter((w) => w.t >= from && w.t <= to), look = t === null ? looks.at(-1) : looks.findLast((w) => w.t <= t) ?? looks[0];
+    const closed = states.slice(states.indexOf(now)).find((e) => !e.open)?.t ?? Infinity;
+    const look = lookAt(states, windows, t ?? Math.min(closed - 1, Number.MAX_VALUE));
     view.show(look);
     lines.hidden = !!look;
     if (look) { image.hidden = true; shown = null; return; }
@@ -394,6 +435,9 @@ function calculatorView(states, name, windows, p, styles) {
   };
   return { box, show };
 }
+
+// A mouse pointer, its tip at the top left.
+const ARROW = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="22" viewBox="0 0 16 22" aria-hidden="true"><path d="M1 1V17.2L4.9 13.5L7.4 19.6L10.3 18.4L7.8 12.5H13Z" fill="#000" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/></svg>';
 
 const EVENT_LABELS = {
   shown: "Question shown", reload: "Question reopened", hidden: "Left the page", visible: "Came back",
@@ -434,13 +478,26 @@ function marks(a) {
 const tryText = (tr) => [[tr.working, "working it out"], [tr.entering, "entering the answer"]].filter(([ms]) => ms >= 1000).map(([ms, what]) => `${duration(ms)} ${what}`).join(", ") || "less than 1 sec";
 const strokesText = (a) => `${a.strokes.length} stroke${a.strokes.length === 1 ? "" : "s"} on the scratchpad${a.erases ? `, ${a.erases} erasing` : ""}`;
 
-// The question p, and how it was at a time: seek(null) is the end.
+// The question p, and how it was at a time: seek(null) is the end. Until then, the windows that were open lie
+// over it where they were. At the end nothing covers it: `last`, what the calculators showed last, goes below it.
+// `calculators` are those of older recordings, which don't say where they were.
 function questionView(p, styles, drawing, events) {
   const a = events?.length ? analyze(events, drawing) : null;
-  const calculators = a ? [[undefined, "Calculator"], ["financial", "Financial Calculators"]].map(([which, name]) => {
-    const of = (events) => events.filter((e) => e.which === which);
-    return calculatorView(of(a.calculator), name, of(a.windows), p, styles);
-  }).filter(Boolean) : [];
+  const over = [], calculators = [], last = [];
+  for (const [which, name] of a ? [[undefined, "Calculator"], ["financial", "Financial Calculators"], ["z-table", "Z-table"]] : []) {
+    const of = (events) => events.filter((e) => e.which === which), windows = of(a.windows), placed = windows.some((w) => w.at);
+    const states = which === "z-table" ? [...windows.map(({ t, open }) => ({ t, open: open !== false })), ...a.reloads.map((t) => ({ t, open: false }))].sort((x, y) => x.t - y.t) : of(a.calculator);
+    if (placed) over.push({ states, windows, path: pathOf(of(a.moves)), view: windowView(p, styles, name, true) });
+    const calculator = which !== "z-table" && calculatorView(states, name, windows, p, styles, placed);
+    if (calculator) (placed ? last : calculators).push(calculator);
+  }
+  const arrow = el("div", { className: "replay-pointer", hidden: true, innerHTML: ARROW });
+  // As much as the windows ever took up, so that the replay stands still.
+  let room = null;
+  for (const { windows, path } of over) {
+    const wide = Math.max(...windows.map((w) => w.size?.[0] ?? 0)), high = Math.max(...windows.map((w) => w.size?.[1] ?? 0));
+    for (const { x, y } of path) room = { left: Math.min(room?.left ?? 0, x - 16), top: Math.min(room?.top ?? 0, y - 16), right: Math.max(room?.right ?? 0, x + wide + 16), bottom: Math.max(room?.bottom ?? 0, y + high + 16) };
+  }
   // The replay swaps the page snapshot (when changed), shapes (with smooth
   // mid-stroke progress and live cursor), and scroll viewport; null puts back
   // the final page and drawing as stored last.
@@ -452,6 +509,7 @@ function questionView(p, styles, drawing, events) {
       if (wantHtml !== shownHtml) {
         shownHtml = wantHtml;
         doc.body.innerHTML = withDrawing(wantHtml, null, true);
+        openShadows(doc.body);
       }
       const svg = doc.querySelector('[data-testid="drawing-area"] svg');
       const g = svg?.querySelector(":scope > g");
@@ -494,7 +552,19 @@ function questionView(p, styles, drawing, events) {
     page?.setViewport(state?.scroll ?? null);
   };
   const seek = (t) => {
-    for (const c of calculators) c.show(t);
+    for (const c of [...calculators, ...last]) c.show(t);
+    for (const { states, windows, path, view } of over) {
+      const look = t === null ? null : lookAt(states, windows, t);
+      view.show(look, pathAt(path, t) ?? path[0]);
+      view.wrap.style.zIndex = 3 + (look?.z ?? 0);
+    }
+    const at = t === null || a.strokes.some((s) => s.t <= t && t <= s.end) ? null : pathAt(a?.pointer ?? [], t);
+    arrow.hidden = !at || at.x === null;
+    if (!arrow.hidden) {
+      arrow.style.transform = `translate(${at.x}px, ${at.y}px)`;
+      arrow.classList.toggle("pressed", !!at.pressed);
+    }
+    page.setRoom(t === null ? null : room);
     setState(t === null ? null : {
       t,
       shapes: shapesAt(a.shapes, t),
@@ -504,6 +574,7 @@ function questionView(p, styles, drawing, events) {
       strokes: a.strokes,
     });
   };
-  page = frame(p, styles, drawing, (d) => { doc = d; if (pending !== undefined) setState(pending); }, !!a);
-  return { a, wrap: page.wrap, calculators: calculators.map((c) => c.box), seek };
+  page = frame(p, styles, drawing, (d) => { doc = d; openShadows(d.body); if (pending !== undefined) setState(pending); }, !!a);
+  page.stage.append(...over.map((o) => o.view.wrap), arrow);
+  return { a, wrap: page.wrap, calculators: calculators.map((c) => c.box), last: last.map((c) => c.box), seek };
 }

@@ -134,13 +134,48 @@ run("the question history has it, and its window, through a change of kind", { a
   await v.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/viewer.html`);
   await v.click("a.row");
   const at = (t) => v.locator(".tl-slider").first().evaluate((s, t) => { s.value = t; s.dispatchEvent(new Event("input")); }, t);
-  const window = v.frameLocator(".calc iframe").locator("[data-ka-calculator]");
+  const window = v.frameLocator(".window-over iframe").locator("[data-ka-calculator]");
   for (const [latex, kind] of [["y=x^{2}", "Graphing"], ["2+2", "Scientific"]]) {
     const last = events.findLastIndex((e) => e.formulas?.[0]?.latex === latex);
     await at(events.slice(last + 1).find((e) => e.type === "calculator").t - 1);
     await until(async () => await window.locator("[data-ka-desmos]:not([hidden]) p").textContent() === latex);
     assert.equal(await window.locator('[aria-pressed="true"]').textContent(), kind);
     assert.equal(await window.locator(".ka-bluebook-bar").evaluate((bar) => getComputedStyle(bar).backgroundColor), "rgb(30, 30, 30)", "it looks as it did");
+  }
+});
+
+run("beside the Z-table, the one on top is on top in the replay too", {}, async (h) => {
+  await addCalculator(h);
+  await press(h);
+  await h.page.locator("[data-ka-ztable] button").click();
+  const table = h.page.locator("[data-ka-ztable-window]"), c = await ours(h).boundingBox(), b = await table.boundingBox();
+  const x = Math.max(c.x, b.x) + 20, y = Math.max(c.y, b.y) + 60; // in both
+  await sleep(3500); // neither is in use any more
+  const moments = [];
+  for (const [which, el] of [["z-table", table], ["calculator", ours(h)], ["z-table", table]]) {
+    await el.dispatchEvent("pointerdown", { button: 1, bubbles: true, composed: true });
+    await sleep(800);
+    assert.equal(await h.page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest("[data-ka-calculator]") ? "calculator" : "z-table", [x, y]), which);
+    moments.push([await h.page.evaluate(() => Date.now()), which]);
+  }
+  await table.locator("header button").click(); // both are over Check
+  await ours(h).getByLabel("Close calculator").click();
+  await h.answer("7");
+  await h.page.waitForSelector('[data-testid="exercise-next-question"]');
+  await sleep(600);
+  const v = await h.context.newPage();
+  await v.setViewportSize({ width: 1500, height: 1500 });
+  await v.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/viewer.html`);
+  await v.click("a.row");
+  for (const [t, which] of moments) {
+    await v.locator(".tl-slider").first().evaluate((s, t) => { s.value = t; s.dispatchEvent(new Event("input")); }, t);
+    await until(async () => await v.locator(".window-over:visible").count() === 2);
+    const top = await v.evaluate(() => {
+      const [a, b] = [...document.querySelectorAll(".window-over")].filter((w) => !w.hidden), [p, q] = [a, b].map((w) => w.getBoundingClientRect());
+      const el = document.elementFromPoint(Math.max(p.x, q.x) + 40, Math.max(p.y, q.y) + 80);
+      return el.title;
+    });
+    assert.equal(/z-table/i.test(top) ? "z-table" : "calculator", which, top);
   }
 });
 

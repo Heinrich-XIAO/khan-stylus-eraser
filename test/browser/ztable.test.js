@@ -1,7 +1,7 @@
 // "Show Z-table" (ztable.js) on the exercises of AP Statistics.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { skip, launch, sleep, until } = require("./harness.js");
+const { skip, launch, sleep, until, differing } = require("./harness.js");
 const KHAN = "https://www.khanacademy.org", STATS = `${KHAN}/math/ap-statistics/u1/l/e/a`;
 const run = (name, opts, fn) => test(name, { timeout: 60000, skip }, async () => { const h = await launch({ at: STATS, ...opts }); try { await sleep(500); await fn(h); } finally { await h.close(); } });
 
@@ -83,4 +83,65 @@ run("a pen tap opens the Z-table through the open scratchpad, and a line across 
 run("no Z-table in another course", { at: `${KHAN}/math/c/u1/l/e/a` }, async (h) => {
   await sleep(500);
   assert.equal(await button(h).count(), 0);
+});
+
+run("the Z-table, where it was dragged and the mouse are in the replay", {}, async (h) => {
+  const now = () => h.page.evaluate(() => Date.now()), root = await h.page.evaluate(() => {
+    let el = document.querySelector('[data-testid="drawing-area"]').parentElement;
+    while (getComputedStyle(el).position === "static" && el.parentElement !== document.body) el = el.parentElement;
+    return { x: el.getBoundingClientRect().x, y: el.getBoundingClientRect().y };
+  });
+  const before = await now();
+  await sleep(50);
+  await button(h).click();
+  await cell(h, "1.9", 6).scrollIntoViewIfNeeded();
+  await cell(h, "1.9", 6).hover();
+  const from = await panel(h).boundingBox();
+  await sleep(700);
+  const at = () => panel(h).locator(".at").allTextContents(), marked = { t: await now(), box: from, at: await at() };
+  assert.deepEqual(marked.at, [".9750"]);
+  await h.page.mouse.move(from.x + 100, from.y + 20, { steps: 5 });
+  await h.page.mouse.down();
+  await h.page.mouse.move(from.x + 40, from.y + 50, { steps: 20 });
+  await sleep(700);
+  const box = await panel(h).boundingBox(), dragged = { t: await now(), box, at: await at(), mouse: [from.x + 40, from.y + 50] };
+  const live = await h.page.screenshot({ clip: { x: box.x + 12, y: box.y + 60, width: box.width - 24, height: box.height - 72 } }); // the table: the rest has the pointer
+  await h.page.mouse.up();
+  await panel(h).locator("header button").click();
+  await sleep(300);
+  const closed = await now();
+  await sleep(50);
+  await h.page.fill("#answer", "7");
+  await h.page.click('[data-testid="exercise-check-answer"]');
+  await h.page.waitForSelector('[data-testid="exercise-next-question"]');
+  await sleep(800);
+
+  const v = await h.context.newPage(), errors = [];
+  v.on("pageerror", (e) => errors.push(e.message));
+  await v.setViewportSize({ width: 1500, height: 1500 });
+  await v.goto(`chrome-extension://${new URL((await h.worker()).url()).hostname}/viewer.html`);
+  await v.click("a.row");
+  const over = v.locator(".window-over").last(), stage = v.locator(".frame-stage").first(), arrow = v.locator(".replay-pointer").first();
+  await stage.waitFor();
+  const scrub = async (t) => { await v.locator(".tl-slider").first().evaluate((s, t) => { s.value = t; s.dispatchEvent(new Event("input")); }, t); await sleep(600); };
+  assert.equal(await over.isVisible(), false); // at the end
+  await scrub(before);
+  assert.equal(await over.isVisible(), false);
+  const table = over.locator("iframe").contentFrame().locator("[data-ka-ztable-window]");
+  const near = (a, b, what) => a.forEach((n, i) => assert.ok(Math.abs(n - b[i]) <= 1, `${what}: ${a} for ${b}`));
+  for (const { t, box, at: number, mouse } of [marked, dragged]) {
+    await scrub(t);
+    const at = await stage.boundingBox(), shown = await table.boundingBox();
+    near([shown.x - at.x, shown.y - at.y, shown.width, shown.height], [box.x - root.x, box.y - root.y, box.width, box.height], "the window");
+    assert.deepEqual(await table.locator(".at").allTextContents(), number);
+    if (!mouse) continue;
+    const tip = await arrow.boundingBox();
+    near([tip.x + 1 - at.x, tip.y + 1 - at.y], [mouse[0] - root.x, mouse[1] - root.y], "the mouse");
+    assert.match(await arrow.getAttribute("class"), /pressed/);
+    const picture = await v.screenshot({ clip: { x: shown.x + 12, y: shown.y + 60, width: shown.width - 24, height: shown.height - 72 } });
+    assert.equal(await differing(v, live, picture), 0);
+  }
+  await scrub(closed);
+  assert.equal(await over.isVisible(), false);
+  assert.deepEqual(errors, []);
 });

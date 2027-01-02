@@ -55,6 +55,9 @@
   .badge { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 4px; background: #eef0f3; color: var(--muted); }
   .badge.correct { background: #e6f4e7; color: var(--ok); } .badge.incorrect { background: #fceeec; color: var(--bad); }
   .problem-head .meta { margin-left: auto; color: var(--muted); font-size: 14px; }
+  .last { padding: 0 16px; border-top: 1px solid var(--line); }
+  .last > .calc { padding: 16px 0; }
+  .last:not(:has(> .calc:not([hidden]))) { display: none; }
   .timeline { display: grid; gap: 16px; padding: 16px; border-bottom: 1px solid var(--line); }
   .tl-summary { display: grid; gap: 8px; font-size: 14px; line-height: 18px; }
   .tl-summary strong { margin-right: 8px; }

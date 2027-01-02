@@ -137,7 +137,17 @@ async function until(test, ms = 5000, what = "condition") {
   throw new Error(`timed out: ${what}`);
 }
 
+// How many color values of two PNGs are clearly different. page: any, to decode them.
+const differing = (page, ...pngs) => page.evaluate(async (pngs) => {
+  const [a, b] = await Promise.all(pngs.map(async (png) => {
+    const i = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob()), c = new OffscreenCanvas(i.width, i.height).getContext("2d");
+    c.drawImage(i, 0, 0);
+    return c.getImageData(0, 0, i.width, i.height);
+  }));
+  return a.width !== b.width || a.height !== b.height ? `${[a.width, a.height, b.width, b.height]}` : a.data.filter((n, i) => Math.abs(n - b.data[i]) > 12).length;
+}, pngs.map((png) => png.toString("base64")));
+
 let skip = false;
 try { playwright(); if (!chrome()) skip = "no Chromium found: set CHROME"; } catch (e) { skip = e.message; }
 
-module.exports = { skip, playwright, chrome, launch, sleep, until, skill, course, COURSE, ROOT };
+module.exports = { skip, playwright, chrome, launch, sleep, until, differing, skill, course, COURSE, ROOT };

@@ -93,7 +93,7 @@ function timelineView({ a, calculators, seek }) {
   const at = el("span", { className: "meta tl-at" });
   const show = () => {
     const t = +slider.value;
-    const last = a.ev.filter((e) => e.t <= t && e.type !== "page" && e.type !== "window").at(-1);
+    const last = a.ev.filter((e) => e.t <= t && !QUIET.includes(e.type)).at(-1);
     at.textContent = `${clock(t - a.start)} / ${clock(span)}${last && t < a.end ? ` · ${eventLabel(last)}` : ""}`;
     seek(t >= a.end ? null : t);
   };
@@ -145,7 +145,7 @@ async function show(id) {
         el("strong", { textContent: `Question ${p.index + 1}` }), ...tries,
         el("span", { className: "meta", textContent: (drawing?.shapes || p.drawn ? "With scratchpad · " : "") + time(p.startedAt) })),
       question.a ? timelineView(question) : null,
-      question.wrap));
+      question.wrap, question.last.length ? el("div", { className: "last" }, ...question.last) : null));
   }
   main.append(section);
 }

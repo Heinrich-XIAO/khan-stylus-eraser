@@ -129,12 +129,12 @@ if (location.pathname.endsWith("/screens.html")) {
       if (!s || !p) return put({ title: "Question history", items: [{ text: "This question isn’t here anymore." }] });
       const view = questionView(p, styles, drawings.find((d) => d.problemId === p.id), timelines.find((t) => t.problemId === p.id)?.events), { a } = view;
       const main = document.getElementById("main");
-      main.replaceChildren(view.wrap, ...view.calculators);
+      main.replaceChildren(view.wrap, ...view.calculators, ...view.last);
       scrollTo(0, 0);
       view.seek(null);
       window.kaSeek = view.seek;
       leave = () => { window.kaSeek = () => {}; main.replaceChildren(); };
-      const m = a && marks(a), events = a?.ev.filter((e) => !["page", "window", "shape", "scroll"].includes(e.type)) ?? [];
+      const m = a && marks(a), events = a?.ev.filter((e) => ![...QUIET, "shape", "scroll"].includes(e.type)) ?? [];
       put({ title: `Question ${p.index + 1}`, other: a && { text: "Details", do: () => go("details", id, n) }, question: {
         badges: badges(p),
         before: +n > 0 ? () => swap("question", id, `${+n - 1}`) : null, after: +n < problems.length - 1 ? () => swap("question", id, `${+n + 1}`) : null,

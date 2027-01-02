@@ -100,6 +100,14 @@
     return clone;
   }
 
+  // A copy of an element with a shadow root gets that as a <template>, for replay.js to put back.
+  function addShadow(clone, children) {
+    const template = clone.appendChild(document.createElement("template"));
+    template.setAttribute("shadowrootmode", "open");
+    template.content.append(...children);
+  }
+  const shadowOf = (el) => [...el.shadowRoot.childNodes].map((n) => n.cloneNode(true));
+
   // Wrap it in bare copies of its ancestors so CSS rules that depend on
   // them (".framework-perseus ...", focus mode's by the panel's id) still
   // match, without their layout.
@@ -137,6 +145,8 @@
       cloneArea.style.display = "none";
       cloneArea.style.pointerEvents = "none";
     }
+    const cloneButtons = clone.querySelectorAll("[data-ka-ztable]"); // ztable.js's
+    root.querySelectorAll("[data-ka-ztable]").forEach((el, i) => addShadow(cloneButtons[i], shadowOf(el)));
     clone.style.position = "relative";
     clone.style.width = `${root.getBoundingClientRect().width}px`;
     const attrs = (el) => Object.fromEntries([...el.attributes].filter((a) => a.name !== "style").map((a) => [a.name, a.value]));
@@ -383,10 +393,15 @@
   //                         changes; which: "financial" for the ones for loans, Desmos' without;
   //                         formulas: [{ latex, text or table, color, hidden, value, params }], state: all of
   //                         it, for Desmos' own setState. Before 2027, image: its graph, when that looked different
-  //   window {which, load, size, view, html, graphs}   how a calculator's window looked, when that changed:
+  //   pointer {points}      where the mouse or the hovering pen went: [x, y, dt, pressed], relative to the
+  //                         exercise root, with null for x and y once it left the page. Not while drawing
+  //   move {which, points}  the same for a window that was dragged, or that stayed while the page scrolled
+  //   window {which, load, size, at, view, html, graphs}   how a calculator's window, or the Z-table's
+  //                         ("z-table"), looked, when that changed; at: [x, y], as in move;
   //                         its size and the page's, [width, height], and its DOM: all of it, or a list of what's
   //                         new and of the parts, [start, end], that are as in the last whole one of the same
-  //                         load; graphs: its canvases' pictures, in order, when they changed
+  //                         load; graphs: its canvases' pictures, in order, when they changed.
+  //                         open: false, and nothing else, once the Z-table is closed
   //   check, result {status}, hint, skip, next, start-over, click {target}
   function track(type, data = {}, p = problem) {
     if (!p) return;
@@ -403,17 +418,62 @@
     if (ensureProblem()) track("calculator", { t: Math.max(t, problem.startedAt), ...shows });
     if (!shows.open) { windows.get(which)?.stop(); windows.delete(which); return; }
     if (!(e.target instanceof Element)) return;
-    const root = e.target.closest('[role="dialog"]') ?? e.target;
-    if (windows.get(which)?.root !== root) {
-      windows.get(which)?.stop();
-      windows.set(which, followWindow(root, which));
-    }
-    windows.get(which).changed();
+    follow(which, e.target.closest('[role="dialog"]') ?? e.target);
+  }, { signal: kaLifetime });
+  // A window of the extension's own (ztable.js).
+  document.addEventListener("ka-stylus-eraser:window", (e) => {
+    const { which, name, open } = e.detail;
+    if (ensureProblem()) track("click", { target: `${open ? "Show" : "Hide"} ${name}` });
+    schedulePage(50); // its button in the question says something else now
+    if (open) return follow(which, e.target);
+    windows.get(which)?.flush();
+    windows.get(which)?.stop();
+    windows.delete(which);
+    if (isCurrent()) track("window", { which, open });
   }, { signal: kaLifetime });
   const flushCalculator = () => {
     document.dispatchEvent(new CustomEvent("ka-stylus-eraser:calculator-flush"));
     for (const w of windows.values()) w.flush();
+    pointer.flush();
   };
+
+  // Where something went, relative to the exercise, in events of a few seconds each.
+  const PATH_MS = 3000, STEP_MS = 40;
+  const inRoot = (x, y) => {
+    const r = captureRoot()?.root.getBoundingClientRect();
+    return r && [Math.round((x - r.left) * 10) / 10, Math.round((y - r.top) * 10) / 10];
+  };
+  function path(type, fields) {
+    let of = null, t = 0, points = [], waiting = 0;
+    function flush() {
+      clearTimeout(waiting);
+      waiting = 0;
+      if (points.length) track(type, { t, ...fields, points }, of);
+      points = [];
+    }
+    function add(x, y, ...more) {
+      if (of !== problem) { flush(); of = problem; }
+      const last = points.at(-1), same = last && more.every((v, i) => v === last[3 + i]);
+      if (same && last[0] === x && last[1] === y) return;
+      if (!last) t = Date.now();
+      const dt = Date.now() - t;
+      // Within a step, only where it got to.
+      if (same && x !== null && last[0] !== null && points.length > 1 && dt - last[2] < STEP_MS) { last[0] = x; last[1] = y; } else points.push([x, y, dt, ...more]);
+      waiting ||= setTimeout(flush, PATH_MS);
+    }
+    return { add, flush, stop() { clearTimeout(waiting); } };
+  }
+
+  // The mouse, or a pen over the page. Drawing has its own record (stroke).
+  const pointer = path("pointer");
+  const onPointer = (e) => {
+    if (e.pointerType === "touch" || stroke || kaUnseen.has(e) || !isCurrent()) return;
+    const at = inRoot(e.clientX, e.clientY);
+    if (at) pointer.add(...at, e.buttons ? 1 : 0);
+  };
+  for (const type of ["pointermove", "pointerdown", "pointerup"]) window.addEventListener(type, onPointer, { capture: true, passive: true, signal: kaLifetime });
+  document.documentElement.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch" && !stroke && isCurrent()) pointer.add(null, null, 0); }, { signal: kaLifetime });
+  kaLifetime.addEventListener("abort", pointer.stop);
 
   // `to` as a list of its new pieces and of the parts, [start, end], that it has from `from`.
   function changes(from, to) {
@@ -443,20 +503,33 @@
   // The open calculators' windows, copied as they look whenever that changes,
   // so that the history can show them exactly as they were.
   const windows = new Map(); // which -> followWindow()
+  function follow(which, root) {
+    if (windows.get(which)?.root !== root) {
+      windows.get(which)?.stop();
+      windows.set(which, followWindow(root, which));
+    }
+    windows.get(which).changed();
+  }
   const COPY_MS = 150, GRAPH_MS = 500, SETTLED_MS = 400, USED_MS = 3000;
   function followWindow(root, which) {
     let of = null, whole = "", last = ""; // the question of the last copies, its last whole one, and the last one
-    let graphs = [], graphsAt = 0, usedAt = Date.now(), copying = 0, settling = 0;
+    let graphs = [], graphsAt = 0, usedAt = Date.now(), copying = 0, settling = 0, z = 0;
+    const shadow = root.shadowRoot, inside = shadow ?? root, went = path("move", { which });
+    const place = () => { const { left, top } = root.getBoundingClientRect(); return inRoot(left, top); };
+    const level = () => parseInt(getComputedStyle(root).zIndex) || 0; // above which other windows it is
+    const isShown = () => root.isConnected && root.checkVisibility({ visibilityProperty: true });
+    const placed = () => { if (of === problem && isCurrent() && isShown()) { const at = place(); if (at) went.add(...at); } };
 
     // settled: what's drawn is too. A graph is copied only now and then while it moves.
     function copy(settled = true) {
-      if (!isCurrent() || !root.isConnected || !root.checkVisibility({ visibilityProperty: true })) return;
+      if (!isCurrent() || !isShown()) return;
       const fresh = of !== problem, redraw = fresh || settled || Date.now() - graphsAt >= GRAPH_MS;
       const drawn = redraw ? [...root.querySelectorAll("canvas")].map((canvas) => { try { return canvas.toDataURL(); } catch { return ""; } }) : graphs;
-      const clone = copyOf(root);
-      const live = root.querySelectorAll("*"), { width, height } = root.getBoundingClientRect();
+      const clone = shadow ? root.cloneNode(false) : copyOf(root), body = shadow ? document.createElement("div") : clone;
+      if (shadow) body.append(...shadowOf(root));
+      const live = inside.querySelectorAll("*"), { width, height } = root.getBoundingClientRect();
       // Before anything in the copy is left out: how far its lists are scrolled.
-      const copies = root.querySelector("script, noscript, [data-ka-space]") ? [] : clone.querySelectorAll("*");
+      const copies = root.querySelector("script, noscript, [data-ka-space]") ? [] : body.querySelectorAll("*");
       copies.forEach((c, i) => { if (live[i].scrollTop || live[i].scrollLeft) c.dataset.kaScroll = `${live[i].scrollLeft} ${live[i].scrollTop}`; });
       // A picture takes its place (replay.js), which mustn't get the page's styles for pictures.
       const canvases = clone.querySelectorAll("canvas");
@@ -465,17 +538,21 @@
         for (const key of ["display", "position", "inset", "width", "height", "max-width", "max-height", "min-width", "min-height", "margin", "border", "padding", "box-sizing", "vertical-align", "object-fit"]) canvases[i].style.setProperty(key, style.getPropertyValue(key));
       });
       clone.querySelectorAll(".dcg-mq-blink").forEach((caret) => caret.classList.remove("dcg-mq-blink"));
-      // Where it was dragged to doesn't matter.
-      Object.assign(clone.style, { boxSizing: "border-box", position: "relative", inset: "auto", margin: "0", transform: "none", width: `${width}px`, height: `${height}px` });
+      // Where it is goes apart (move). A shadow root keeps its own position: fixed, so it has the room for a shadow
+      // that replay.js leaves around the others.
+      Object.assign(clone.style, { boxSizing: "border-box", position: "relative", inset: shadow ? "16px auto auto 16px" : "auto", margin: "0", transform: "none", width: `${width}px`, height: `${height}px` });
+      if (shadow) addShadow(clone, body.childNodes);
       const html = wrapped(clone, root), redrawn = JSON.stringify(drawn) !== JSON.stringify(graphs);
       if (redraw) graphsAt = Date.now();
-      if (!fresh && html === last && !redrawn) return;
+      const before = z;
+      z = level();
+      if (!fresh && html === last && !redrawn && z === before) return;
       if (redrawn) graphs = drawn;
       let parts = fresh ? null : changes(whole, html);
       if (!parts || JSON.stringify(parts).length > html.length / 2) { parts = html; whole = html; }
       of = problem;
       last = html;
-      track("window", { which, load: loadId, size: [width, height], view: [innerWidth, innerHeight], html: parts, ...((fresh || redrawn) && graphs.length && { graphs }) });
+      track("window", { which, load: loadId, size: [width, height], at: place(), z, view: [innerWidth, innerHeight], html: parts, ...((fresh || redrawn) && graphs.length && { graphs }) });
     }
     function settle() {
       clearTimeout(copying);
@@ -489,15 +566,16 @@
       settling = setTimeout(settle, SETTLED_MS);
     }
     // What moves by itself, such as a slider that plays, is copied once desmos.js tells it has stopped.
-    const moved = () => { if (Date.now() - usedAt < USED_MS) changed(); };
+    const moved = () => { placed(); if (Date.now() - usedAt < USED_MS || level() !== z) changed(); };
     const seen = new MutationObserver(moved), over = new AbortController();
-    seen.observe(root, { subtree: true, childList: true, characterData: true, attributes: true });
+    for (const part of new Set([root, inside])) seen.observe(part, { subtree: true, childList: true, characterData: true, attributes: true });
+    for (const type of ["scroll", "resize"]) window.addEventListener(type, placed, { capture: true, passive: true, signal: over.signal });
     for (const type of ["pointerdown", "pointermove", "pointerup", "keydown", "input", "wheel", "scroll"]) {
-      root.addEventListener(type, () => { usedAt = Date.now(); if (type === "input" || type === "scroll") changed(); }, { capture: true, passive: true, signal: over.signal });
+      inside.addEventListener(type, () => { usedAt = Date.now(); if (type === "input" || type === "scroll") changed(); }, { capture: true, passive: true, signal: over.signal });
     }
-    const stop = () => { clearTimeout(copying); clearTimeout(settling); seen.disconnect(); over.abort(); };
+    const stop = () => { clearTimeout(copying); clearTimeout(settling); seen.disconnect(); over.abort(); went.flush(); };
     kaLifetime.addEventListener("abort", stop, { signal: over.signal });
-    return { root, copy, changed, flush: () => { if (settling) settle(); }, stop };
+    return { root, copy, changed, flush: () => { if (settling) settle(); went.flush(); }, stop };
   }
 
   // Check: the buttons tell the result. The next question's button means right,

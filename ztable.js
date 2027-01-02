@@ -94,17 +94,20 @@
     host.setAttribute("data-ka-ztable", text); // content.js: a tap on it goes through the scratchpad
   }
   let scrolled = 0;
+  const tell = (open) => panel.dispatchEvent(new CustomEvent("ka-stylus-eraser:window", { bubbles: true, detail: { which: "z-table", name: "Z-table", open } })); // for recorder.js
   function show() {
     document.body.append(panel);
     move(at?.left ?? innerWidth, at?.top ?? (innerHeight - panel.offsetHeight) / 2);
     $(".scroll").scrollTop = scrolled;
     label();
+    tell(true);
     if (button.matches(":focus-visible")) $(".scroll").focus({ preventScroll: true });
   }
   function hide() {
     if (!panel.isConnected) return;
     const inside = !!panelRoot.activeElement;
     scrolled = $(".scroll").scrollTop;
+    tell(false);
     panel.remove();
     label();
     if (inside) button.focus({ preventScroll: true, focusVisible: false });
