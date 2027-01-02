@@ -68,6 +68,7 @@
         "*://*.khanacademy.org/*"
       ],
       "js": [
+        "bluebook.js",
         "desmos.js",
         "pad.js"
       ],

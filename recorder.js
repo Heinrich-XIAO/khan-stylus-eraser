@@ -611,7 +611,7 @@
 
   window.addEventListener("click", (e) => {
     // Desmos has buttons of its own, such as Help: desmos.js tells what they did.
-    if (!(e.target instanceof Element) || kaUnseen.has(e) || e.target.closest('[data-testid="desmos-calculator"]')) return;
+    if (!(e.target instanceof Element) || kaUnseen.has(e) || e.target.closest('[data-testid="desmos-calculator"], [data-ka-calculator]')) return;
     const btn = e.target.closest('button, a, [role="button"], [role="radio"], [role="checkbox"]');
     const id = btn?.getAttribute("data-testid");
     if (id === "exercise-check-answer") {

@@ -18,6 +18,7 @@
 
   const isCalculator = (v) => typeof v?.getState === "function" && typeof v.observeEvent === "function";
   function findCalculator(el) {
+    if (el.kaCalculator) return el.kaCalculator; // bluebook.js's
     let fiber = el[Object.keys(el).find((k) => k.startsWith("__reactFiber$"))];
     for (let up = 0; fiber && up < 15; up++, fiber = fiber.return) {
       for (let hook = fiber.memoizedState, n = 0; hook && n < 40; hook = hook.next, n++) {
@@ -83,9 +84,9 @@
     };
   }
 
-  // Follows the calculator that `selector` finds. `which` goes with each of its
+  // Follows the calculator that `find` finds. `which` goes with each of its
   // events: a question can have Desmos and the financial ones open at once.
-  function follow(selector, connect, which) {
+  function follow(find, connect, which) {
     let el = null, calculator = null;
     let shown = false, sent = ""; // what recorder.js was told last
     let changedAt = 0, frame = 0, settling = 0;
@@ -125,16 +126,18 @@
       settling = setTimeout(settle, SETTLE_MS);
     }
     return {
-      flush() { if (settling || shown !== isOpen()) settle(); },
+      flush() { this.tick(); if (settling) settle(); },
       // Khan Academy loads the calculator late, and can make a new one: the
       // next question's may be of another kind.
       tick() {
-        const now = document.querySelector(selector);
+        const now = find();
         if (now !== el || (el && !calculator)) {
           calculator?.stop();
-          if (shown) closed();
           el = now;
+          sent = "";
           calculator = el && connect(el, changed);
+          // Another in its place, as bluebook.js's scientific one for the graphing one, goes on from it.
+          if (shown && isOpen()) settle(); else if (shown) closed();
         }
         if ((calculator || shown) && isOpen() !== shown) settle();
       },
@@ -142,7 +145,9 @@
     };
   }
 
-  const all = [follow('[data-testid="desmos-calculator"]', desmos), follow(FORMS, financial, "financial")];
+  // In an AP course, bluebook.js's is in place of Khan Academy's.
+  const desmosElement = () => document.querySelector("[data-ka-desmos]:not([hidden])") ?? document.querySelector('[data-testid="desmos-calculator"]');
+  const all = [follow(desmosElement, desmos), follow(() => document.querySelector(FORMS), financial, "financial")];
   // recorder.js is about to leave the question: what's still waiting is this one's.
   const flush = () => all.forEach((c) => c.flush());
   document.addEventListener(FLUSH, flush);

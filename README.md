@@ -20,6 +20,15 @@ If the page moves while you draw, because something above the question comes or 
 
 Once you move on to the next question in a set, the back arrow in the exercise's footer (**Previous question**) shows the one before it: the question, your answer, your drawing and its step-by-step solution, even if you never opened it. Its arrows go to the earlier ones. **Esc** or **Close** returns to where you were.
 
+In AP courses, **Show Calculator** opens the calculator of that course's exam instead of Khan Academy's: Desmos with College Board's settings, in a window like the one in Bluebook, the exam's app. You can drag it by its bar and resize it by its corner; on a phone it fills the screen. What's in it stays from one question to the next. A question that has no calculator on Khan Academy still has none, as in the exams' parts without one.
+
+| Course | Calculator, as in the 2027 exam |
+| --- | --- |
+| Statistics, Calculus AB and BC, Precalculus | Graphing |
+| Chemistry, Physics 1, 2 and C | Graphing and scientific, with a switch |
+| Biology, Environmental Science | Scientific |
+| Macroeconomics, Microeconomics, Business | Four-function |
+
 In AP Statistics, exercises, quizzes and tests have a **Show Z-table** button beside **Show Calculator**. It opens Table A of the AP exam's formula sheet, laid out as it's printed there, in a window you can drag. The row and column of the number you point at are highlighted. The window stays open from one question to the next.
 
 To answer a multiple-choice question without closing the scratchpad, hold the pen still on an option for half a second: that picks it. Tap the same option to press **Check**, and once more for **Next question** if it was right. If it was wrong, hold another one. The mouse, a finger and a closed scratchpad work the same way.
